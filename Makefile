@@ -196,6 +196,28 @@ else ifeq ($(platform), libnx)
     CFLAGS += -std=gnu11
     STATIC_LINKING = 1
     HAVE_OPENGL =1
+
+# Nintendo Switch 2 (libounce)
+else ifeq ($(platform), libounce)
+	include $(DEVKITPRO)/libounce/switch2_rules
+	TARGET := $(TARGET_NAME)_libretro_$(platform).elf
+	TARGET_NRO := $(TARGET:.elf=.nro)
+
+	fpic := -fPIC
+
+	CFLAGS += -fomit-frame-pointer $(CPPFLAGS) 
+	CFLAGS += -D_DEFAULT_SOURCE
+	CFLAGS += -DHAVE_LIBNX
+	CFLAGS += -ftree-vectorize
+
+	CXXFLAGS += $(CFLAGS)
+
+	LDFLAGS += -shared
+	LDFLAGS += -Wl,-soname,$(TARGET_NRO)
+	GLES := 1
+	GLES31 := 1
+	ARCH := aarch64
+
 # Lightweight PS3 Homebrew SDK
 else ifeq ($(platform), psl1ght)
    EXT=a
@@ -308,6 +330,10 @@ CXXFLAGS   += $(INCFLAGS)
 
 all: $(TARGET)
 
+ifeq ($(platform), libounce)
+all: $(TARGET_NRO)
+endif
+
 $(TARGET): $(OBJECTS)
 ifeq ($(STATIC_LINKING), 1)
 	$(AR) rcs $@ $(OBJECTS)
@@ -319,7 +345,7 @@ endif
 	$(CC) $(CFLAGS) $(fpic) -c -o $@ $<
 
 clean:
-	rm -f $(OBJECTS) $(TARGET)
+	rm -f $(OBJECTS) $(TARGET) $(TARGET_NRO)
 
 .PHONY: clean
 

@@ -84,7 +84,11 @@ include:
   # Nintendo Switch
   - project: 'libretro-infrastructure/ci-templates'
     file: '/libnx-static.yml'
-    
+
+  # Nintendo Switch 2
+  - project: 'libretro-infrastructure/ci-templates'
+    file: '/libounce-make.yml'
+
   # PlayStation Vita
   - project: 'libretro-infrastructure/ci-templates'
     file: '/vita-static.yml'
@@ -366,6 +370,12 @@ libretro-build-libnx-aarch64-rogue:
   extends:
     - .libretro-libnx-static-retroarch-master
     - .core-defs-rogue
+
+# Nintendo Switch 2
+libretro-build-libounce-aarch64:
+  extends:
+    - .libretro-libounce-make-aarch64
+    - .core-defs
 
 # PlayStation Vita
 libretro-build-vita-rogue:
