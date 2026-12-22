@@ -211,6 +211,10 @@ windows() {
       check "core on $1 ($2): the room, a context lost on the way" w host_$1.exe "$WORK/core_$1$2.rgba" 120 $2 "Z:$WORK/core.dll" "Z:$WORK/data/baseq2/pak0.pak"
       [ -f "$WORK/core_gl.rgba" ] && check "core on $1 ($2): ...is the core's OpenGL picture" same "$WORK/core_gl.rgba" "$WORK/core_$1$2.rgba" 960 544 0.5 0.005
    done
+   # (fast-forward: frames begun on the sync index of the one before)
+   wskip() { RHITEST_SKIP=3 w "$@"; }
+   check "core on d3d12: frames the frontend skips" wskip host_d3d12.exe "$WORK/core_d3d12skip.rgba" 120 v2 "Z:$WORK/core.dll" "Z:$WORK/data/baseq2/pak0.pak"
+   check "core on d3d12: ...and the room is drawn all the same" same "$WORK/core_d3d12v2.rgba" "$WORK/core_d3d12skip.rgba" 960 544 0.5 0.005
    check "core on d3d12: drawn for an upscaler" w host_d3d12.exe "$WORK/core_d3d12u.rgba" 120 upscaler "Z:$WORK/core.dll" "Z:$WORK/data/baseq2/pak0.pak"
    check "core on d3d11: config lines longer than a command line" w host_d3d11.exe "$WORK/core_long11.rgba" 120 v2 "Z:$WORK/core.dll" "Z:$WORK/longline/baseq2/pak0.pak"
    MODE=v2; GAMECORE="Z:$WORK/core.dll"; GAMEROOT="Z:$WORK"

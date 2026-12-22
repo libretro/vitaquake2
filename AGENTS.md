@@ -34,7 +34,7 @@ one is a change to all three.
 ### No allocations during play
 
 What a frame needs is made at context reset or at a level's load and
-reused: per-index vertex, index and constant buffers at their bound
+reused: each frame's vertex, index and constant buffers at their bound
 (`RHI_MAX_*`), a staging chunk for the lightmaps a frame's lights change.
 A full buffer drops nothing silently into a reallocation: the bound is the
 engine's own.
@@ -52,8 +52,8 @@ handed, not when the GPU is done with the core's own frame: it stays where
 it is over every frame the frontend skips (fast-forward). So what a frame
 is recorded with - command pool, geometry and constant buffers, staging -
 is taken by its own fence, asked without waiting (`sync_take` in
-`rhi_vulkan.c`), and only with every set still on the GPU is the oldest
-waited for. The Direct3D 11 renderer records its frame on a
+`rhi_vulkan.c`, `slot_take` in `rhi_d3d12.c`), and only with every set
+still on the GPU is the oldest waited for. The Direct3D 11 renderer records its frame on a
 deferred context and holds the frontend's only to play it.
 
 ### What ref_gl means by its GL calls

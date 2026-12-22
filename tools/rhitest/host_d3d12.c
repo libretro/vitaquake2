@@ -53,7 +53,11 @@ static void set_texture(void *handle, ID3D12Resource *texture, DXGI_FORMAT forma
 }
 static unsigned get_sync_index(void *handle) { (void)handle; return sync_index; }
 static unsigned get_sync_index_mask(void *handle) { (void)handle; return 7; }
-static void wait_sync_index(void *handle) { (void)handle; queue_wait(); }
+/* RHITEST_SKIP=n: the frontend fast-forwarding. It shows one frame in
+ * n + 1; over the rest its sync index stays put and it has no frame of
+ * its own to wait for. */
+static unsigned skip_frames, skip_count;
+static void wait_sync_index(void *handle) { (void)handle; if (!skip_frames) queue_wait(); }
 static void set_texture_fenced(void *handle, ID3D12Resource *texture, DXGI_FORMAT format, ID3D12Fence *fence, UINT64 value)
 {
    (void)handle; (void)format;
@@ -104,6 +108,8 @@ static void frame_shown(void)
 {
    frame_width = core_width;
    frame_height = core_height;
+   if (skip_frames && ++skip_count % (skip_frames + 1))
+      return;
    sync_index = (sync_index + 1) % 3;
 }
 
@@ -226,6 +232,7 @@ int main(int argc, char **argv)
    iface.set_texture = set_texture;
    if (!v1)
    {
+      skip_frames = getenv("RHITEST_SKIP") ? (unsigned)atoi(getenv("RHITEST_SKIP")) : 0;
       iface.get_sync_index = get_sync_index;
       iface.get_sync_index_mask = get_sync_index_mask;
       iface.wait_sync_index = wait_sync_index;

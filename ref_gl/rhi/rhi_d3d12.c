@@ -1,7 +1,10 @@
 /*
  * ref_gl's batches on Direct3D 12, through libretro's D3D12 interface
  * (version 2 where the frontend has it: a texture per sync index, handed
- * over with a fence; version 1 otherwise).
+ * over with a fence; version 1 otherwise). What a frame is recorded with
+ * is not the index's: the frontend can ask for the same index twice with
+ * the first frame still on the GPU (a frame it skips while
+ * fast-forwarding), so that comes from a ring gone by the fence.
  *
  * The shaders are DXIL where the device takes shader model 6.0 and DXBC
  * where it does not (shaders/q2_dxil.inc, q2_dxbc.inc); nothing is
@@ -69,12 +72,19 @@ typedef struct d3d12_buffer
    D3D12_GPU_VIRTUAL_ADDRESS address;
 } d3d12_buffer;
 
-typedef struct d3d12_slot
+/* What one sync index owns: what the frontend is handed */
+typedef struct d3d12_target
 {
-   bool made;
    unsigned width, height;
    bool motion;
    ID3D12Resource *color, *depth, *motion_image, *depth_picture;
+} d3d12_target;
+
+/* What one frame is recorded with: nothing here is touched until the
+ * fence has passed the frame it last went out with */
+typedef struct d3d12_slot
+{
+   bool made;
    ID3D12CommandAllocator *allocator;
    ID3D12GraphicsCommandList *cmd;
    d3d12_buffer vertices, indices, constants;
@@ -106,11 +116,14 @@ static struct
    HANDLE fence_event;
    d3d12_texture textures[RHI_MAX_TEXTURES];
    d3d12_slot slots[MAX_SYNC];
+   d3d12_target targets[MAX_SYNC];
+   unsigned next;
    d3d12_garbage *orphans;
    unsigned orphan_count;
    unsigned v1_next;
    /* the frame */
    d3d12_slot *cur;
+   d3d12_target *target;
    unsigned cur_index;
    unsigned draws;
    ID3D12PipelineState *bound_pipeline;
@@ -241,7 +254,7 @@ static void garbage_drop(d3d12_garbage *g)
       dx.srv_free[dx.srv_free_count++] = g->srv;
 }
 
-static void slot_targets_free(d3d12_slot *s)
+static void slot_targets_free(d3d12_target *s)
 {
    RELEASE(s->color);
    RELEASE(s->depth);
@@ -250,7 +263,7 @@ static void slot_targets_free(d3d12_slot *s)
    s->width = s->height = 0;
 }
 
-static bool slot_targets_make(d3d12_slot *s, unsigned index, unsigned width, unsigned height, bool motion)
+static bool slot_targets_make(d3d12_target *s, unsigned index, unsigned width, unsigned height, bool motion)
 {
    D3D12_CLEAR_VALUE clear;
    slot_targets_free(s);
@@ -334,7 +347,6 @@ static void slot_free(d3d12_slot *s)
    for (i = 0; i < s->garbage_count; i++)
       garbage_drop(&s->garbage[i]);
    free(s->garbage);
-   slot_targets_free(s);
    for (st = s->staging; st; st = next)
    {
       next = st->next;
@@ -351,6 +363,36 @@ static void slot_free(d3d12_slot *s)
 
 /* --- the frame --- */
 
+/* One the GPU is done with, asked of the fence without waiting. The
+ * frontend's index says nothing of that: it stays where it is over every
+ * frame the frontend skips. Only with every one still out is the oldest
+ * waited for - a GPU that many frames behind is what holds the core
+ * back, as it has to be. */
+static d3d12_slot *slot_take(void)
+{
+   UINT64 done = ID3D12Fence_GetCompletedValue(dx.fence);
+   d3d12_slot *oldest = NULL;
+   unsigned i;
+   /* in turn, so what each one holds on to is let go of in turn */
+   for (i = 0; i < MAX_SYNC; i++)
+   {
+      d3d12_slot *s = &dx.slots[(dx.next + i) % MAX_SYNC];
+      if (!s->made)
+         continue;
+      if (done >= s->fence_value)
+      {
+         dx.next = (unsigned)(s - dx.slots) + 1;
+         return s;
+      }
+      if (!oldest || s->fence_value < oldest->fence_value)
+         oldest = s;
+   }
+   if (!oldest)
+      return slot_make(&dx.slots[0]) ? &dx.slots[0] : NULL;
+   fence_wait(oldest->fence_value);
+   return oldest;
+}
+
 static bool d3d12_frame_begin(rhi_frame_t *frame)
 {
    static const float black[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
@@ -360,6 +402,7 @@ static bool d3d12_frame_begin(rhi_frame_t *frame)
    D3D12_INDEX_BUFFER_VIEW ibv;
    D3D12_CPU_DESCRIPTOR_HANDLE rtvs[3], dsv;
    d3d12_slot *s;
+   d3d12_target *t;
    unsigned index, i;
    if (!dx.device)
       return false;
@@ -368,8 +411,7 @@ static bool d3d12_frame_begin(rhi_frame_t *frame)
       index = dx.iface->get_sync_index(dx.iface->handle);
       if (index >= MAX_SYNC)
          return false;
-      /* the frontend is done with this index's texture, and the GPU
-       * with the frame that drew it */
+      /* the frontend is done with this index's texture */
       dx.iface->wait_sync_index(dx.iface->handle);
    }
    else
@@ -377,20 +419,22 @@ static bool d3d12_frame_begin(rhi_frame_t *frame)
       index = dx.v1_next;
       dx.v1_next = (dx.v1_next + 1) % V1_SLOTS;
    }
-   s = &dx.slots[index];
-   if (!s->made && !slot_make(s))
+   t = &dx.targets[index];
+   if (t->width != frame->width || t->height != frame->height || t->motion != frame->motion)
+   {
+      /* a frame drawn into the old ones may still be out */
+      fence_wait(dx.fence_value);
+      if (!slot_targets_make(t, index, frame->width, frame->height, frame->motion))
+         return false;
+   }
+   s = slot_take();
+   if (!s)
       return false;
-   /* (version 1 says nothing of when the frontend is done: at least the
-    * frame that last drew here has run) */
-   fence_wait(s->fence_value);
    for (i = 0; i < s->garbage_count; i++)
       garbage_drop(&s->garbage[i]);
    s->garbage_count = 0;
    while (dx.orphan_count && s->garbage_count < MAX_GARBAGE)
       s->garbage[s->garbage_count++] = dx.orphans[--dx.orphan_count];
-   if ((s->width != frame->width || s->height != frame->height || s->motion != frame->motion)
-         && !slot_targets_make(s, index, frame->width, frame->height, frame->motion))
-      return false;
    {
       d3d12_staging *st;
       for (st = s->staging; st; st = st->next)
@@ -400,25 +444,26 @@ static bool d3d12_frame_begin(rhi_frame_t *frame)
          || FAILED(ID3D12GraphicsCommandList_Reset(s->cmd, s->allocator, NULL)))
       return false;
    dx.cur = s;
+   dx.target = t;
    dx.cur_index = index;
    dx.draws = 0;
    dx.bound_pipeline = NULL;
    dx.bound_srv = -1;
    dx.bound_sampler = ~0u;
 
-   transition(s->cmd, s->color, D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES, dx.required_state, D3D12_RESOURCE_STATE_RENDER_TARGET);
+   transition(s->cmd, t->color, D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES, dx.required_state, D3D12_RESOURCE_STATE_RENDER_TARGET);
    rtvs[0] = cpu_at(dx.rtv_cpu, dx.rtv_size, index * 3);
    rtvs[1] = cpu_at(dx.rtv_cpu, dx.rtv_size, index * 3 + 1);
    rtvs[2] = cpu_at(dx.rtv_cpu, dx.rtv_size, index * 3 + 2);
    dsv = cpu_at(dx.dsv_cpu, dx.dsv_size, index);
-   if (s->motion)
+   if (t->motion)
    {
-      transition(s->cmd, s->motion_image, D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES, HANDOFF_STATE, D3D12_RESOURCE_STATE_RENDER_TARGET);
-      transition(s->cmd, s->depth_picture, D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES, HANDOFF_STATE, D3D12_RESOURCE_STATE_RENDER_TARGET);
+      transition(s->cmd, t->motion_image, D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES, HANDOFF_STATE, D3D12_RESOURCE_STATE_RENDER_TARGET);
+      transition(s->cmd, t->depth_picture, D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES, HANDOFF_STATE, D3D12_RESOURCE_STATE_RENDER_TARGET);
       ID3D12GraphicsCommandList_ClearRenderTargetView(s->cmd, rtvs[1], black, 0, NULL);
       ID3D12GraphicsCommandList_ClearRenderTargetView(s->cmd, rtvs[2], far_away, 0, NULL);
    }
-   ID3D12GraphicsCommandList_OMSetRenderTargets(s->cmd, s->motion ? 3 : 1, rtvs, FALSE, &dsv);
+   ID3D12GraphicsCommandList_OMSetRenderTargets(s->cmd, t->motion ? 3 : 1, rtvs, FALSE, &dsv);
    ID3D12GraphicsCommandList_ClearRenderTargetView(s->cmd, rtvs[0], black, 0, NULL);
    ID3D12GraphicsCommandList_ClearDepthStencilView(s->cmd, dsv, D3D12_CLEAR_FLAG_DEPTH | D3D12_CLEAR_FLAG_STENCIL, 1.0f, 1, 0, NULL);
 
@@ -445,38 +490,40 @@ static bool d3d12_frame_begin(rhi_frame_t *frame)
 static void d3d12_frame_end(struct retro_hw_upscaler_inputs *inputs)
 {
    d3d12_slot *s = dx.cur;
+   d3d12_target *t = dx.target;
    ID3D12CommandList *list;
    if (!s)
       return;
-   transition(s->cmd, s->color, D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES, D3D12_RESOURCE_STATE_RENDER_TARGET, dx.required_state);
-   if (s->motion)
+   transition(s->cmd, t->color, D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES, D3D12_RESOURCE_STATE_RENDER_TARGET, dx.required_state);
+   if (t->motion)
    {
-      transition(s->cmd, s->motion_image, D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES, D3D12_RESOURCE_STATE_RENDER_TARGET, HANDOFF_STATE);
-      transition(s->cmd, s->depth_picture, D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES, D3D12_RESOURCE_STATE_RENDER_TARGET, HANDOFF_STATE);
+      transition(s->cmd, t->motion_image, D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES, D3D12_RESOURCE_STATE_RENDER_TARGET, HANDOFF_STATE);
+      transition(s->cmd, t->depth_picture, D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES, D3D12_RESOURCE_STATE_RENDER_TARGET, HANDOFF_STATE);
    }
    ID3D12GraphicsCommandList_Close(s->cmd);
    list = (ID3D12CommandList *)s->cmd;
    ID3D12CommandQueue_ExecuteCommandLists(dx.queue, 1, &list);
    s->fence_value = ++dx.fence_value;
    ID3D12CommandQueue_Signal(dx.queue, dx.fence, s->fence_value);
-   if (inputs && s->motion)
+   if (inputs && t->motion)
    {
-      inputs->motion_vectors.image = (uint64_t)(uintptr_t)s->motion_image;
+      inputs->motion_vectors.image = (uint64_t)(uintptr_t)t->motion_image;
       inputs->motion_vectors.format = (unsigned)MOTION_FORMAT;
       inputs->motion_vectors.state = (unsigned)HANDOFF_STATE;
-      inputs->motion_vectors.width = s->width;
-      inputs->motion_vectors.height = s->height;
-      inputs->depth.image = (uint64_t)(uintptr_t)s->depth_picture;
+      inputs->motion_vectors.width = t->width;
+      inputs->motion_vectors.height = t->height;
+      inputs->depth.image = (uint64_t)(uintptr_t)t->depth_picture;
       inputs->depth.format = (unsigned)DEPTH_PICTURE_FORMAT;
       inputs->depth.state = (unsigned)HANDOFF_STATE;
-      inputs->depth.width = s->width;
-      inputs->depth.height = s->height;
+      inputs->depth.width = t->width;
+      inputs->depth.height = t->height;
    }
    if (dx.v2)
-      dx.iface->set_texture_fenced(dx.iface->handle, s->color, COLOR_FORMAT, dx.fence, s->fence_value);
+      dx.iface->set_texture_fenced(dx.iface->handle, t->color, COLOR_FORMAT, dx.fence, s->fence_value);
    else
-      dx.iface->set_texture(dx.iface->handle, s->color, COLOR_FORMAT);
+      dx.iface->set_texture(dx.iface->handle, t->color, COLOR_FORMAT);
    dx.cur = NULL;
+   dx.target = NULL;
 }
 
 /* --- textures --- */
@@ -546,7 +593,7 @@ static void texture_retire(d3d12_texture *t)
    g.resource = t->resource;
    g.srv = t->srv;
    /* frames already handed over may still draw with it: released when
-    * this slot comes round again */
+    * the fence has passed this frame */
    if (s && s->garbage_count < MAX_GARBAGE)
       s->garbage[s->garbage_count++] = g;
    else if (dx.orphans && dx.orphan_count < MAX_GARBAGE)
@@ -644,7 +691,7 @@ static void d3d12_draw(const rhi_draw_t *d)
    t = &dx.textures[d->texture];
    if (!t->resource)
       t = &dx.textures[RHI_TEX_WHITE];
-   pipeline = dx.pipelines[s->motion ? 1 : 0][d->key & (RHI_KEY_COUNT - 1)];
+   pipeline = dx.pipelines[dx.target->motion ? 1 : 0][d->key & (RHI_KEY_COUNT - 1)];
    if (!t->resource || !pipeline)
       return;
    if (pipeline != dx.bound_pipeline)
@@ -698,8 +745,11 @@ static void d3d12_destroy(void)
          fence_wait(value);
    }
    for (i = 0; i < MAX_SYNC; i++)
+   {
       if (dx.slots[i].made)
          slot_free(&dx.slots[i]);
+      slot_targets_free(&dx.targets[i]);
+   }
    for (i = 0; i < RHI_MAX_TEXTURES; i++)
       RELEASE(dx.textures[i].resource);
    for (i = 0; i < dx.orphan_count; i++)
@@ -952,11 +1002,16 @@ static bool d3d12_make(void)
       return false;
    if (dx.log)
       dx.log(RETRO_LOG_INFO, "[d3d12] the shaders as %s\n", dxil ? "DXIL" : "DXBC");
-   /* what each slot a frame can come in will draw with */
+   /* what frames are recorded with: one for each index a frame can come
+    * in, and one more for a frame begun before the last of those is back */
    {
       unsigned mask = dx.v2 ? dx.iface->get_sync_index_mask(dx.iface->handle) : (1u << V1_SLOTS) - 1;
+      unsigned count = 1;
       for (i = 0; i < MAX_SYNC; i++)
-         if ((mask & (1u << i)) && !slot_make(&dx.slots[i]))
+         if (mask & (1u << i))
+            count++;
+      for (i = 0; i < count && i < MAX_SYNC; i++)
+         if (!slot_make(&dx.slots[i]))
             return false;
    }
    return true;
