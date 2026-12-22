@@ -309,10 +309,9 @@ static void R_BlendLightmaps (void)
       }
    }
 
-   if ( currentmodel == r_worldmodel )
-
    /*
-    ** render static lightmaps first
+    ** render static lightmaps first: the world's, and those of a brush
+    ** model (a door, a lift) when one is being drawn
     */
    for ( i = 1; i < MAX_LIGHTMAPS; i++ )
    {

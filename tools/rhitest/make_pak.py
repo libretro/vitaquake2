@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""make_pak.py OUT_DIR [console|save|load|longline]
+"""make_pak.py OUT_DIR [console|save|load|longline|door]
 
 A stand-in for Quake II's data, enough for the core to start and draw:
 OUT_DIR/baseq2/pak0.pak with a palette and colour map (pics/colormap.pcx), console
@@ -11,7 +11,8 @@ loops, a view weapon - and a default.cfg
 that starts that map where the game would start its attract loop - or,
 with "console", brings the console up instead; with "save", saves the
 game once the map is up and loads it again; with "load", loads that save; with "longline", the config has lines longer
-than the engine's command line first.
+than the engine's command line first; with "door", nothing tints the view,
+so the panel in the room - a brush model, as a door is - shows its colours.
 Nothing of the game's own is in it: every byte is made here."""
 import os
 import struct
@@ -112,7 +113,7 @@ def wav(rate, seconds, hertz, bits=16):
             + b'data' + struct.pack('<I', count * bits // 8) + data)
 
 
-def box_map():
+def box_map(mode=''):
     """maps/box.bsp: a room of six walls, 256 units a side and 128 high,
     with a player start in it. One empty leaf, a solid one behind each wall
     with the wall's brush, lightmaps that shade from corner to corner."""
@@ -210,6 +211,28 @@ def box_map():
             nodes.append(struct.pack('<iii6hHH', wall_plane, children[0], children[1],
                                      -4096, -4096, -4096, 4096, 4096, 4096, len(faces) - 1, 1))
     leafs[1] = struct.pack('<ihh6h4H', 0, 0, 1, -128, -128, -64, 128, 128, 64, 0, 6, 0, 0)
+    # a second model, as a door or a lift is one: a panel standing in the
+    # room, facing the player, of one flat colour and lit at half - what a
+    # brush model looks like when its lightmap is left out is that colour
+    # at full
+    panel_x, panel_lo, panel_hi = 100.0, (-48.0, -56.0), (48.0, 8.0)
+    panel_plane = plane([1.0, 0.0, 0.0], panel_x)
+    corners = [(panel_x, panel_lo[0], panel_lo[1]), (panel_x, panel_hi[0], panel_lo[1]),
+               (panel_x, panel_hi[0], panel_hi[1]), (panel_x, panel_lo[0], panel_hi[1])]
+    a_ = [corners[1][i] - corners[0][i] for i in range(3)]
+    b_ = [corners[2][i] - corners[1][i] for i in range(3)]
+    if (a_[1] * b_[2] - a_[2] * b_[1]) * -1.0 > 0:
+        corners.reverse()
+    first = len(vertices)
+    vertices += corners
+    first_edge = len(surfedges)
+    for i in range(4):
+        edges.append((first + i, first + (i + 1) % 4))
+        surfedges.append(len(edges) - 1)
+    texinfos.append(struct.pack('<8fii32si', 0.0, 1.0, 0.0, 48.0, 0.0, 0.0, 1.0, 56.0, 0, 0, b'rhitest/door', -1))
+    light_at = len(lighting)
+    lighting += bytes([40, 40, 40]) * ((96 // 16 + 1) * (64 // 16 + 1))
+    faces.append(struct.pack('<Hhihh4Bi', panel_plane, 1, first_edge, 4, len(texinfos) - 1, 0, 255, 255, 255, light_at))
     # a model that stands in the room, a laser's beam, a teleporter (its
     # model and the particles it throws) and a sound that loops
     entities = (b'{\n"classname" "worldspawn"\n"sky" "rhitest"\n}\n'
@@ -221,7 +244,12 @@ def box_map():
                 b'{\n"classname" "target_laser"\n"origin" "-64 -100 -30"\n"angle" "90"\n"spawnflags" "3"\n}\n'
                 b'{\n"classname" "misc_teleporter"\n"origin" "70 -40 -40"\n"target" "dest"\n}\n'
                 b'{\n"classname" "misc_teleporter_dest"\n"origin" "-100 -100 -40"\n"targetname" "dest"\n}\n'
-                b'{\n"classname" "target_speaker"\n"origin" "0 0 0"\n"noise" "world/hum.wav"\n"spawnflags" "1"\n}\n\0')
+                b'{\n"classname" "target_speaker"\n"origin" "0 0 0"\n"noise" "world/hum.wav"\n"spawnflags" "1"\n}\n'
+                b'{\n"classname" "func_wall"\n"model" "*1"\n}\n\0')
+    if mode == 'door':
+        # (the panel's colours are looked for as they are: nothing burns
+        # the player, so nothing tints the view)
+        entities = entities.replace(b'{\n"classname" "target_laser"\n"origin" "-64 -100 -30"\n"angle" "90"\n"spawnflags" "3"\n}\n', b'')
     lumps = [
         entities,
         b''.join(planes),
@@ -236,7 +264,10 @@ def box_map():
         b''.join(struct.pack('<H', i) for i in leafbrushes),
         b''.join(struct.pack('<HH', *e) for e in edges),
         b''.join(struct.pack('<i', e) for e in surfedges),
-        struct.pack('<9fiii', -144, -144, -80, 144, 144, 80, 0, 0, 0, 0, 0, 6),
+        # (the panel's head "node" is the room's leaf: nothing to walk into)
+        struct.pack('<9fiii', -144, -144, -80, 144, 144, 80, 0, 0, 0, 0, 0, 6)
+        + struct.pack('<9fiii', panel_x - 1, panel_lo[0], panel_lo[1], panel_x + 1, panel_hi[0], panel_hi[1],
+                      0, 0, 0, -2, 6, 1),
         b''.join(brushes),
         b''.join(brushsides),
         b'',
@@ -274,7 +305,8 @@ def main():
                 chars[(cy + y) * 128 + cx + x] = 0x3f if (x + y + c) & 1 else (c % 200) + 16
     files['pics/conchars.pcx'] = pcx(128, 128, bytes(chars), palette)
     files['textures/rhitest/wall.wal'] = wal('rhitest/wall', 64, lambda x, y: 0x12 if ((x ^ y) & 16) else 0x2d + (x >> 3 & 3))
-    files['maps/box.bsp'] = box_map()
+    files['textures/rhitest/door.wal'] = wal('rhitest/door', 64, lambda x, y: 0xc7)
+    files['maps/box.bsp'] = box_map(sys.argv[2] if len(sys.argv) > 2 else '')
     # what the room's entities and the view weapon are drawn from
     skin = pcx(32, 32, bytes((0x1c if (x // 8 + y // 8) & 1 else 0xe0) for y in range(32) for x in range(32)), palette)
     for model in ('objects/barrels', 'objects/dmspot', 'weapons/v_blast'):

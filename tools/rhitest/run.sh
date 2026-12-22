@@ -48,6 +48,13 @@ check() { # check NAME COMMAND...: one line a test
 }
 
 same() { python3 $T/compare.py "$@"; }
+colour() { python3 $T/colour.py "$@"; }
+# (a brush model - a door, a lift - is lit by its lightmap: the room's
+# panel is magenta, 255 0 255, lit to 160 0 160)
+door() { # door NAME PICTURE: after a run on the "door" data
+   check "core on $1: a brush model is lit by its lightmap" colour "$2" 960 544 160 0 160 10000
+   check "core on $1: ...none of it at full brightness" colour "$2" 960 544 255 0 255 0 0
+}
 
 static_memory() { # static_memory CORE MB: the core's zero-initialised data is no larger
    bss=$(size "$1" | awk 'NR == 2 { print $3 }')
@@ -81,6 +88,7 @@ references() { # OpenGL's pictures of the scene, and of the core
    # beside the base game's; and a set that saves the game and loads it)
    python3 $T/make_pak.py "$WORK/save" save || return 1
    python3 $T/make_pak.py "$WORK/longline" longline || return 1
+   python3 $T/make_pak.py "$WORK/door" door || return 1
    for game in $GAMES; do
       [ $game = baseq2 ] && continue
       mkdir -p "$WORK/data/$game" "$WORK/save/$game"
@@ -143,6 +151,10 @@ linux() {
    check "core on Vulkan: ...and the room is drawn all the same" same "$WORK/core_vk.rgba" "$WORK/core_long.rgba" 960 544 0.5 0.005
    # (fast-forward: the frontend skips frames with its sync index where it
    # was, and the GPU has not run the frame before when the next begins)
+   check "core on Vulkan: the room with nothing tinting the view" "$WORK/host_vulkan" "$WORK/door_vk.rgba" 120 plain "$CORE" "$WORK/door/baseq2/pak0.pak"
+   door Vulkan "$WORK/door_vk.rgba"
+   check "core on OpenGL: the room with nothing tinting the view" env RHITEST_RENDERER=opengl "$WORK/host_gl" "$WORK/door_gl.rgba" 120 "$CORE" "$WORK/door/baseq2/pak0.pak"
+   door OpenGL "$WORK/door_gl.rgba"
    check "core on Vulkan: frames the frontend skips, the GPU behind" env RHITEST_SKIP=3 "$WORK/host_vulkan" "$WORK/core_skip.rgba" 120 plain "$CORE" "$WORK/data/baseq2/pak0.pak"
    check "core on Vulkan: ...and the room is drawn all the same" same "$WORK/core_vk.rgba" "$WORK/core_skip.rgba" 960 544 0.5 0.005
    check "core on Vulkan: more skipped than there is to record with" env RHITEST_SKIP=7 "$WORK/host_vulkan" "$WORK/core_skip7.rgba" 120 plain "$CORE" "$WORK/data/baseq2/pak0.pak"
@@ -232,6 +244,8 @@ windows() {
    wskip() { RHITEST_SKIP=3 w "$@"; }
    check "core on d3d12: frames the frontend skips" wskip host_d3d12.exe "$WORK/core_d3d12skip.rgba" 120 v2 "Z:$WORK/core.dll" "Z:$WORK/data/baseq2/pak0.pak"
    check "core on d3d12: ...and the room is drawn all the same" same "$WORK/core_d3d12v2.rgba" "$WORK/core_d3d12skip.rgba" 960 544 0.5 0.005
+   check "core on d3d11: the room with nothing tinting the view" w host_d3d11.exe "$WORK/door_d3d11.rgba" 120 v2 "Z:$WORK/core.dll" "Z:$WORK/door/baseq2/pak0.pak"
+   door d3d11 "$WORK/door_d3d11.rgba"
    whint() { RHITEST_SKIP=3 RHITEST_HINT=1 w "$@"; }
    check "core on d3d11: frames it is told are skipped are not drawn" whint host_d3d11.exe "$WORK/core_d3d11hint.rgba" 120 v2 "Z:$WORK/core.dll" "Z:$WORK/data/baseq2/pak0.pak"
    check "core on d3d11: ...and the room is drawn all the same" same "$WORK/core_d3d11v2.rgba" "$WORK/core_d3d11hint.rgba" 960 544 0.5 0.005
