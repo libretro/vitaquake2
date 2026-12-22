@@ -34,6 +34,8 @@ extern unsigned long rhitest_alloc_count(const char *module) __attribute__((weak
 
 static const char *resolution;
 static unsigned frames, runs, width, height, distinct;
+/* (of every pixel of every frame) */
+static unsigned picture_hash = 2166136261u;
 
 static void RETRO_CALLCONV logger(enum retro_log_level level, const char *fmt, ...)
 {
@@ -128,7 +130,10 @@ static void RETRO_CALLCONV video(const void *data, unsigned w, unsigned h, size_
    {
       const unsigned short *row = (const unsigned short *)((const char *)data + y * pitch);
       for (x = 0; x < w; x++)
+      {
          distinct += row[x] != ((const unsigned short *)data)[0];
+         picture_hash = (picture_hash ^ row[x]) * 16777619u;
+      }
    }
 }
 
@@ -214,6 +219,7 @@ int main(int argc, char **argv)
       }
    }
    printf("software: %u frames of %ux%u, %u pixels drawn over\n", frames, width, height, distinct);
+   printf("picture hash: %08x\n", picture_hash);
    {
       struct retro_system_av_info av;
       void (RETRO_CALLCONV *av_info)(struct retro_system_av_info *) = NULL;

@@ -19,7 +19,6 @@
 #include <stdarg.h>
 #include <string.h>
 #include <stdlib.h>
-#include <time.h>
 
 typedef unsigned char 		byte;
 #if (defined(__cplusplus) || !defined(PSP2))

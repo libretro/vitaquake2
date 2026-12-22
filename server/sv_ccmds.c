@@ -400,8 +400,7 @@ void SV_WriteServerFile (qboolean autosave)
 	cvar_t	*var;
 	char	fname[MAX_OSPATH], name[MAX_OSPATH], string[128];
 	char	comment[32];
-	time_t	aclock;
-	struct tm	*newtime;
+	unsigned	played;
 	char  *savedir = g_save_dir;
 
 	if (g_save_dir[0] == '\0')
@@ -421,11 +420,12 @@ void SV_WriteServerFile (qboolean autosave)
 
 	if (!autosave)
 	{
-		time (&aclock);
-		newtime = localtime (&aclock);
-		Com_sprintf (comment,sizeof(comment), "%2i:%i%i %2i/%2i  ", newtime->tm_hour
-			, newtime->tm_min/10, newtime->tm_min%10,
-			newtime->tm_mon+1, newtime->tm_mday);
+		/* (how long the level has been played, not the time of day:
+		 * the core reads no clock but its frames) */
+		played = sv.time / 1000;
+		Com_sprintf (comment,sizeof(comment), "%2i:%i%i:%i%i  ", (played / 3600) % 100,
+			(played / 60) % 60 / 10, (played / 60) % 10,
+			played % 60 / 10, played % 10);
 		strncat (comment, sv.configstrings[CS_NAME], sizeof(comment)-1-strlen(comment) );
 	}
 	else

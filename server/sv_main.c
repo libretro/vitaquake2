@@ -779,7 +779,6 @@ void SV_Frame (int msec)
 				Com_Printf ("sv lowclamp\n");
 			svs.realtime = sv.time - 100;
 		}
-		NET_Sleep(sv.time - svs.realtime);
 		return;
 	}
 

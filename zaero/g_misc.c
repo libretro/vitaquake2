@@ -1763,12 +1763,12 @@ void func_clock_think (edict_t *self)
 	}
 	else
 	{
-		struct tm	*ltime;
-		time_t		gmtime;
+		/* (the level's clock, not the machine's: the same on every
+		 * run, and in a replay) */
+		int played = (int)level.time;
 
-		time(&gmtime);
-		ltime = localtime(&gmtime);
-		Com_sprintf (self->message, CLOCK_MESSAGE_SIZE, "%2i:%2i:%2i", ltime->tm_hour, ltime->tm_min, ltime->tm_sec);
+		Com_sprintf(self->message, CLOCK_MESSAGE_SIZE, "%2i:%2i:%2i",
+				(played / 3600) % 100, (played / 60) % 60, played % 60);
 		if (self->message[3] == ' ')
 			self->message[3] = '0';
 		if (self->message[6] == ' ')

@@ -56,6 +56,21 @@ door() { # door NAME PICTURE: after a run on the "door" data
    check "core on $1: ...none of it at full brightness" colour "$2" 960 544 255 0 255 0 0
 }
 
+# (the core's time is its frames: what a second of play is does not depend
+# on how long the machine took over it, so nothing of the core's own reads
+# a clock or the date, or sleeps)
+no_clock() {
+   found=$(grep -rnE '\b(time|localtime|gmtime|clock|gettimeofday|clock_gettime|timeGetTime|GetTickCount|GetTickCount64|QueryPerformanceCounter|GetSystemTime|GetLocalTime|cpu_features_get_time_usec|cpu_features_get_perf_counter|retro_sleep|retro_sleep_us|usleep|nanosleep|Sleep|strftime|ftime|rtime_localtime) *\(' \
+      --include='*.c' --include='*.h' client game libretro qcommon ref_common ref_gl ref_soft rogue server xatrix zaero \
+      | grep -vE '^[^:]+:[0-9]+:[[:space:]]*(/\*|\*|//)')
+   [ -z "$found" ] || { echo "$found"; return 1; }
+}
+# (...and so two runs are the same to the sample and the pixel)
+same_run() { # same_run COMMAND...: twice
+   "$@" | grep hash > "$WORK/run1.txt"; "$@" | grep hash > "$WORK/run2.txt"
+   [ -s "$WORK/run1.txt" ] && cmp "$WORK/run1.txt" "$WORK/run2.txt"
+}
+
 static_memory() { # static_memory CORE MB: the core's zero-initialised data is no larger
    bss=$(size "$1" | awk 'NR == 2 { print $3 }')
    echo "core: $((bss / 1048576)) MB of static memory"
@@ -196,6 +211,8 @@ linux() {
    film "...and gives way to the room without a click" cin 600 900
    film "one cut short ends and the room follows" cincut 300 900
    film "one with a header that lies is not played" cinheader 300 900
+   check "core: reads no clock" no_clock
+   check "core: two runs are the same sample for sample, pixel for pixel" same_run env RHITEST_AUDIO=900 "$WORK/host_soft" "$CORE" "$WORK/data/baseq2/pak0.pak" 300 960x544 960 544
    # (no allocation in a frame of play: counted by a preloaded malloc,
    # which a sanitizer's own preload leaves no room for)
    if [ -z "${LD_PRELOAD:-}" ] && cc -O1 -shared -fPIC $T/alloc_count.c -o "$WORK/alloc_count.so" -ldl; then

@@ -24,7 +24,6 @@
 #include <libretro_file.h>
 #include <retro_dirent.h>
 #include <string/stdstring.h>
-#include <features/features_cpu.h>
 #include <array/rhmap.h>
 
 #include <libretro_core_options.h>
@@ -1022,10 +1021,6 @@ qboolean	NET_CompareAdr (netadr_t a, netadr_t b)
 void NET_Init (void)
 {
 
-}
-
-void NET_Sleep(int msec)
-{
 }
 
 #define	LOOPBACK	0x7f000001

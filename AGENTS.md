@@ -116,6 +116,15 @@ The software renderer draws into the frontend's own framebuffer when it
 lends one, and the mixer paints each frame of sound straight into the
 buffer the frontend is handed.
 
+## No clock
+
+The core's time is its frames: `retro_run` advances `curtime` by the
+frame's exact share of a second, and everything that waits, blinks, times
+out or plays counts in it. Nothing reads the machine's clock or the date
+(`time`, `localtime`, timers, performance counters) and nothing sleeps;
+two runs fed the same input are the same to the sample and the pixel.
+`tools/rhitest/run.sh` checks both.
+
 ## C89
 
 New files are C89 that MSVC compiles: declarations at the top of a block,
