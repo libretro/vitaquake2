@@ -610,6 +610,28 @@ void glVertexAttribPointerMapped(int id, void* ptr)
 }
 
 #ifdef HAVE_OPENGL
+/* ref_gl draws what has no texture with the coordinate array off, as the
+ * GL it was ported to took it; fixed-function OpenGL samples the bound
+ * texture regardless, so texturing follows the array here. */
+static void (APIENTRY *core_glEnable)(GLenum);
+static void (APIENTRY *core_glDisable)(GLenum);
+static void (APIENTRY *core_glEnableClientState)(GLenum);
+static void (APIENTRY *core_glDisableClientState)(GLenum);
+
+static void APIENTRY core_client_state_on(GLenum array)
+{
+   core_glEnableClientState(array);
+   if (array == GL_TEXTURE_COORD_ARRAY)
+      core_glEnable(GL_TEXTURE_2D);
+}
+
+static void APIENTRY core_client_state_off(GLenum array)
+{
+   core_glDisableClientState(array);
+   if (array == GL_TEXTURE_COORD_ARRAY)
+      core_glDisable(GL_TEXTURE_2D);
+}
+
 static bool initialize_gl()
 {
    funcs[0].ptr  = qglTexImage2D         = (void (*)(GLenum,  GLint,  GLint,  GLsizei,  GLsizei,  GLint,  GLenum,  GLenum,  const GLvoid *))hw_render.get_proc_address ("glTexImage2D");
@@ -662,6 +684,16 @@ static bool initialize_gl()
       for (i = 0; i < GL_FUNCS_NUM; i++) {
          if (!funcs[i].ptr) log_cb(RETRO_LOG_ERROR, "vitaQuakeII: cannot get GL function #%d symbol.\n", i);
       }
+   }
+
+   core_glEnable             = qglEnable;
+   core_glDisable            = qglDisable;
+   core_glEnableClientState  = qglEnableClientState;
+   core_glDisableClientState = qglDisableClientState;
+   if (core_glEnable && core_glDisable && core_glEnableClientState && core_glDisableClientState)
+   {
+      qglEnableClientState  = core_client_state_on;
+      qglDisableClientState = core_client_state_off;
    }
 
    return true;
@@ -775,7 +807,9 @@ static void core_gl_bind(void)
    if (core_glBindBuffer)
       core_glBindBuffer(CORE_GL_ARRAY_BUFFER, 0);
    core_gl_disable_attribs();
-   qglClearColor(0, 0, 0, 0);
+   /* (what ref_gl left them at, which core_gl_unbind changed) */
+   qglClearColor(1, 0, 0.5, 0.5);
+   qglBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
    if (core_glUseProgram)
       core_glUseProgram(0);
    qglViewport(0, 0, 0, 0);
@@ -810,6 +844,7 @@ static void context_destroy(void)
 
 extern void restore_textures(void);
 extern void GL_RestoreLightmaps(void);
+extern void GL_ContextRestored(void);
 bool first_reset = true;
 
 static void context_reset(void)
@@ -821,11 +856,12 @@ static void context_reset(void)
    {
       if (!rhi_context_reset(environ_cb, log_cb))
          return;
-      /* (the textures went with the context) */
+      /* (the textures went with the context, and its state) */
       if (!first_reset)
       {
          restore_textures();
          GL_RestoreLightmaps();
+         GL_ContextRestored();
       }
       first_reset = false;
       context_needs_reinit = false;
@@ -840,6 +876,7 @@ static void context_reset(void)
       {
          restore_textures();
          GL_RestoreLightmaps();
+         GL_ContextRestored();
       }
       first_reset = false;
    }

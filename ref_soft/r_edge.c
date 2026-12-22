@@ -796,10 +796,10 @@ void D_CalcGradients (msurface_t *pface)
 
 	t = 0x10000*mipscale;
 	sadjust = ((fixed16_t)(DotProduct (p_temp1, p_saxis) * 0x10000 + 0.5)) -
-			((pface->texturemins[0] << 16) >> miplevel)
+			((pface->texturemins[0] * 0x10000) >> miplevel)
 			+ pface->texinfo->vecs[0][3]*t;
 	tadjust = ((fixed16_t)(DotProduct (p_temp1, p_taxis) * 0x10000 + 0.5)) -
-			((pface->texturemins[1] << 16) >> miplevel)
+			((pface->texturemins[1] * 0x10000) >> miplevel)
 			+ pface->texinfo->vecs[1][3]*t;
 
 	// PGM - changing flow speed for non-warping textures.

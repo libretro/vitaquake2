@@ -4,7 +4,10 @@
 A stand-in for Quake II's data, enough for the core to start and draw:
 OUT_DIR/baseq2/pak0.pak with a palette and colour map (pics/colormap.pcx), console
 characters (pics/conchars.pcx: each character a block of its own shade), a
-map of one room (maps/box.bsp, with its wall texture) and a default.cfg
+map of one room (maps/box.bsp, with its wall texture) - a sky for its
+ceiling, a wall of water, a wall whose light flickers, a model standing
+in it, a laser's beam, a teleporter with its particles, a sound that
+loops, a view weapon - and a default.cfg
 that starts that map where the game would start its attract loop - or,
 with "console", brings the console up instead; with "save", saves the
 game once the map is up and loads it again; with "load", loads that save; with "longline", the config has lines longer
@@ -44,6 +47,60 @@ def wal(name, size, texel):
         data += bytes(texel(x << level, y << level) for y in range(n) for x in range(n))
     return (name.encode().ljust(32, b'\0') + struct.pack('<II4I', size, size, *offsets)
             + bytes(32) + struct.pack('<iii', 0, 0, 0) + bytes(data))
+
+
+def tga(width, height, pixel):
+    """An uncompressed 24-bit TGA, top row first; pixel(x, y) gives (r, g, b)."""
+    out = bytearray(struct.pack('<BBBHHBHHHHBB', 0, 0, 2, 0, 0, 0, 0, 0, width, height, 24, 0x20))
+    for y in range(height):
+        for x in range(width):
+            r, g, b = pixel(x, y)
+            out += bytes((b, g, r))
+    return bytes(out)
+
+
+def md2(skins):
+    """An alias model of two frames: a pyramid 24 units across whose apex
+    rises from 20 to 32 between them. Every triangle is there in both
+    windings, so it shows whichever way a renderer culls."""
+    points = [(-12, -12, 0), (12, -12, 0), (12, 12, 0), (-12, 12, 0), (0, 0, 20)]
+    st = [(2, 2), (29, 2), (29, 29), (2, 29), (16, 16)]
+    tris = [(0, 1, 4), (1, 2, 4), (2, 3, 4), (3, 0, 4), (0, 2, 1), (0, 3, 2)]
+    tris += [(a, c, b) for a, b, c in tris]
+    frames = bytearray()
+    for index, apex in enumerate((20.0, 32.0)):
+        scale = (24.0 / 255.0, 24.0 / 255.0, apex / 255.0)
+        frames += struct.pack('<6f16s', scale[0], scale[1], scale[2], -12.0, -12.0, 0.0, b'frame%d' % index)
+        for x, y, z in points:
+            frames += bytes((round((x + 12) / scale[0]), round((y + 12) / scale[1]),
+                             255 if z else 0, (len(frames) * 7) % 162))
+    commands = bytearray()
+    for tri in tris:
+        commands += struct.pack('<i', 3)
+        for v in tri:
+            commands += struct.pack('<ffi', st[v][0] / 32.0, st[v][1] / 32.0, v)
+    commands += struct.pack('<i', 0)
+    skin_data = b''.join(name.encode().ljust(64, b'\0') for name in skins)
+    st_data = b''.join(struct.pack('<hh', *c) for c in st)
+    tri_data = b''.join(struct.pack('<3h3h', *(t + t)) for t in tris)
+    at = 68
+    offsets = []
+    for part in (skin_data, st_data, tri_data, frames, commands):
+        offsets.append(at)
+        at += len(part)
+    header = struct.pack('<17i', 0x32504449, 8, 32, 32, 40 + 4 * len(points), len(skins), len(points), len(st),
+                         len(tris), len(commands) // 4, 2, offsets[0], offsets[1], offsets[2], offsets[3],
+                         offsets[4], at)
+    return header + skin_data + st_data + tri_data + bytes(frames) + bytes(commands)
+
+
+def wav(rate, seconds, hertz):
+    """16-bit mono PCM: a sine at a quarter of full scale."""
+    import math
+    count = int(rate * seconds)
+    data = b''.join(struct.pack('<h', int(8191 * math.sin(2 * math.pi * hertz * i / rate))) for i in range(count))
+    return (b'RIFF' + struct.pack('<I', 36 + len(data)) + b'WAVEfmt ' + struct.pack('<IHHIIHH', 16, 1, 1, rate, rate * 2, 2, 16)
+            + b'data' + struct.pack('<I', len(data)) + data)
 
 
 def box_map():
@@ -96,16 +153,29 @@ def box_map():
             tvec = [0.0, 0.0, 0.0, 128.0]
             svec[u] = 1.0
             tvec[v] = 1.0
-            texinfos.append(struct.pack('<8fii32si', *(svec + tvec), 0, 0, b'rhitest/wall', -1))
+            # the ceiling is sky, one wall is water seen through (warped,
+            # translucent), and one wall's light flickers (a second style)
+            kind = {(2, 1): 'sky', (1, 1): 'water', (0, 1): 'flicker'}.get((axis, side), 'wall')
+            flags = {'sky': 0x4, 'water': 0x8 | 0x10}.get(kind, 0)
+            texinfos.append(struct.pack('<8fii32si', *(svec + tvec), flags, 0, b'rhitest/wall', -1))
             # a lightmap sample every 16 units, 17 a side at most
             su = int(hi[u] - lo[u]) // 16 + 1
             sv = int(hi[v] - lo[v]) // 16 + 1
             light_at = len(lighting)
+            styles = (0, 255, 255, 255)
             for y in range(sv):
                 for x in range(su):
                     lighting += bytes([60 + x * 11, 60 + y * 11, 90 + axis * 60])
+            if kind == 'flicker':
+                # (style 1 is the game's first flicker: its samples follow)
+                styles = (0, 1, 255, 255)
+                for y in range(sv):
+                    for x in range(su):
+                        lighting += bytes([90, 20 + x * 6, 10])
+            if kind in ('sky', 'water'):
+                light_at = -1
             faces.append(struct.pack('<Hhihh4Bi', wall_plane, side, first_edge, 4, len(texinfos) - 1,
-                                     0, 255, 255, 255, light_at))
+                                     styles[0], styles[1], styles[2], styles[3], light_at))
             # the solid behind the wall, with a brush 16 thick
             out = 1.0 if side else -1.0
             first_side = len(brushsides)
@@ -131,8 +201,15 @@ def box_map():
             nodes.append(struct.pack('<iii6hHH', wall_plane, children[0], children[1],
                                      -4096, -4096, -4096, 4096, 4096, 4096, len(faces) - 1, 1))
     leafs[1] = struct.pack('<ihh6h4H', 0, 0, 1, -128, -128, -64, 128, 128, 64, 0, 6, 0, 0)
-    entities = (b'{\n"classname" "worldspawn"\n}\n'
-                b'{\n"classname" "info_player_start"\n"origin" "-64 0 -40"\n"angle" "20"\n}\n\0')
+    # a model that stands in the room, a laser's beam, a teleporter (its
+    # model and the particles it throws) and a sound that loops
+    entities = (b'{\n"classname" "worldspawn"\n"sky" "rhitest"\n}\n'
+                b'{\n"classname" "info_player_start"\n"origin" "-64 0 -40"\n"angle" "20"\n}\n'
+                b'{\n"classname" "misc_explobox"\n"origin" "40 30 -40"\n}\n'
+                b'{\n"classname" "target_laser"\n"origin" "20 -60 -20"\n"angle" "90"\n"spawnflags" "3"\n}\n'
+                b'{\n"classname" "misc_teleporter"\n"origin" "70 -40 -40"\n"target" "dest"\n}\n'
+                b'{\n"classname" "misc_teleporter_dest"\n"origin" "-100 -100 -40"\n"targetname" "dest"\n}\n'
+                b'{\n"classname" "target_speaker"\n"origin" "0 0 0"\n"noise" "world/hum.wav"\n"spawnflags" "1"\n}\n\0')
     lumps = [
         entities,
         b''.join(planes),
@@ -186,6 +263,16 @@ def main():
     files['pics/conchars.pcx'] = pcx(128, 128, bytes(chars), palette)
     files['textures/rhitest/wall.wal'] = wal('rhitest/wall', 64, lambda x, y: 0x12 if ((x ^ y) & 16) else 0x2d + (x >> 3 & 3))
     files['maps/box.bsp'] = box_map()
+    # what the room's entities and the view weapon are drawn from
+    skin = pcx(32, 32, bytes((0x1c if (x // 8 + y // 8) & 1 else 0xe0) for y in range(32) for x in range(32)), palette)
+    for model in ('objects/barrels', 'objects/dmspot', 'weapons/v_blast'):
+        files['models/%s/tris.md2' % model] = md2(['models/%s/skin.pcx' % model, 'models/%s/skin.pcx' % model])
+        files['models/%s/skin.pcx' % model] = skin
+    for index, side in enumerate(('rt', 'bk', 'lf', 'ft', 'up', 'dn')):
+        shade = 40 + index * 30
+        files['env/rhitest%s.tga' % side] = tga(64, 64, lambda x, y: (shade, (x * 4) & 255, 255 - shade))
+        files['env/rhitest%s.pcx' % side] = pcx(256, 256, bytes(((x >> 5) + index * 8 + 8) for y in range(256) for x in range(256)), palette)
+    files['sound/world/hum.wav'] = wav(22050, 0.25, 220)
     # (the game runs "d1" once it is up: its attract loop. Here the room,
     # or with "console" as the second argument only the console)
     mode = sys.argv[2] if len(sys.argv) > 2 else ''
@@ -196,7 +283,11 @@ def main():
              'load': b'map box;' + later + b';load rhitest'}.get(mode, b'map box')
     files['default.cfg'] = (b'alias w10 "' + b'wait;' * 9 + b'wait"\n'
                             + b'alias w100 "' + b'w10;' * 9 + b'w10"\n'
-                            + b'alias d1 "' + start + b'"\n')
+                            + b'alias d1 "' + start + b'"\n'
+                            # (the room has nothing behind its water and
+                            # sky: without a clear OpenGL keeps there what
+                            # the frames before left, and the others black)
+                            + b'set gl_clear 1\n')
     if mode == 'longline':
         # (a line of 3000 characters, and an alias whose words fill a
         # command line to the last character)

@@ -56,6 +56,16 @@ is taken by its own fence, asked without waiting (`sync_take` in
 waited for. The Direct3D 11 renderer records its frame on a
 deferred context and holds the frontend's only to play it.
 
+### What ref_gl means by its GL calls
+
+`ref_gl` draws what has no texture (beams, the view's flashes, shells,
+shadows, fills) with the texture coordinate array turned off and the
+texture left bound. Every path takes that as untextured: the state tracker
+in `rhi_qgl.c`, and the OpenGL table in `libretro.c`, which turns
+`GL_TEXTURE_2D` off and on with the array. A context made again gets
+`GL_ContextRestored()`: the renderer's remembered state is not the new
+context's.
+
 ### Zero-copy
 
 Geometry is written once, into the memory the GPU reads: every backend

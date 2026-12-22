@@ -106,7 +106,8 @@ games() { # games NAME HOST...: every game module in the core starts, saves and 
       rm -rf "$WORK/save_$game.rgba.dir"
       check "core on $on: $game, a game saved and loaded" "$@" "$WORK/save_$game.rgba" 330 $MODE "$GAMECORE" "$GAMEROOT/save/$game/pak0.pak"
       check "core on $on: $game, ...the save was read back" saved "$WORK/save_$game.rgba.dir/$game/save"
-      check "core on $on: $game, ...and the room is drawn again" same "$WORK/game_$game.rgba" "$WORK/save_$game.rgba" 960 544 0.5 0.005
+      # (later in the room's time: its water and particles have moved on)
+      check "core on $on: $game, ...and the room is drawn again" same "$WORK/game_$game.rgba" "$WORK/save_$game.rgba" 960 544 1.5 0.01
    done
 }
 
@@ -135,6 +136,8 @@ linux() {
    check "core on Vulkan: ...is the core's OpenGL picture" same "$WORK/core_gl.rgba" "$WORK/core_vk.rgba" 960 544 0.5 0.005
    check "core on Vulkan: drawn for an upscaler" "$WORK/host_vulkan" "$WORK/core_vku.rgba" 120 upscaler "$CORE" "$WORK/data/baseq2/pak0.pak"
    check "core on Vulkan: the console" "$WORK/host_vulkan" "$WORK/console_vk.rgba" 20 plain "$CORE" "$WORK/console/baseq2/pak0.pak"
+   check "core on OpenGL: the console" env RHITEST_RENDERER=opengl "$WORK/host_gl" "$WORK/console_gl.rgba" 20 "$CORE" "$WORK/console/baseq2/pak0.pak"
+   check "core on Vulkan: ...is the core's OpenGL console" same "$WORK/console_gl.rgba" "$WORK/console_vk.rgba" 960 544 0.5 0.005
    check "core on Vulkan: asked for by name" env RHITEST_RENDERER=vulkan "$WORK/host_vulkan" "$WORK/core_vkn.rgba" 20 plain "$CORE" "$WORK/console/baseq2/pak0.pak"
    check "core on Vulkan: config lines longer than a command line" "$WORK/host_vulkan" "$WORK/core_long.rgba" 120 plain "$CORE" "$WORK/longline/baseq2/pak0.pak"
    check "core on Vulkan: ...and the room is drawn all the same" same "$WORK/core_vk.rgba" "$WORK/core_long.rgba" 960 544 0.5 0.005

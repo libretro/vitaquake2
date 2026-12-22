@@ -451,7 +451,12 @@ static void APIENTRY rhi_Disable(GLenum cap) { cap_set(cap, false); }
 static void client_state(GLenum array, bool on)
 {
    if (array == GL_TEXTURE_COORD_ARRAY)
+   {
+      /* (what texture a batch has is settled when it starts) */
+      if (array_texcoord != on)
+         state_dirty = true;
       array_texcoord = on;
+   }
    else if (array == GL_COLOR_ARRAY)
       array_color = on;
 }
@@ -836,7 +841,8 @@ static void batch_start(void)
       key |= RHI_KEY_STENCIL;
    batch.key = key;
 
-   if (cap_texture && textures[bound].live)
+   /* ref_gl draws what has no texture with the coordinate array off */
+   if (cap_texture && array_texcoord && textures[bound].live)
    {
       t = &textures[bound];
       batch.texture = bound;

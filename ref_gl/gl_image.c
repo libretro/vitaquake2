@@ -217,15 +217,28 @@ void GL_SetTexturePalette( unsigned palette[256] )
 	/* No-op: paletted-texture uploads are unused. Kept for the refexport ABI. */
 }
 
+static int gl_texenv_modes[2] = { -1, -1 };
+
 void GL_TexEnv( GLenum mode )
 {
-	static int lastmodes[2] = { -1, -1 };
-
-	if ( mode != lastmodes[gl_state.currenttmu] )
+	if ( mode != gl_texenv_modes[gl_state.currenttmu] )
 	{
 		qglTexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, mode);
-		lastmodes[gl_state.currenttmu] = mode;
+		gl_texenv_modes[gl_state.currenttmu] = mode;
 	}
+}
+
+/*
+** GL_ContextRestored
+**
+** A context made again has none of the state the one before was left
+** in: what is remembered of it is forgotten and the defaults set again.
+*/
+void GL_ContextRestored( void )
+{
+	gl_texenv_modes[0] = gl_texenv_modes[1] = -1;
+	gl_state.currenttextures[0] = gl_state.currenttextures[1] = -1;
+	GL_SetDefaultState();
 }
 
 extern	image_t	*refgl_draw_chars;
