@@ -53,7 +53,9 @@ it is over every frame the frontend skips (fast-forward). So what a frame
 is recorded with - command pool, geometry and constant buffers, staging -
 is taken by its own fence, asked without waiting (`sync_take` in
 `rhi_vulkan.c`, `slot_take` in `rhi_d3d12.c`), and only with every set
-still on the GPU is the oldest waited for. The Direct3D 11 renderer records its frame on a
+still on the GPU is the oldest waited for. A frame of play the frontend says
+it will not show (`RETRO_ENVIRONMENT_GET_AUDIO_VIDEO_ENABLE`: fast-forward's
+frame skip, run-ahead) is run and not drawn. The Direct3D 11 renderer records its frame on a
 deferred context and holds the frontend's only to play it.
 
 ### What ref_gl means by its GL calls

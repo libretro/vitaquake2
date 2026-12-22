@@ -147,6 +147,11 @@ linux() {
    check "core on Vulkan: ...and the room is drawn all the same" same "$WORK/core_vk.rgba" "$WORK/core_skip.rgba" 960 544 0.5 0.005
    check "core on Vulkan: more skipped than there is to record with" env RHITEST_SKIP=7 "$WORK/host_vulkan" "$WORK/core_skip7.rgba" 120 plain "$CORE" "$WORK/data/baseq2/pak0.pak"
    check "core on Vulkan: ...and the room is drawn all the same" same "$WORK/core_vk.rgba" "$WORK/core_skip7.rgba" 960 544 0.5 0.005
+   # (...and told which frames those are, as RetroArch tells: not drawn)
+   check "core on Vulkan: frames it is told are skipped are not drawn" env RHITEST_SKIP=3 RHITEST_HINT=1 "$WORK/host_vulkan" "$WORK/core_hint.rgba" 120 plain "$CORE" "$WORK/data/baseq2/pak0.pak"
+   check "core on Vulkan: ...and the room is drawn all the same" same "$WORK/core_vk.rgba" "$WORK/core_hint.rgba" 960 544 0.5 0.005
+   check "core on OpenGL: frames it is told are skipped are not drawn" env RHITEST_RENDERER=opengl RHITEST_SKIP=3 RHITEST_HINT=1 "$WORK/host_gl" "$WORK/core_glhint.rgba" 120 "$CORE" "$WORK/data/baseq2/pak0.pak"
+   check "core on OpenGL: ...and the room is drawn all the same" same "$WORK/core_gl.rgba" "$WORK/core_glhint.rgba" 960 544 0.5 0.005
    check "games: each mission pack's names are prefixed (header/rename.h)" sh tools/gamesyms/gen.sh check
    MODE=plain; GAMECORE=$CORE; GAMEROOT=$WORK
    games Vulkan "$WORK/host_vulkan"
@@ -155,6 +160,7 @@ linux() {
    cc -O1 -Wall -Ilibretro-common/include $T/host_soft.c -o "$WORK/host_soft" -ldl || { fails=$((fails + 1)); return; }
    check "core in software, no context to be had: the room" "$WORK/host_soft" "$CORE" "$WORK/data/baseq2/pak0.pak" 60 960x544 960 544
    check "core in software: a resolution above its limit is brought down" "$WORK/host_soft" "$CORE" "$WORK/data/baseq2/pak0.pak" 60 3840x2160 1920 1200
+   check "core in software: frames it is told are skipped are not drawn" env RHITEST_SKIP=3 RHITEST_HINT=1 "$WORK/host_soft" "$CORE" "$WORK/data/baseq2/pak0.pak" 120 960x544 960 544
    # (no allocation in a frame of play: counted by a preloaded malloc,
    # which a sanitizer's own preload leaves no room for)
    if [ -z "${LD_PRELOAD:-}" ] && cc -O1 -shared -fPIC $T/alloc_count.c -o "$WORK/alloc_count.so" -ldl; then
@@ -215,6 +221,9 @@ windows() {
    wskip() { RHITEST_SKIP=3 w "$@"; }
    check "core on d3d12: frames the frontend skips" wskip host_d3d12.exe "$WORK/core_d3d12skip.rgba" 120 v2 "Z:$WORK/core.dll" "Z:$WORK/data/baseq2/pak0.pak"
    check "core on d3d12: ...and the room is drawn all the same" same "$WORK/core_d3d12v2.rgba" "$WORK/core_d3d12skip.rgba" 960 544 0.5 0.005
+   whint() { RHITEST_SKIP=3 RHITEST_HINT=1 w "$@"; }
+   check "core on d3d11: frames it is told are skipped are not drawn" whint host_d3d11.exe "$WORK/core_d3d11hint.rgba" 120 v2 "Z:$WORK/core.dll" "Z:$WORK/data/baseq2/pak0.pak"
+   check "core on d3d11: ...and the room is drawn all the same" same "$WORK/core_d3d11v2.rgba" "$WORK/core_d3d11hint.rgba" 960 544 0.5 0.005
    check "core on d3d12: drawn for an upscaler" w host_d3d12.exe "$WORK/core_d3d12u.rgba" 120 upscaler "Z:$WORK/core.dll" "Z:$WORK/data/baseq2/pak0.pak"
    check "core on d3d11: config lines longer than a command line" w host_d3d11.exe "$WORK/core_long11.rgba" 120 v2 "Z:$WORK/core.dll" "Z:$WORK/longline/baseq2/pak0.pak"
    MODE=v2; GAMECORE="Z:$WORK/core.dll"; GAMEROOT="Z:$WORK"

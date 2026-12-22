@@ -33,7 +33,7 @@ extern unsigned long rhitest_alloc_count(const char *module) __attribute__((weak
 #endif
 
 static const char *resolution;
-static unsigned frames, width, height, distinct;
+static unsigned frames, runs, width, height, distinct;
 
 static void RETRO_CALLCONV logger(enum retro_log_level level, const char *fmt, ...)
 {
@@ -54,6 +54,21 @@ static bool RETRO_CALLCONV environment(unsigned cmd, void *data)
          return true;
       case RETRO_ENVIRONMENT_SET_PIXEL_FORMAT:
          return true;
+      /* (RHITEST_HINT with RHITEST_SKIP=n: a frontend fast-forwarding,
+       * which shows one frame in n + 1 and says so) */
+      case RETRO_ENVIRONMENT_GET_CAN_DUPE:
+         if (!getenv("RHITEST_HINT"))
+            return false;
+         *(bool *)data = true;
+         return true;
+      case RETRO_ENVIRONMENT_GET_AUDIO_VIDEO_ENABLE:
+      {
+         unsigned skip = getenv("RHITEST_SKIP") ? (unsigned)atoi(getenv("RHITEST_SKIP")) : 0;
+         if (!getenv("RHITEST_HINT"))
+            return false;
+         *(int *)data = RETRO_AV_ENABLE_AUDIO | ((runs + 1) % (skip + 1) ? 0 : RETRO_AV_ENABLE_VIDEO);
+         return true;
+      }
       case RETRO_ENVIRONMENT_GET_VARIABLE:
       {
          struct retro_variable *var = (struct retro_variable *)data;
@@ -72,6 +87,7 @@ static bool RETRO_CALLCONV environment(unsigned cmd, void *data)
 static void RETRO_CALLCONV video(const void *data, unsigned w, unsigned h, size_t pitch)
 {
    unsigned x, y;
+   runs++;
    if (!data || data == RETRO_HW_FRAME_BUFFER_VALID)
       return;
    frames++;
@@ -169,6 +185,11 @@ int main(int argc, char **argv)
       }
    }
    printf("software: %u frames of %ux%u, %u pixels drawn over\n", frames, width, height, distinct);
+   if (getenv("RHITEST_HINT") && frames > (unsigned)count / 2)
+   {
+      fprintf(stderr, "host_soft: the core drew frames it was told would be skipped\n");
+      return 1;
+   }
    if (!frames || distinct < 1000)
    {
       fprintf(stderr, "host_soft: the core's picture is empty\n");

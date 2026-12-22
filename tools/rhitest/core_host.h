@@ -21,7 +21,7 @@
 #endif
 
 static struct retro_hw_render_callback core_hw;
-static unsigned core_frames;
+static unsigned core_frames, core_runs;
 static unsigned core_width, core_height;
 static char core_dir[1024];
 
@@ -40,6 +40,17 @@ static bool core_environment(unsigned cmd, void *data)
       case RETRO_ENVIRONMENT_GET_CAN_DUPE:
          *(bool *)data = true;
          return true;
+      case RETRO_ENVIRONMENT_GET_AUDIO_VIDEO_ENABLE:
+      {
+         /* (RHITEST_HINT with RHITEST_SKIP=n: the core is told which
+          * frames are skipped, as RetroArch tells it - all but one in
+          * n + 1) */
+         unsigned skip = getenv("RHITEST_SKIP") ? (unsigned)atoi(getenv("RHITEST_SKIP")) : 0;
+         if (!getenv("RHITEST_HINT"))
+            return false;
+         *(int *)data = RETRO_AV_ENABLE_AUDIO | ((core_runs + 1) % (skip + 1) ? 0 : RETRO_AV_ENABLE_VIDEO);
+         return true;
+      }
       case RETRO_ENVIRONMENT_GET_SYSTEM_DIRECTORY:
       case RETRO_ENVIRONMENT_GET_SAVE_DIRECTORY:
          *(const char **)data = core_dir;
@@ -73,6 +84,7 @@ static bool core_environment(unsigned cmd, void *data)
 static void RETRO_CALLCONV core_video(const void *data, unsigned width, unsigned height, size_t pitch)
 {
    (void)pitch;
+   core_runs++;
    if (data == RETRO_HW_FRAME_BUFFER_VALID)
    {
       core_frames++;
@@ -180,6 +192,16 @@ static int core_run(const char *who, const char *core, const char *game, int fra
       }
    }
    idle();
+   if (getenv("RHITEST_HINT"))
+   {
+      printf("core: %u of %d frames drawn\n", core_frames, frames);
+      /* (what is not play is drawn whatever the frontend says) */
+      if (core_frames > (unsigned)frames / 2)
+      {
+         fprintf(stderr, "%s: the core drew frames it was told would be skipped\n", who);
+         return 1;
+      }
+   }
    if (!core_frames)
    {
       fprintf(stderr, "%s: the core handed over no frame\n", who);

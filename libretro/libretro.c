@@ -2648,8 +2648,31 @@ static void sw_acquire_framebuffer(void)
       sw_fb_status = SW_FB_UNSUPPORTED;
 }
 
+extern qboolean scr_skip_frame;
+extern qboolean scr_frame_drawn;
+
 static void retro_run_video(void)
 {
+   if (scr_skip_frame && !scr_frame_drawn)
+   {
+      /* nothing was drawn for a frame the frontend drops: the one before
+       * stands (anything else the renderer was given is still sent on) */
+#ifdef HAVE_RHI
+      unsigned width, height;
+      if (hw_backend)
+         rhi_frame_end(&width, &height);
+#endif
+#ifdef HAVE_OPENGL
+      if (!is_soft_render && !libretro_shared_context
+#ifdef HAVE_RHI
+            && !hw_backend
+#endif
+         )
+         core_gl_unbind();
+#endif
+      video_cb(NULL, scr_width, scr_height, 0);
+      return;
+   }
    if (is_soft_render)
    {
       if (sw_present_target)
@@ -2725,6 +2748,13 @@ static void retro_run_video(void)
 void retro_run(void)
 {
    bool updated = false;
+   int av_enable = 0;
+   /* a frame the frontend will not show (fast-forward's frame skip, run-ahead's
+    * frames before the last) is run and not drawn */
+   scr_skip_frame = libretro_can_dupe
+      && environ_cb(RETRO_ENVIRONMENT_GET_AUDIO_VIDEO_ENABLE, &av_enable)
+      && !(av_enable & RETRO_AV_ENABLE_VIDEO);
+   scr_frame_drawn = false;
 #ifdef HAVE_RHI
    if (hw_backend)
       rhi_frame_begin(scr_width, scr_height, 1000.0f / (float)framerate);
@@ -2774,7 +2804,13 @@ void retro_run(void)
    /* Offer SWimp_EndFrame a frontend framebuffer to render directly into,
     * removing a full-frame copy in retro_run_video. No-op unless the frontend
     * supports both software framebuffers and frame duplication. */
-   sw_acquire_framebuffer();
+   if (!scr_skip_frame)
+      sw_acquire_framebuffer();
+   else
+   {
+      sw_present_target = NULL;
+      sw_present_active = 0;
+   }
 
    /* advance the deterministic frame clock (see its definition) by one
     * fixed timestep before simulating the frame */

@@ -1231,6 +1231,12 @@ This is called every frame, and can also be called explicitly to flush
 text to the screen.
 ==================
 */
+/* Set by the frontend's driver for a frame it will not show (libretro.c):
+ * a game in play is then not drawn. What is not play - a console, a menu,
+ * a level's loading - is drawn all the same. */
+qboolean scr_skip_frame;
+qboolean scr_frame_drawn;
+
 void SCR_UpdateScreen (void)
 {
 	int numframes;
@@ -1252,6 +1258,11 @@ void SCR_UpdateScreen (void)
 
 	if (!scr_initialized || !con.initialized)
 		return;				// not initialized yet
+
+	if (scr_skip_frame && cls.state == ca_active && cl.refresh_prepped
+			&& cls.key_dest == key_game)
+		return;
+	scr_frame_drawn = true;
 
 	/*
 	** range check cl_camera_separation so we don't inadvertently fry someone's
