@@ -34,14 +34,18 @@ void S_ResampleMono(short *out, const unsigned char *in, int inlength, int inwid
 /* Stereo pairs at the stream's own rate, written by whoever feeds it
  * straight into S_StreamSpace and resampled out of it into the
  * accumulator. The feeder owns the memory. */
-#define S_STREAM_PAD 16
 typedef struct s_stream
 {
    short *buf;       /* @cap pairs */
    int cap;
    int fill;         /* pairs in it, the kernel's history among them */
-   unsigned pos;     /* 16.16: the pair the next frame out is centred on */
-   unsigned step;    /* 16.16: pairs a frame out */
+   int at;           /* the pair the next frame out is centred on... */
+   unsigned frac;    /* ...and how far past it, in 2^32ths */
+   unsigned step;    /* 16.16: pairs a frame out, to tell which way it goes */
+   unsigned step_whole, step_frac;   /* the same in whole pairs and 2^32ths:
+                      * a track an hour long ends where it should */
+   int reach;        /* pairs the kernel reads either side of that one: a
+                      * stream that ends is followed by as many of silence */
    int gain;         /* what the last frame painted went out at */
 } s_stream_t;
 

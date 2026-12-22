@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""make_pak.py OUT_DIR [console|save|load|longline|door]
+"""make_pak.py OUT_DIR [console|save|load|longline|door|cin|cincut|cinheader]
 
 A stand-in for Quake II's data, enough for the core to start and draw:
 OUT_DIR/baseq2/pak0.pak with a palette and colour map (pics/colormap.pcx), console
@@ -12,7 +12,9 @@ that starts that map where the game would start its attract loop - or,
 with "console", brings the console up instead; with "save", saves the
 game once the map is up and loads it again; with "load", loads that save; with "longline", the config has lines longer
 than the engine's command line first; with "door", nothing tints the view,
-so the panel in the room - a brush model, as a door is - shows its colours.
+so the panel in the room - a brush model, as a door is - shows its colours;
+with "cin", a cinematic plays first; with "cincut" and "cinheader", one
+that is cut short or lies about itself.
 Nothing of the game's own is in it: every byte is made here."""
 import os
 import struct
@@ -111,6 +113,62 @@ def wav(rate, seconds, hertz, bits=16):
     return (b'RIFF' + struct.pack('<I', 36 + len(data)) + b'WAVEfmt '
             + struct.pack('<IHHIIHH', 16, 1, 1, rate, rate * bits // 8, bits // 8, bits)
             + b'data' + struct.pack('<I', count * bits // 8) + data)
+
+
+def cin_bad(kind):
+    """A film that is not what it says: "cut" ends inside a frame whose
+    data says it decodes to more than there is of it and than a frame
+    holds; "header" has a sound rate no buffer is sized for. Neither is
+    played into memory that is not the film's; the room follows."""
+    good = cin(1)
+    if kind == 'header':
+        return good[:8] + struct.pack('<i', 0x7fffff00) + good[12:]
+    at = 20 + 65536
+    frame = at + 4 + 768
+    # (the first frame: a size, then the count of bytes it decodes to)
+    out = bytearray(good[:frame + 8 + 600])
+    out[frame + 4:frame + 8] = struct.pack('<i', 0x7fffffff)
+    return bytes(out)
+
+
+def cin(seconds):
+    """A cinematic, video/*.cin: 64x64 frames of two colours, fourteen a
+    second, each with its fourteenth of a second of sound - a 220 Hz tone
+    in 16-bit stereo at 22.05 kHz, one wave through the whole film, so a
+    join that is heard between two frames' sound is the player's.
+    The frames are Huffman coded by the byte before: with two values in
+    use, the tree of every row that is reached has two leaves and a root,
+    and a pixel is one bit."""
+    import math
+    width = height = 64
+    rate = 22050
+    out = bytearray(struct.pack('<5i', width, height, rate, 2, 2))
+    for prev in range(256):
+        row = bytearray(256)
+        if prev in (0, 1, 2):
+            row[1] = row[2] = 1
+        out += row
+    palette = bytearray(768)
+    palette[3:6] = bytes((255, 200, 0))
+    palette[6:9] = bytes((0, 60, 160))
+    frames = int(seconds * 14)
+    for frame in range(frames):
+        out += struct.pack('<i', 1 if frame == 0 else 0)
+        if frame == 0:
+            out += palette
+        bits = bytearray(width * height // 8)
+        for y in range(height):
+            for x in range(width):
+                if ((x + frame) // 8 + y // 8) & 1:
+                    bits[(y * width + x) >> 3] |= 1 << ((y * width + x) & 7)
+        packed = struct.pack('<i', width * height) + bytes(bits)
+        out += struct.pack('<i', len(packed)) + packed
+        first, last = frame * rate // 14, (frame + 1) * rate // 14
+        for i in range(first, last):
+            v = int(round(6000 * math.sin(2 * math.pi * 220 * i / rate)))
+            out += struct.pack('<hh', v, v)
+    out += struct.pack('<i', 2)
+    return bytes(out)
 
 
 def box_map(mode=''):
@@ -331,7 +389,15 @@ def main():
     mode = sys.argv[2] if len(sys.argv) > 2 else ''
     # (a "wait" puts the rest of the line off by a frame)
     later = b'w100;w100'
+    if mode == 'cin':
+        files['video/rhitest.cin'] = cin(5)
+    elif mode in ('cincut', 'cinheader'):
+        files['video/rhitest.cin'] = cin_bad(mode[3:])
     start = {'console': b'toggleconsole',
+             # (a film, and the room after it)
+             'cin': b'map rhitest.cin+box',
+             'cincut': b'map rhitest.cin+box',
+             'cinheader': b'map rhitest.cin+box',
              'save': b'map box;' + later + b';save rhitest;' + later + b';load rhitest',
              'load': b'map box;' + later + b';load rhitest'}.get(mode, b'map box')
     files['default.cfg'] = (b'alias w10 "' + b'wait;' * 9 + b'wait"\n'

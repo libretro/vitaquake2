@@ -470,6 +470,49 @@ static void rs_build(void)
    rs_bank_built = 1;
 }
 
+/* A stream that comes in faster than it goes out (44.1 kHz music at 32
+ * kHz) is cut off at the output's Nyquist, not its own, or what is above
+ * it folds back: the kernel stretched by the ratio, up to twice, at twice
+ * the taps. Built for the ratio a stream has when it first needs it. */
+#define RS_DOWN_NZ   32
+#define RS_DOWN_TAPS (2 * RS_DOWN_NZ)
+static short rs_down[RS_SUB][RS_DOWN_TAPS];
+static unsigned rs_down_step;
+
+static void rs_build_down(unsigned step)
+{
+   /* 16.16, at most 2.0 */
+   unsigned stretch = step > 0x20000u ? 0x20000u : step;
+   int phase, j;
+   if (rs_down_step == step)
+      return;
+   for (phase = 0; phase < RS_SUB; phase++)
+   {
+      int taps[RS_DOWN_TAPS];
+      int sum = 0, scaled = 0, most = 0;
+      for (j = 0; j < RS_DOWN_TAPS; j++)
+      {
+         int ti = (j - (RS_DOWN_NZ - 1)) * RS_SUB - phase;
+         if (ti < 0)
+            ti = -ti;
+         ti = (int)(((unsigned)ti << 12) / (stretch >> 4));
+         taps[j] = ti > RS_MAX ? 0 : rs_sinc[ti];
+         sum += taps[j];
+      }
+      for (j = 0; j < RS_DOWN_TAPS; j++)
+      {
+         int t = taps[j] * (1 << RS_ONE_SHIFT);
+         t = t >= 0 ? (t + sum / 2) / sum : -((-t + sum / 2) / sum);
+         rs_down[phase][j] = (short)t;
+         scaled += t;
+         if (taps[j] > taps[most])
+            most = j;
+      }
+      rs_down[phase][most] = (short)(rs_down[phase][most] + (1 << RS_ONE_SHIFT) - scaled);
+   }
+   rs_down_step = step;
+}
+
 static int rs_clamp16(int v)
 {
    if (v > 32767)
@@ -623,36 +666,52 @@ void S_StreamReset(s_stream_t *st, short *buf, int cap, int inrate, int outrate)
    st->cap = cap;
    st->fill = 0;
    st->gain = -1;
-   st->step = (inrate > 0 && outrate > 0) ? rs_step(inrate, outrate) : 0x10000u;
+   if (inrate <= 0 || outrate <= 0)
+      inrate = outrate = 1;
+   st->step = rs_step(inrate, outrate);
+   st->step_whole = (unsigned)(inrate / outrate);
+   st->step_frac = (unsigned)((((rs_uwide)(unsigned)(inrate % outrate)) << 32) / (unsigned)outrate);
+   st->reach = inrate == outrate ? 0 : inrate < outrate ? RS_NZ : RS_DOWN_NZ;
    /* (nothing comes before the stream: silence for the kernel's lead) */
-   if (buf && cap > S_STREAM_PAD)
+   st->at = 0;
+   st->frac = 0;
+   if (buf && st->reach && cap > st->reach)
    {
-      memset(buf, 0, (S_STREAM_PAD - 1) * 2 * sizeof(short));
-      st->fill = S_STREAM_PAD - 1;
+      memset(buf, 0, (size_t)(st->reach - 1) * 2 * sizeof(short));
+      st->fill = st->reach - 1;
+      st->at = st->reach - 1;
    }
-   st->pos = (unsigned)(S_STREAM_PAD - 1) << 16;
    rs_build();
 }
 
-/* The pairs a frame centred on @pos reads end at its pair + RS_NZ */
+/* 32.32: pairs a frame out */
+static rs_uwide stream_step(const s_stream_t *st)
+{
+   rs_uwide step = ((rs_uwide)st->step_whole << 32) | st->step_frac;
+   return step ? step : 1;
+}
+
+/* The pairs a frame centred on a pair reads end at that pair + the reach */
 int S_StreamLeft(const s_stream_t *st)
 {
-   int last = st->fill - 1 - (st->step == 0x10000u ? 0 : RS_NZ);
-   unsigned end;
-   if (!st->buf || last < (int)(st->pos >> 16))
+   int last = st->fill - 1 - st->reach;
+   rs_uwide span, left;
+   if (!st->buf || last < st->at)
       return 0;
-   end = ((unsigned)last << 16) | 0xffffu;
-   return (int)((end - st->pos) / st->step) + 1;
+   /* frames k with at + (frac + k * step) / 2^32 <= last */
+   span = (((rs_uwide)(unsigned)(last - st->at + 1)) << 32) - 1 - st->frac;
+   left = span / stream_step(st) + 1;
+   return left > 0x7fffffffu ? 0x7fffffff : (int)left;
 }
 
 int S_StreamNeed(const s_stream_t *st, int frames)
 {
-   unsigned last;
+   rs_uwide last;
    int need;
    if (frames <= 0 || !st->buf)
       return 0;
-   last = st->pos + (unsigned)(frames - 1) * st->step;
-   need = (int)(last >> 16) + 1 + (st->step == 0x10000u ? 0 : RS_NZ) - st->fill;
+   last = (rs_uwide)(unsigned)(frames - 1) * stream_step(st) + st->frac;
+   need = st->at + (int)(last >> 32) + 1 + st->reach - st->fill;
    return need > 0 ? need : 0;
 }
 
@@ -663,14 +722,14 @@ short *S_StreamSpace(s_stream_t *st, int pairs)
    if (st->fill + pairs > st->cap)
    {
       /* what the kernel no longer reaches back to goes */
-      int keep_from = (int)(st->pos >> 16) - (RS_NZ - 1);
+      int keep_from = st->at - (st->reach ? st->reach - 1 : 0);
       if (keep_from > st->fill)
          keep_from = st->fill;
       if (keep_from > 0)
       {
          memmove(st->buf, st->buf + keep_from * 2, (size_t)(st->fill - keep_from) * 2 * sizeof(short));
          st->fill -= keep_from;
-         st->pos -= (unsigned)keep_from << 16;
+         st->at -= keep_from;
       }
       if (st->fill + pairs > st->cap)
          return NULL;
@@ -691,16 +750,17 @@ int S_StreamPaint(s_stream_t *st, int *acc, int frames, int gain)
    /* 8.16: the gain a frame, stepped over all of them */
    int g = from << 16;
    int dg = frames > 0 ? ((gain - from) * 65536) / frames : 0;
-   unsigned pos = st->pos, step = st->step;
+   int at = st->at;
+   unsigned frac = st->frac;
    int i, j;
 
    st->gain = gain;
    if (n <= 0)
       return 0;
-   if (step == 0x10000u && !(pos & 0xffffu))
+   if (!st->reach)
    {
       /* the stream's rate is the output's: its pairs as they are */
-      const short *s = st->buf + (pos >> 16) * 2;
+      const short *s = st->buf + at * 2;
       if (!dg)
       {
          for (i = 0; i < n * 2; i++)
@@ -714,21 +774,36 @@ int S_StreamPaint(s_stream_t *st, int *acc, int frames, int gain)
             acc[i * 2 + 1] += (s[i * 2 + 1] * (g >> 9)) >> 7;
          }
       }
-      st->pos = pos + ((unsigned)n << 16);
+      st->at = at + n;
       return n;
    }
+   if (st->reach == RS_DOWN_NZ)
+      rs_build_down(st->step);
    /* What the kernel makes is kept to four bits under a 16-bit sample
     * (the accumulator has eight), not rounded to 16 and then scaled; the
     * gain goes on as 8.3, so the product stays an int. */
-   for (i = 0; i < n; i++, pos += step, g += dg)
+   for (i = 0; i < n; i++, g += dg)
    {
-      const short *s = st->buf + ((int)(pos >> 16) - (RS_NZ - 1)) * 2;
-      const short *k = rs_bank[(pos >> 8) & 0xff];
+      const short *s = st->buf + (at - (st->reach - 1)) * 2;
       int l = 0, r = 0;
-      for (j = 0; j < RS_TAPS; j++)
+      unsigned next;
+      if (st->reach == RS_NZ)
       {
-         l += k[j] * s[j * 2];
-         r += k[j] * s[j * 2 + 1];
+         const short *k = rs_bank[frac >> 24];
+         for (j = 0; j < RS_TAPS; j++)
+         {
+            l += k[j] * s[j * 2];
+            r += k[j] * s[j * 2 + 1];
+         }
+      }
+      else
+      {
+         const short *k = rs_down[frac >> 24];
+         for (j = 0; j < RS_DOWN_TAPS; j++)
+         {
+            l += k[j] * s[j * 2];
+            r += k[j] * s[j * 2 + 1];
+         }
       }
       l = (l + (1 << (RS_ONE_SHIFT - 5))) >> (RS_ONE_SHIFT - 4);
       r = (r + (1 << (RS_ONE_SHIFT - 5))) >> (RS_ONE_SHIFT - 4);
@@ -736,8 +811,12 @@ int S_StreamPaint(s_stream_t *st, int *acc, int frames, int gain)
       r = r > 32767 * 16 ? 32767 * 16 : r < -32768 * 16 ? -32768 * 16 : r;
       acc[i * 2]     += (l * (g >> 13)) >> 7;
       acc[i * 2 + 1] += (r * (g >> 13)) >> 7;
+      next = frac + st->step_frac;
+      at += (int)st->step_whole + (next < frac);
+      frac = next;
    }
-   st->pos = pos;
+   st->at = at;
+   st->frac = frac;
    return n;
 }
 

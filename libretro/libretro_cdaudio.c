@@ -181,13 +181,13 @@ int CDAudio_Paint(int *acc, int frames, int gain)
       {
          /* the end: silence behind it for the resampler's reach */
          cd_ended = true;
-         if (cd_stream.step != 0x10000u)
+         if (cd_stream.reach)
          {
-            dst = S_StreamSpace(&cd_stream, S_STREAM_PAD);
+            dst = S_StreamSpace(&cd_stream, cd_stream.reach);
             if (dst)
             {
-               memset(dst, 0, S_STREAM_PAD * 2 * sizeof(int16_t));
-               S_StreamAdd(&cd_stream, S_STREAM_PAD);
+               memset(dst, 0, (size_t)cd_stream.reach * 2 * sizeof(int16_t));
+               S_StreamAdd(&cd_stream, cd_stream.reach);
             }
          }
          break;

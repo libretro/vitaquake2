@@ -89,6 +89,7 @@ references() { # OpenGL's pictures of the scene, and of the core
    python3 $T/make_pak.py "$WORK/save" save || return 1
    python3 $T/make_pak.py "$WORK/longline" longline || return 1
    python3 $T/make_pak.py "$WORK/door" door || return 1
+   for film in cin cincut cinheader; do python3 $T/make_pak.py "$WORK/$film" $film || return 1; done
    for game in $GAMES; do
       [ $game = baseq2 ] && continue
       mkdir -p "$WORK/data/$game" "$WORK/save/$game"
@@ -184,6 +185,17 @@ linux() {
    snd "...at 240 fps and 44.1 kHz" RHITEST_FPS=240 RHITEST_RATE=44100
    snd "...at 30 fps and 96 kHz" RHITEST_FPS=30 RHITEST_RATE=96000
    snd "...at 50 fps and 32 kHz" RHITEST_FPS=50 RHITEST_RATE=32000
+   # (a film: its sound is one tone from the first frame to the last, a
+   # step of 150 at most, so a join between two frames' sound or a frame
+   # that came late is heard as more; then the room, the film's sound let
+   # down and not cut; and one that is cut short or lies ends, no more)
+   film() { on=$1; data=$2; n=$3; lim=$4; shift 4; check "core's film: $on" env RHITEST_AUDIO=$lim "$@" "$WORK/host_soft" "$CORE" "$WORK/$data/baseq2/pak0.pak" $n 960x544 960 544; }
+   film "its sound is whole" cin 200 300
+   film "...at 144 fps and 48 kHz" cin 480 300 RHITEST_FPS=144 RHITEST_RATE=48000
+   film "...at 50 fps and 32 kHz" cin 160 300 RHITEST_FPS=50 RHITEST_RATE=32000
+   film "...and gives way to the room without a click" cin 600 900
+   film "one cut short ends and the room follows" cincut 300 900
+   film "one with a header that lies is not played" cinheader 300 900
    # (no allocation in a frame of play: counted by a preloaded malloc,
    # which a sanitizer's own preload leaves no room for)
    if [ -z "${LD_PRELOAD:-}" ] && cc -O1 -shared -fPIC $T/alloc_count.c -o "$WORK/alloc_count.so" -ldl; then
@@ -259,6 +271,9 @@ windows() {
    check "core in software: a resolution above its limit is brought down" ws 60 3840x2160 1920 1200
    wsnd() { RHITEST_AUDIO=900 ws "$@"; }
    check "core's sound: ten seconds without a click, to the frame" wsnd 600 960x544 960 544
+   wfilm() { ( cd "$WORK" && RHITEST_AUDIO=$3 timeout 600 "$WINE" host_soft.exe "Z:$WORK/core.dll" "Z:$WORK/$1/baseq2/pak0.pak" $2 960x544 960 544 ); }
+   check "core's film: its sound is whole" wfilm cin 200 300
+   check "core's film: one cut short ends and the room follows" wfilm cincut 300 900
 }
 
 for part in "$@"; do

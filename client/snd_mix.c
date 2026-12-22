@@ -37,6 +37,9 @@ static s_stream_t	s_raw_stream;
 static int			s_raw_rate;
 static qboolean		s_raw_playing;
 static unsigned		s_raw_fed;		/* s_time when it last was */
+/* What each stream put into the last frame's last pair, should it be
+ * gone by the next: let down like a voice's */
+static int			s_raw_last[2], s_music_last[2];
 
 void S_DeclickAdd (int left, int right)
 {
@@ -48,6 +51,10 @@ void S_DeclickAdd (int left, int right)
 
 void S_MixReset (void)
 {
+	if (s_raw_playing)
+		S_DeclickAdd (s_raw_last[0], s_raw_last[1]);
+	s_raw_last[0] = s_raw_last[1] = 0;
+	s_raw_playing = false;
 	s_raw_rate = 0;
 	s_raw_stream.buf = NULL;
 }
@@ -165,6 +172,73 @@ static void S_DeclickFrom (int off, int frames, int left, int right)
 	}
 }
 
+/* A volume cvar (0-1) as a gain (0-256) */
+static int gain_of (const cvar_t *volume)
+{
+	int		gain = volume ? (int)(volume->value * 256) : 0;
+
+	if (gain < 0)
+		gain = 0;
+	if (gain > 256)
+		gain = 256;
+	return gain;
+}
+
+/* The streams, first into the frame while it is still empty: what each
+ * leaves in its last pair is then read off the accumulator. One that
+ * stops short - a film that ran dry, a track at its end or stopped - is
+ * let down from where it stopped. */
+static void S_MixStreams (int frames)
+{
+	int		n;
+
+	if (s_raw_stream.buf)
+	{
+		if (!s_raw_playing && S_StreamLeft (&s_raw_stream) >= s_rate * RAW_CUSHION_MS / 1000)
+			s_raw_playing = true;
+		if (s_raw_playing)
+		{
+			n = S_StreamPaint (&s_raw_stream, s_acc, frames, gain_of (s_volume));
+			if (n < frames)
+			{
+				if (n > 0)
+				{
+					s_raw_last[0] = s_acc[(n - 1) * 2];
+					s_raw_last[1] = s_acc[(n - 1) * 2 + 1];
+				}
+				S_DeclickFrom (n, frames, s_raw_last[0], s_raw_last[1]);
+				s_raw_last[0] = s_raw_last[1] = 0;
+				s_raw_playing = false;
+			}
+			else
+			{
+				s_raw_last[0] = s_acc[(frames - 1) * 2];
+				s_raw_last[1] = s_acc[(frames - 1) * 2 + 1];
+			}
+		}
+		else if (s_time - s_raw_fed > (unsigned)s_rate / 2)
+			S_MixReset ();
+	}
+
+	/* the music's own, over whatever the film put where it ends */
+	n = CDAudio_Paint (s_acc, frames, gain_of (s_music_volume));
+	if (n >= frames)
+	{
+		s_music_last[0] = s_acc[(frames - 1) * 2] - (s_raw_playing ? s_raw_last[0] : 0);
+		s_music_last[1] = s_acc[(frames - 1) * 2 + 1] - (s_raw_playing ? s_raw_last[1] : 0);
+		return;
+	}
+	if (n > 0)
+	{
+		/* (under a film its part of that pair is not known apart: music
+		 * does not play over one) */
+		s_music_last[0] = s_raw_playing ? 0 : s_acc[(n - 1) * 2];
+		s_music_last[1] = s_raw_playing ? 0 : s_acc[(n - 1) * 2 + 1];
+	}
+	S_DeclickFrom (n, frames, s_music_last[0], s_music_last[1]);
+	s_music_last[0] = s_music_last[1] = 0;
+}
+
 static void S_MixVoice (s_voice_t *v, int frames)
 {
 	sfx_t	*sfx = v->sfx;
@@ -222,45 +296,53 @@ static void S_MixVoice (s_voice_t *v, int frames)
 	v->gain[1] = v->target[1];
 }
 
-/* A volume cvar (0-1) as a gain (0-256) */
-static int gain_of (const cvar_t *volume)
+/* What is left to let down, as this frame's share: taken at the start
+ * of the frame, before anything ending in it adds to what is left for the
+ * next, and added in at its end */
+typedef struct
 {
-	int		gain = volume ? (int)(volume->value * 256) : 0;
+	int		n, value[2], step[2];
+} s_letdown_t;
 
-	if (gain < 0)
-		gain = 0;
-	if (gain > 256)
-		gain = 256;
-	return gain;
+static void S_DeclickTake (int frames, s_letdown_t *take)
+{
+	take->n = frames < s_declick_left ? frames : s_declick_left;
+	if (take->n <= 0)
+	{
+		take->n = 0;
+		return;
+	}
+	take->value[0] = s_declick[0];
+	take->value[1] = s_declick[1];
+	take->step[0] = s_declick[0] / s_declick_left;
+	take->step[1] = s_declick[1] / s_declick_left;
+	s_declick_left -= take->n;
+	if (s_declick_left <= 0)
+		s_declick[0] = s_declick[1] = 0;
+	else
+	{
+		s_declick[0] -= take->step[0] * take->n;
+		s_declick[1] -= take->step[1] * take->n;
+	}
 }
 
-static void S_MixDeclick (int frames)
+static void S_DeclickApply (const s_letdown_t *take)
 {
-	int		n = frames < s_declick_left ? frames : s_declick_left;
-	int		l = s_declick[0], r = s_declick[1];
-	int		dl, dr, i;
+	int		l = take->value[0], r = take->value[1], i;
 
-	if (n <= 0)
-		return;
-	dl = l / s_declick_left;
-	dr = r / s_declick_left;
-	for (i = 0; i < n; i++)
+	for (i = 0; i < take->n; i++)
 	{
 		s_acc[i * 2] += l;
 		s_acc[i * 2 + 1] += r;
-		l -= dl;
-		r -= dr;
+		l -= take->step[0];
+		r -= take->step[1];
 	}
-	s_declick_left -= n;
-	if (s_declick_left <= 0)
-		l = r = 0;
-	s_declick[0] = l;
-	s_declick[1] = r;
 }
 
 void S_Render (void *out, int frames, qboolean as_float)
 {
 	int			i, master;
+	s_letdown_t	letdown;
 	playsound_t	*ps;
 	s_voice_t	*v;
 
@@ -287,26 +369,13 @@ void S_Render (void *out, int frames, qboolean as_float)
 
 	memset (s_acc, 0, (size_t)frames * 2 * sizeof(int));
 
-	if (s_raw_stream.buf)
-	{
-		if (!s_raw_playing && S_StreamLeft (&s_raw_stream) >= s_rate * RAW_CUSHION_MS / 1000)
-			s_raw_playing = true;
-		if (s_raw_playing)
-		{
-			if (S_StreamPaint (&s_raw_stream, s_acc, frames, gain_of (s_volume)) < frames)
-				s_raw_playing = false;
-		}
-		else if (s_time - s_raw_fed > (unsigned)s_rate / 2)
-			S_MixReset ();
-	}
-	CDAudio_Paint (s_acc, frames, gain_of (s_music_volume));
+	S_DeclickTake (frames, &letdown);
+	S_MixStreams (frames);
 
-	/* (before the voices: one that ends in this frame adds to what is
-	 * left for the next) */
-	S_MixDeclick (frames);
 	for (i = 0, v = s_voices; i < S_MAX_VOICES; i++, v++)
 		if (v->sfx)
 			S_MixVoice (v, frames);
+	S_DeclickApply (&letdown);
 
 	if (as_float)
 		S_OutputFloat ((float *)out, s_acc, frames, s_master, master);

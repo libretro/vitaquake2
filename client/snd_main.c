@@ -276,7 +276,7 @@ static sfx_t *S_RegisterSexedSound (entity_state_t *ent, char *base)
 
 void S_EndRegistration (void)
 {
-	int		i;
+	int		i, j;
 	sfx_t	*sfx;
 
 	/* a player model's sounds are named by what they are, not whose:
@@ -287,7 +287,15 @@ void S_EndRegistration (void)
 		if (sfx->name[0] != '*' || sfx->registration_sequence != s_registration_sequence)
 			continue;
 		S_RegisterSexedSound (NULL, sfx->name);
-		S_RegisterSexedSound (&cl_entities[cl.playernum + 1].current, sfx->name);
+		/* (every player there is: entity n + 1 is client n's) */
+		for (j = 0; j < MAX_CLIENTS; j++)
+			if (cl.configstrings[CS_PLAYERSKINS + j][0])
+			{
+				entity_state_t	who;
+				memset (&who, 0, sizeof(who));
+				who.number = j + 1;
+				S_RegisterSexedSound (&who, sfx->name);
+			}
 	}
 
 	/* free any sounds not from this registration sequence */

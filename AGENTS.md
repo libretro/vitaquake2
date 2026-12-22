@@ -96,6 +96,16 @@ output is rounded with dither, never cut off. `tools/rhitest`'s hosts
 measure the largest step in ten seconds of the test room's tones
 (`audio_check.h`), and `tools/codectest` the resampler, streams and output.
 
+A stream is resampled at the lower of its rate and the output's: one that
+comes in faster is filtered at the output's half rate (a kernel stretched
+by the ratio), and its position is kept to 2^-32 of a pair. A stream that
+stops - a film over or run dry, music stopped - is let down like a voice.
+
+Cinematics (`client/cl_cin.c`) decode into two frame buffers held for the
+film's length. What a film says of itself sizes nothing unchecked: the
+header is validated, the decoder stops at the end of its input and of its
+frame, and a film cut short ends - it is never an error.
+
 ### Zero-copy
 
 Geometry is written once, into the memory the GPU reads: every backend

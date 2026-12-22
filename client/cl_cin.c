@@ -31,6 +31,9 @@ typedef struct
 	int		count;
 } cblock_t;
 
+/* The most a film's sound is sampled at */
+#define CIN_MAX_RATE 48000
+
 typedef struct
 {
 	int		s_rate;
@@ -39,8 +42,12 @@ typedef struct
 
 	int		width;
 	int		height;
+	/* The frame shown and the one after it: two buffers for the length
+	 * of the film, not one a frame (a still's is its .pcx) */
 	byte	*pic;
 	byte	*pic_pending;
+	qboolean	pic_ready;
+	qboolean	pending_ready;
 
 	// order 1 huffman stuff
 	int		*hnodes1;	// [256][256][2];
@@ -158,6 +165,7 @@ SCR_StopCinematic
 void SCR_StopCinematic (void)
 {
 	cl.cinematictime = 0;	// done
+	cin.pic_ready = cin.pending_ready = false;
 	if (cin.pic)
 	{
 		Z_Free (cin.pic);
@@ -242,6 +250,29 @@ Huff1TableInit
 Reads the 64k counts table and initializes the node trees
 ==================
 */
+/* A film's bytes: all @len of them or, from one that is cut short, what
+ * there is with nothing behind it - the film then ends, it is not an
+ * error that stops the game (as FS_Read's is). */
+static qboolean cin_read (void *buffer, int len)
+{
+	byte	*buf = (byte *)buffer;
+	int		got = 0;
+
+	while (got < len)
+	{
+		int		r = (int)rfread (buf + got, 1, len - got, cl.cinematic_file);
+		if (r <= 0)
+			break;
+		got += r;
+	}
+	if (got < len)
+	{
+		memset (buf + got, 0, len - got);
+		return false;
+	}
+	return true;
+}
+
 void Huff1TableInit (void)
 {
 	int		prev;
@@ -259,7 +290,7 @@ void Huff1TableInit (void)
 		memset (cin.h_used,0,sizeof(cin.h_used));
 
 		// read a row of counts
-		FS_Read (counts, sizeof(counts), cl.cinematic_file);
+		cin_read (counts, sizeof(counts));
 		for (j=0 ; j<256 ; j++)
 			cin.h_count[j] = counts[j];
 
@@ -293,128 +324,54 @@ void Huff1TableInit (void)
 Huff1Decompress
 ==================
 */
-cblock_t Huff1Decompress (cblock_t in)
+/* @in decompressed into @out, a frame of @size bytes that is the
+ * caller's and is filled whatever the file says: nothing is read past
+ * the end of @in or written past @size. */
+static void Huff1Decompress (cblock_t in, byte *out, int size)
 {
-	byte		*input;
-	byte		*out_p;
-	int			nodenum;
-	int			count;
-	cblock_t	out;
-	int			inbyte;
+	const byte	*input, *end = in.data + in.count;
+	int			nodenum, count, inbyte = 0, bits = 0, done = 0;
 	int			*hnodes, *hnodesbase;
-//int		i;
 
-	// get decompressed count
-	count = in.data[0] + (in.data[1]<<8) + (in.data[2]<<16) + (in.data[3]<<24);
+	if (in.count < 4)
+	{
+		memset (out, 0, size);
+		return;
+	}
+	/* get decompressed count */
+	count = in.data[0] + (in.data[1]<<8) + (in.data[2]<<16) + ((unsigned)in.data[3]<<24);
+	if (count < 0 || count > size)
+		count = size;
 	input = in.data + 4;
-	out_p = out.data = Z_Malloc (count);
 
-	// read bits
-
-	hnodesbase = cin.hnodes1 - 256*2;	// nodes 0-255 aren't stored
-
+	hnodesbase = cin.hnodes1 - 256*2;	/* nodes 0-255 aren't stored */
 	hnodes = hnodesbase;
 	nodenum = cin.numhnodes1[0];
-	while (count)
+	while (done < count)
 	{
-		inbyte = *input++;
-		//-----------
 		if (nodenum < 256)
 		{
 			hnodes = hnodesbase + (nodenum<<9);
-			*out_p++ = nodenum;
-			if (!--count)
-				break;
+			out[done++] = nodenum;
 			nodenum = cin.numhnodes1[nodenum];
+			continue;
 		}
-		nodenum = hnodes[nodenum*2 + (inbyte&1)];
-		inbyte >>=1;
-		//-----------
-		if (nodenum < 256)
+		if (!bits)
 		{
-			hnodes = hnodesbase + (nodenum<<9);
-			*out_p++ = nodenum;
-			if (!--count)
+			if (input >= end)
 				break;
-			nodenum = cin.numhnodes1[nodenum];
+			inbyte = *input++;
+			bits = 8;
 		}
 		nodenum = hnodes[nodenum*2 + (inbyte&1)];
-		inbyte >>=1;
-		//-----------
-		if (nodenum < 256)
-		{
-			hnodes = hnodesbase + (nodenum<<9);
-			*out_p++ = nodenum;
-			if (!--count)
-				break;
-			nodenum = cin.numhnodes1[nodenum];
-		}
-		nodenum = hnodes[nodenum*2 + (inbyte&1)];
-		inbyte >>=1;
-		//-----------
-		if (nodenum < 256)
-		{
-			hnodes = hnodesbase + (nodenum<<9);
-			*out_p++ = nodenum;
-			if (!--count)
-				break;
-			nodenum = cin.numhnodes1[nodenum];
-		}
-		nodenum = hnodes[nodenum*2 + (inbyte&1)];
-		inbyte >>=1;
-		//-----------
-		if (nodenum < 256)
-		{
-			hnodes = hnodesbase + (nodenum<<9);
-			*out_p++ = nodenum;
-			if (!--count)
-				break;
-			nodenum = cin.numhnodes1[nodenum];
-		}
-		nodenum = hnodes[nodenum*2 + (inbyte&1)];
-		inbyte >>=1;
-		//-----------
-		if (nodenum < 256)
-		{
-			hnodes = hnodesbase + (nodenum<<9);
-			*out_p++ = nodenum;
-			if (!--count)
-				break;
-			nodenum = cin.numhnodes1[nodenum];
-		}
-		nodenum = hnodes[nodenum*2 + (inbyte&1)];
-		inbyte >>=1;
-		//-----------
-		if (nodenum < 256)
-		{
-			hnodes = hnodesbase + (nodenum<<9);
-			*out_p++ = nodenum;
-			if (!--count)
-				break;
-			nodenum = cin.numhnodes1[nodenum];
-		}
-		nodenum = hnodes[nodenum*2 + (inbyte&1)];
-		inbyte >>=1;
-		//-----------
-		if (nodenum < 256)
-		{
-			hnodes = hnodesbase + (nodenum<<9);
-			*out_p++ = nodenum;
-			if (!--count)
-				break;
-			nodenum = cin.numhnodes1[nodenum];
-		}
-		nodenum = hnodes[nodenum*2 + (inbyte&1)];
-		inbyte >>=1;
+		inbyte >>= 1;
+		bits--;
+		/* (a table of nothing but zeroes, or one cut short, leads nowhere) */
+		if (nodenum < 0 || nodenum >= 511)
+			break;
 	}
-
-	if (input - in.data != in.count && input - in.data != in.count+1)
-	{
-		Com_Printf ("Decompression overread by %i", (input - in.data) - in.count);
-	}
-	out.count = out_p - out.data;
-
-	return out;
+	if (done < size)
+		memset (out + done, 0, size - done);
 }
 
 /*
@@ -422,67 +379,61 @@ cblock_t Huff1Decompress (cblock_t in)
 SCR_ReadNextFrame
 ==================
 */
-byte *SCR_ReadNextFrame (void)
+/* The next frame into @pic (cin.width * cin.height bytes), its sound to
+ * the mixer; false at the end of the film */
+static qboolean SCR_ReadNextFrame (byte *pic)
 {
-	int		r;
 	int		command;
-	/* ~134 KiB of decode scratch: keep it off the stack for low-stack
+	/* ~140 KiB of decode scratch: keep it off the stack for low-stack
 	 * consoles (Switch, 3DS). The cinematic decoder is single-threaded and
 	 * both buffers are written before they are read within this call. */
-	static byte	samples[22050/14*4];
+	static byte	samples[CIN_MAX_RATE/14*4 + 4];
 	static byte	compressed[0x20000];
 	int		size;
-	byte	*pic;
-	cblock_t	in, huf1;
+	cblock_t	in;
 	int		start, end, count;
 
-	// read the next frame
-	r = rfread (&command, 1, 4, cl.cinematic_file);
-	if (r == 0)		// we'll give it one more chance
-		r = rfread (&command, 1, 4, cl.cinematic_file);
-
-	if (r != 4){
-		return NULL;
-	}	
-		
+	/* read the next frame */
+	if (!cin_read (&command, 4))
+		return false;
 	command = LittleLong(command);
 	if (command == 2)
-		return NULL;	// last frame marker
+		return false;	/* last frame marker */
 
 	if (command == 1)
-	{	// read palette
-		FS_Read (cl.cinematicpalette, sizeof(cl.cinematicpalette), cl.cinematic_file);
-		cl.cinematicpalette_active=0;	// dubious....  exposes an edge case
+	{	/* read palette */
+		if (!cin_read (cl.cinematicpalette, sizeof(cl.cinematicpalette)))
+			return false;
+		cl.cinematicpalette_active=0;	/* dubious....  exposes an edge case */
 	}
 
-	// decompress the next frame
-	FS_Read (&size, 4, cl.cinematic_file);
+	/* decompress the next frame */
+	if (!cin_read (&size, 4))
+		return false;
 	size = LittleLong(size);
-	if (size > sizeof(compressed) || size < 1)
-		Com_Error (ERR_DROP, "Bad compressed frame size");
-	FS_Read (compressed, size, cl.cinematic_file);
+	if (size > (int)sizeof(compressed) || size < 1)
+		return false;
+	if (!cin_read (compressed, size))
+		return false;
 
-	// read sound
-	start = cl.cinematicframe*cin.s_rate/14;
-	end = (cl.cinematicframe+1)*cin.s_rate/14;
+	/* read sound (SCR_PlayCinematic has seen that a frame's fits) */
+	start = (int)((unsigned)cl.cinematicframe*(unsigned)cin.s_rate/14);
+	end = (int)((unsigned)(cl.cinematicframe+1)*(unsigned)cin.s_rate/14);
 	count = end - start;
 
-	FS_Read (samples, count*cin.s_width*cin.s_channels, cl.cinematic_file);
+	/* (the last frame of a film cut short keeps what sound it has) */
+	cin_read (samples, count*cin.s_width*cin.s_channels);
 
 	S_RawSamples (count, cin.s_rate, cin.s_width, cin.s_channels, samples);
 
 	in.data = compressed;
 	in.count = size;
-
-	huf1 = Huff1Decompress (in);
-
-	pic = huf1.data;
+	Huff1Decompress (in, pic, cin.width * cin.height);
 
 	cl.cinematicframe++;
 
-	return pic;
+	return true;
 }
-
 
 /*
 ==================
@@ -518,12 +469,14 @@ void SCR_RunCinematic (void)
 		Com_Printf ("Dropped frame: %i > %i\n", frame, cl.cinematicframe+1);
 		cl.cinematictime = cls.realtime - cl.cinematicframe*1000/14;
 	}
-	if (cin.pic)
-		Z_Free (cin.pic);
-	cin.pic = cin.pic_pending;
-	cin.pic_pending = NULL;
-	cin.pic_pending = SCR_ReadNextFrame ();
-	if (!cin.pic_pending)
+	{
+		byte	*shown = cin.pic;
+		cin.pic = cin.pic_pending;
+		cin.pic_pending = shown;
+		cin.pic_ready = cin.pending_ready;
+	}
+	cin.pending_ready = cin.pic_pending && SCR_ReadNextFrame (cin.pic_pending);
+	if (!cin.pending_ready)
 	{
 		SCR_FinishCinematic();
 		cl.cinematictime = 0;	// done
@@ -604,7 +557,7 @@ qboolean SCR_DrawCinematic (void)
 			darkest_color = SCR_DarkestColor();
 	}
 
-	if (!cin.pic)
+	if (!cin.pic || !cin.pic_ready)
 		return true;
 
 	if (cin_force43->value)
@@ -667,6 +620,7 @@ void SCR_PlayCinematic (char *arg)
 	{	// static pcx image
 		Com_sprintf (name, sizeof(name), "pics/%s", arg);
 		SCR_LoadPCX (name, &cin.pic, &palette, &cin.width, &cin.height);
+		cin.pic_ready = cin.pic != NULL;
 		cl.cinematicframe = -1;
 		cl.cinematictime = 1;
 		SCR_EndLoadingPlaque ();
@@ -698,21 +652,38 @@ void SCR_PlayCinematic (char *arg)
 
 	cls.state = ca_active;
 
-	FS_Read (&width, 4, cl.cinematic_file);
-	FS_Read (&height, 4, cl.cinematic_file);
+	cin_read (&width, 4);
+	cin_read (&height, 4);
 	cin.width = LittleLong(width);
 	cin.height = LittleLong(height);
 
-	FS_Read (&cin.s_rate, 4, cl.cinematic_file);
+	cin_read (&cin.s_rate, 4);
 	cin.s_rate = LittleLong(cin.s_rate);
-	FS_Read (&cin.s_width, 4, cl.cinematic_file);
+	cin_read (&cin.s_width, 4);
 	cin.s_width = LittleLong(cin.s_width);
-	FS_Read (&cin.s_channels, 4, cl.cinematic_file);
+	cin_read (&cin.s_channels, 4);
 	cin.s_channels = LittleLong(cin.s_channels);
+
+	/* what the frame buffers and the sound's are sized by is the file's */
+	if (cin.width < 1 || cin.width > 1024 || cin.height < 1 || cin.height > 1024
+			|| cin.s_rate < 1 || cin.s_rate > CIN_MAX_RATE
+			|| (cin.s_width != 1 && cin.s_width != 2)
+			|| (cin.s_channels != 1 && cin.s_channels != 2))
+	{
+		Com_Printf ("%s: not a cinematic that is played\n", name);
+		rfclose (cl.cinematic_file);
+		cl.cinematic_file = NULL;
+		SCR_FinishCinematic ();
+		cl.cinematictime = 0;	/* done */
+		return;
+	}
 
 	Huff1TableInit ();
 
 	cl.cinematicframe = 0;
-	cin.pic = SCR_ReadNextFrame ();
+	cin.pic = Z_Malloc (cin.width * cin.height);
+	cin.pic_pending = Z_Malloc (cin.width * cin.height);
+	cin.pending_ready = false;
+	cin.pic_ready = SCR_ReadNextFrame (cin.pic);
 	cl.cinematictime = curtime;
 }

@@ -327,6 +327,54 @@ static void sound_path(void)
       printf("     (largest step %d)\n", worst);
    check(worst < 800, "sound: ...and no step in it larger than the sine's own");
 
+   /* A stream that comes in faster than it goes out, 44.1 kHz to 32 kHz:
+    * the sine comes through, and a tone above the output's 16 kHz half
+    * rate - 18 kHz, which would fold back to 14 kHz - does not */
+   {
+      int pass;
+      for (pass = 0; pass < 2; pass++)
+      {
+         double hz    = pass ? 18000.0 : 441.0;
+         double power = 0.0;
+         S_StreamReset(&st, ring, 4096, 44100, 32000);
+         memset(acc, 0, sizeof(acc));
+         fed = 0;
+         at  = 0;
+         while (at < 16000 - 640)
+         {
+            int need = S_StreamNeed(&st, 640);
+            if (need > 0)
+            {
+               int16_t *dst = S_StreamSpace(&st, need);
+               if (!dst)
+                  break;
+               for (i = 0; i < need; i++)
+                  dst[i * 2] = dst[i * 2 + 1] = (int16_t)floor(12000.0
+                        * sin(2.0 * 3.14159265358979323846 * hz * (fed + i) / 44100.0) + 0.5);
+               S_StreamAdd(&st, need);
+               fed += need;
+            }
+            n = S_StreamPaint(&st, acc + at * 2, 640, 256);
+            at += n;
+            if (n < 640)
+               break;
+         }
+         S_Output16(pcm, acc, at, 256, 256);
+         for (i = 200; i < at; i++)
+            power += (double)pcm[i * 2] * pcm[i * 2];
+         power = sqrt(power / (at - 200));
+         if (!pass)
+            check(at >= 15000 && sine_error(pcm, (size_t)at, 32000, 0) < 12.0,
+                  "sound: a 44.1 kHz stream at 32 kHz is the sine it was");
+         else
+         {
+            if (power >= 120.0)
+               printf("     (%.1f left of a tone of 8485 rms)\n", power);
+            check(power < 120.0, "sound: ...and what is above the output's half rate is not folded into it");
+         }
+      }
+   }
+
    /* At the output's rate a stream is its samples */
    S_StreamReset(&st, ring, 4096, 44100, 44100);
    {
@@ -483,6 +531,13 @@ static void music(const char *dir)
    m = play_all(b, CAP);
    check(m >= 23980 && m <= 24002, "music: 44.1 kHz track fills 48 kHz output");
    check(sine_error(b, m, 48000, 0) < 60.0, "music: and is still the sine");
+
+   /* ...and down to a lower one */
+   audio_sample_rate = 32000;
+   CDAudio_Play(2, false);
+   m = play_all(b, CAP);
+   check(m >= 15980 && m <= 16002, "music: 44.1 kHz track fills 32 kHz output");
+   check(sine_error(b, m, 32000, 0) < 60.0, "music: and is still the sine");
 
    /* Mono spreads to both sides */
    check(write_track(dir, f_mono_ogg, sizeof(f_mono_ogg)), "music: mono fixture written");
