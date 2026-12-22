@@ -50,3 +50,7 @@ jobs:
           CORE_SO: ${{ github.workspace }}/out/vitaquake2_libretro.so
           CORE_DLL: ${{ github.workspace }}/out/vitaquake2_libretro.dll
         run: sh tools/rhitest/run.sh
+      - name: JPEG loader and music player
+        run: |
+          sh tools/codectest/run.sh
+          CC=gcc CFLAGS="-fsanitize=address,undefined -fno-sanitize-recover=undefined" MINGW=none sh tools/codectest/run.sh

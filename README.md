@@ -97,8 +97,8 @@ cinematics play back with audio.
   transparent fallback to the standard 16-bit path.
 - **CD soundtrack replacement**: OGG Vorbis rips placed in a `music` folder
   next to the pak files (named `XX.ogg` or `trackXX.ogg`) play as the level
-  soundtrack. Decoding uses the fixed-point Tremor decoder for identical
-  output on every platform and FPU. Music playback can be toggled via the
+  soundtrack. Decoding uses libretro-common's Vorbis decoder through its
+  fixed-point 16-bit path. Music playback can be toggled via the
   "Play Music" core option.
 - Optional forced 4:3 aspect ratio for cinematics (instead of stretching to
   fill the screen).
@@ -168,6 +168,8 @@ platform's own headers (the Vulkan headers are in `deps/`).
 
 `sh tools/rhitest/run.sh` tests the hardware renderers against OpenGL's
 picture, off screen: see the top of that file for what it needs.
+`sh tools/codectest/run.sh` tests the JPEG texture loader and the music
+player.
 
 
 ## Credits and license

@@ -1,15 +1,14 @@
 
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 #include <libretro_file.h>
 #include <string/stdstring.h>
 
-/* Tremor: fixed-point (integer) Ogg Vorbis decoder.  Unlike stb_vorbis it
- * decodes entirely in integer arithmetic, so the PCM it produces is identical
- * on every platform -- the CD/music path is now deterministic int16 end to
- * end (decode, resample and mix), matching the SFX mixer. */
-#include <ivorbisfile.h>
+/* rvorbis' s16 read is fixed-point from the inverse MDCT on, so the
+ * music path stays int16 end to end (decode, resample and mix). */
+#include <formats/rvorbis.h>
 
 #include "../game/q_shared.h"
 #include "../client/cdaudio.h"
@@ -25,66 +24,15 @@ extern int S_SoftClip(int v);
 extern float S_SoftClipNormF(float v);
 
 /* ------------------------------------------------------------------ */
-/* In-memory Ogg source for Tremor's ov_open_callbacks                */
-/* ------------------------------------------------------------------ */
-typedef struct
-{
-   const unsigned char *data;
-   size_t               size;
-   size_t               pos;
-} ogg_mem_t;
-
-static size_t ogg_mem_read(void *ptr, size_t size, size_t nmemb, void *ds)
-{
-   ogg_mem_t *m = (ogg_mem_t *)ds;
-   size_t want  = size * nmemb;
-   size_t avail = m->size - m->pos;
-
-   if (size == 0 || avail == 0)
-      return 0;
-   if (want > avail)
-      want = avail - (avail % size);   /* whole elements only */
-   memcpy(ptr, m->data + m->pos, want);
-   m->pos += want;
-   return want / size;
-}
-
-static int ogg_mem_seek(void *ds, ogg_int64_t off, int whence)
-{
-   ogg_mem_t  *m = (ogg_mem_t *)ds;
-   ogg_int64_t base, np;
-
-   switch (whence)
-   {
-      case SEEK_SET: base = 0;                     break;
-      case SEEK_CUR: base = (ogg_int64_t)m->pos;   break;
-      case SEEK_END: base = (ogg_int64_t)m->size;  break;
-      default:       return -1;
-   }
-   np = base + off;
-   if (np < 0 || np > (ogg_int64_t)m->size)
-      return -1;
-   m->pos = (size_t)np;
-   return 0;
-}
-
-static long ogg_mem_tell(void *ds)
-{
-   return (long)((ogg_mem_t *)ds)->pos;
-}
-
-/* ------------------------------------------------------------------ */
 /* Streaming decode + 16.16 fixed-point cubic resample state          */
 /* ------------------------------------------------------------------ */
 #define CD_DEC_FRAMES 2048
 
-static OggVorbis_File cd_vf;
-static ogg_mem_t      cd_src;
+static rvorbis       *cd_vf      = NULL;
 static void          *cd_file    = NULL;   /* owned ogg bytes */
-static bool           cd_open    = false;
 static bool           cd_playing = false;
 static bool           cd_loop    = false;
-static int            cd_channels = 2;
+static bool           cd_mono    = false;
 
 static int16_t        cd_dec[CD_DEC_FRAMES * 2]; /* decoded, expanded to stereo */
 static int            cd_dec_n   = 0;
@@ -100,9 +48,9 @@ static bool           cd_primed  = false;
 
 static void cd_close(void)
 {
-   if (cd_open)
-      ov_clear(&cd_vf);          /* close_func is NULL; we free cd_file below */
-   cd_open    = false;
+   if (cd_vf)
+      rvorbis_close(cd_vf);
+   cd_vf      = NULL;
    cd_playing = false;
    cd_primed  = false;
    cd_dec_n   = cd_dec_i = 0;
@@ -112,46 +60,48 @@ static void cd_close(void)
    cd_file    = NULL;
 }
 
+/* Decode the next block into cd_dec as stereo; returns frames.  The
+ * decoder copies channels across and leaves the rest silent, so a mono
+ * stream is read as one channel and spread here; of more than two, the
+ * first two are taken. */
+static int cd_decode(void)
+{
+   int frames, k;
+
+   if (cd_mono)
+   {
+      frames = rvorbis_get_samples_s16_interleaved(cd_vf, 1,
+            cd_dec, CD_DEC_FRAMES);
+      for (k = frames - 1; k >= 0; k--)
+         cd_dec[k * 2] = cd_dec[k * 2 + 1] = cd_dec[k];
+   }
+   else
+      frames = rvorbis_get_samples_s16_interleaved(cd_vf, 2,
+            cd_dec, CD_DEC_FRAMES * 2);
+   return frames;
+}
+
 /* Pull one stereo source frame; returns 0 when the stream ends (no loop). */
 static int cd_pull(int16_t out[2])
 {
    while (cd_dec_i >= cd_dec_n)
    {
-      char     raw[CD_DEC_FRAMES * 2 * sizeof(int16_t)];
-      int      bs   = 0;
-      int      want = CD_DEC_FRAMES * cd_channels * (int)sizeof(int16_t);
-      long     got;
-      int      frames, k;
-      int16_t *s;
+      int frames;
 
-      if (want > (int)sizeof(raw))
-         want = (int)sizeof(raw);
+      if (!cd_vf)
+         return 0;
 
-      got = ov_read(&cd_vf, raw, want, &bs);
-      if (got <= 0)
+      frames = cd_decode();
+      if (frames <= 0 && cd_loop)
       {
-         if (got == 0 && cd_loop && ov_pcm_seek(&cd_vf, 0) == 0)
-            got = ov_read(&cd_vf, raw, want, &bs);
-         if (got <= 0)
-            return 0;
+         rvorbis_seek_start(cd_vf);
+         frames = cd_decode();
       }
+      if (frames <= 0)
+         return 0;
 
-      frames = (int)(got / ((long)sizeof(int16_t) * cd_channels));
-      s      = (int16_t *)raw;
-      for (k = 0; k < frames; k++)
-      {
-         if (cd_channels == 1)
-            cd_dec[k * 2] = cd_dec[k * 2 + 1] = s[k];
-         else
-         {
-            cd_dec[k * 2]     = s[k * cd_channels];
-            cd_dec[k * 2 + 1] = s[k * cd_channels + 1];
-         }
-      }
       cd_dec_n = frames;
       cd_dec_i = 0;
-      if (frames == 0)
-         return 0;
    }
 
    out[0] = cd_dec[cd_dec_i * 2];
@@ -238,8 +188,8 @@ void CDAudio_Play(int track, qboolean looping)
    char         file_path[1024];
    void        *file_contents = NULL;
    int64_t      file_len      = 0;
-   ov_callbacks cbs;
-   vorbis_info *vi;
+   rvorbis_info vi;
+   int          err           = 0;
    long         rate;
    uint64_t     step;
 
@@ -267,27 +217,26 @@ void CDAudio_Play(int track, qboolean looping)
       return;
    }
 
-   cd_file     = file_contents;
-   cd_src.data = (const unsigned char *)file_contents;
-   cd_src.size = (size_t)file_len;
-   cd_src.pos  = 0;
+   if (file_len > 0x7fffffff)
+   {
+      free(file_contents);
+      return;
+   }
 
-   cbs.read_func  = ogg_mem_read;
-   cbs.seek_func  = ogg_mem_seek;
-   cbs.close_func = NULL;
-   cbs.tell_func  = ogg_mem_tell;
-
-   if (ov_open_callbacks(&cd_src, &cd_vf, NULL, 0, cbs) < 0)
+   /* The decoder reads the file where it lies, so it is kept. */
+   cd_file = file_contents;
+   cd_vf   = rvorbis_open_memory((const unsigned char *)file_contents,
+         (int)file_len, &err, NULL);
+   if (!cd_vf)
    {
       free(cd_file);
       cd_file = NULL;
       return;
    }
-   cd_open = true;
 
-   vi          = ov_info(&cd_vf, -1);
-   cd_channels = (vi && vi->channels > 0) ? vi->channels : 2;
-   rate        = (vi && vi->rate    > 0) ? vi->rate : audio_sample_rate;
+   vi      = rvorbis_get_info(cd_vf);
+   cd_mono = (vi.channels == 1);
+   rate = (vi.sample_rate > 0) ? (long)vi.sample_rate : audio_sample_rate;
 
    /* 16.16 resample step, clamped to keep the interpolation arithmetic sane */
    step    = ((uint64_t)rate << 16) / audio_sample_rate;

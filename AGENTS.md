@@ -78,6 +78,12 @@ pictures, checks the upscaler's motion vectors, and runs the whole core on
 a generated stand-in for the game's data on every renderer. A fix for a
 regression adds the case that failed to it.
 
+`sh tools/codectest/run.sh` must pass before a change to the JPEG loader
+(`ref_common/r_image_common.c`), the music player
+(`libretro/libretro_cdaudio.c`) or the libretro-common decoders under them.
+Images and music are decoded by libretro-common (`rjpeg`, `rvorbis`); no
+codec library is vendored beside it.
+
 Build every shape a change can reach, not only the one at hand: Linux,
 Windows 64- and 32-bit (mingw-w64), a build without OpenGL
 (`make HAVE_OPENGL=0 GL_LIB=`), one without the new renderers

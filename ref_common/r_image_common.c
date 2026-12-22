@@ -1,6 +1,7 @@
 #include <stdio.h>
 #include <stdint.h>
-#include "../jpeg-8c/jpeglib.h"
+#include <formats/image.h>
+#include <formats/rjpeg.h>
 
 #include "r_image_common.h"
 
@@ -361,106 +362,50 @@ LoadJPG
 */
 void LoadJPG (char *filename, byte **pic, int *width, int *height)
 {
-	struct jpeg_decompress_struct	cinfo;
-	struct jpeg_error_mgr			jerr;
-	byte							*rawdata, *rgbadata, *scanline, *p, *q;
-	int							i;
+	byte     *rawdata = NULL;
+	void     *pixels  = NULL;
+	rjpeg_t  *jpg;
+	unsigned  w       = 0;
+	unsigned  h       = 0;
+	int       ret;
+	int       rawsize = ri.FS_LoadFile(filename, (void **)&rawdata);
 
-	/* Load JPEG file into memory */
-	int rawsize = ri.FS_LoadFile(filename, (void **)&rawdata);
 	if (!rawdata)
 	{
 		ri.Con_Printf (PRINT_DEVELOPER, "Bad jpg file %s\n", filename);
-		return;	
+		return;
 	}
 
-	/* Knightmare- check for bad data */
-	if (	rawdata[6] != 'J'
-		||	rawdata[7] != 'F'
-		||	rawdata[8] != 'I'
-		||	rawdata[9] != 'F')
-   {
-      ri.Con_Printf(PRINT_ALL, "Bad jpg file %s\n", filename);
-      ri.FS_FreeFile(rawdata);
-      return;
-   }
-
-	/* Initialise libJpeg Object */
-	cinfo.err = jpeg_std_error(&jerr);
-	jpeg_create_decompress(&cinfo);
-
-	/* Feed JPEG memory into the libJpeg Object */
-	jpeg_mem_src(&cinfo, rawdata, rawsize);
-
-	/* Process JPEG header */
-	jpeg_read_header(&cinfo, true); /* bombs out here */
-
-	/* Start Decompression */
-	jpeg_start_decompress(&cinfo);
-
-	/* Check Color Components */
-	if(cinfo.output_components != 3)
+	jpg = (rawsize > 0) ? rjpeg_alloc() : NULL;
+	if (     !jpg
+			|| !rjpeg_set_buf_ptr(jpg, rawdata, (size_t)rawsize)
+			|| !rjpeg_start(jpg))
 	{
-		ri.Con_Printf(PRINT_ALL, "Invalid JPEG color components\n");
-		jpeg_destroy_decompress(&cinfo);
+		ri.Con_Printf(PRINT_ALL, "Bad jpg file %s\n", filename);
+		rjpeg_free(jpg);
 		ri.FS_FreeFile(rawdata);
 		return;
 	}
 
-	/* Allocate Memory for decompressed image */
-	rgbadata = malloc(cinfo.output_width * cinfo.output_height * 4);
-	if(!rgbadata)
+	/* Four bytes a pixel in red, green, blue, alpha order */
+	do
 	{
-		ri.Con_Printf(PRINT_ALL, "Insufficient RAM for JPEG buffer\n");
-		jpeg_destroy_decompress(&cinfo);
-		ri.FS_FreeFile(rawdata);
+		ret = rjpeg_process_image(jpg, &pixels, (size_t)rawsize,
+				&w, &h, true);
+	} while (ret == IMAGE_PROCESS_NEXT);
+
+	rjpeg_free(jpg);
+	ri.FS_FreeFile(rawdata);
+
+	if (ret != IMAGE_PROCESS_END || !pixels || !w || !h)
+	{
+		ri.Con_Printf(PRINT_ALL, "Bad jpg file %s\n", filename);
+		if (pixels)
+			free(pixels);
 		return;
 	}
 
-	/* Pass sizes to output */
-	*width = cinfo.output_width; *height = cinfo.output_height;
-
-	/* Allocate Scanline buffer */
-	scanline = malloc(cinfo.output_width * 3);
-	if(!scanline)
-	{
-		ri.Con_Printf(PRINT_ALL, "Insufficient RAM for JPEG scanline buffer\n");
-		free(rgbadata);
-		jpeg_destroy_decompress(&cinfo);
-		ri.FS_FreeFile(rawdata);
-		return;
-	}
-
-	/* Read Scanlines, and expand from RGB to RGBA */
-	q = rgbadata;
-	while(cinfo.output_scanline < cinfo.output_height)
-	{
-		p = scanline;
-		jpeg_read_scanlines(&cinfo, &scanline, 1);
-
-		for(i=0; i<cinfo.output_width; i++)
-		{
-			q[0] = p[0];
-			q[1] = p[1];
-			q[2] = p[2];
-			q[3] = 255;
-
-			p+=3; q+=4;
-		}
-	}
-
-	/* Free the scanline buffer */
-	free(scanline);
-
-	/* Finish Decompression */
-	jpeg_finish_decompress(&cinfo);
-
-	/* Destroy JPEG object */
-	jpeg_destroy_decompress(&cinfo);
-
-	/* Free raw data buffer */
-	FS_FreeFile(rawdata);
-
-	/* Return the 'rgbadata' */
-	*pic = rgbadata;
+	*width  = (int)w;
+	*height = (int)h;
+	*pic    = (byte *)pixels;
 }

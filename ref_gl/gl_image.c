@@ -25,7 +25,6 @@ typedef struct
 
 #include "gl_local.h"
 #include <stdlib.h>
-#include <jpeglib.h>
 #include "../ref_common/r_image_common.h"
 
 image_t		gltextures[MAX_GLTEXTURES];
