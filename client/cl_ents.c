@@ -226,7 +226,7 @@ int CL_ParseEntityBits (unsigned *bits)
 
 	// count the bits for net profiling
 	for (i=0 ; i<32 ; i++)
-		if (total&(1<<i))
+		if (total&(1u<<i))
 			bitcounts[i]++;
 
 	if (total & U_NUMBER16)
@@ -627,7 +627,7 @@ void CL_ParsePlayerstate (frame_t *oldframe, frame_t *newframe)
 	// parse stats
 	statbits = MSG_ReadLong (&net_message);
 	for (i=0 ; i<MAX_STATS ; i++)
-		if (statbits & (1<<i) )
+		if (statbits & (1u<<i) )
 			state->stats[i] = MSG_ReadShort(&net_message);
 }
 

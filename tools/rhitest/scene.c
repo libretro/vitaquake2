@@ -241,6 +241,26 @@ static void world(int step)
    verts[6] = 100; verts[7] = -10; verts[8] = 20;
    verts[9] = 100; verts[10] = -10; verts[11] = -20;
    draw(GL_TRIANGLE_FAN, 4);
+
+   /* a shadow, as gl_mesh.c draws one: blended triangles that overlap,
+    * the stencil letting each pixel be darkened once */
+   qglClearStencil(1);
+   qglClear(GL_STENCIL_BUFFER_BIT);
+   qglColor4f(0, 0, 0, 0.5f);
+   qglEnable(GL_STENCIL_TEST);
+   qglStencilFunc(GL_EQUAL, 1, 2);
+   qglStencilOp(GL_KEEP, GL_KEEP, GL_INCR);
+   for (i = 0; i < 2; i++)
+   {
+      float y = 90.0f - (float)i * 20.0f;
+      verts[0] = 100; verts[1] = y;         verts[2] = -20 + (float)i * 10.0f;
+      verts[3] = 100; verts[4] = y;         verts[5] = 20 + (float)i * 10.0f;
+      verts[6] = 100; verts[7] = y - 40.0f; verts[8] = 20 + (float)i * 10.0f;
+      verts[9] = 100; verts[10] = y - 40.0f; verts[11] = -20 + (float)i * 10.0f;
+      draw(GL_TRIANGLE_FAN, 4);
+   }
+   qglDisable(GL_STENCIL_TEST);
+
    qglColor4f(1, 1, 1, 1);
    qglEnable(GL_TEXTURE_2D);
    qglDisable(GL_BLEND);

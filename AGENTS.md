@@ -91,6 +91,8 @@ a generated stand-in for the game's data on every renderer, including
 each game module starting, saving and loading, and the software fallback.
 A fix for a
 regression adds the case that failed to it.
+CI also runs its Linux part against a core built with ASan and UBSan, where
+any report is a failure.
 
 `sh tools/codectest/run.sh` must pass before a change to the JPEG loader
 (`ref_common/r_image_common.c`), the music player

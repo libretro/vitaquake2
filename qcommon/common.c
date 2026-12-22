@@ -755,7 +755,7 @@ int MSG_ReadLong (sizebuf_t *msg_read)
 		c = msg_read->data[msg_read->readcount]
 		+ (msg_read->data[msg_read->readcount+1]<<8)
 		+ (msg_read->data[msg_read->readcount+2]<<16)
-		+ (msg_read->data[msg_read->readcount+3]<<24);
+		+ ((unsigned)msg_read->data[msg_read->readcount+3]<<24);
 	
 	msg_read->readcount += 4;
 	
@@ -937,7 +937,8 @@ void *SZ_GetSpace (sizebuf_t *buf, int length)
 
 void SZ_Write (sizebuf_t *buf, void *data, int length)
 {
-	memcpy (SZ_GetSpace(buf,length),data,length);		
+	if (length)
+		memcpy (SZ_GetSpace(buf,length),data,length);		
 }
 
 void SZ_Print (sizebuf_t *buf, char *data)
