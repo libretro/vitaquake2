@@ -1,61 +1,56 @@
 /*
- * KISS PRNG (c) 2011 Shinobu
+ * KISS PRNG, as devised by Dr. George Marsaglia: his 64-bit KISS of
+ * 2009, the sum of a multiply-with-carry, an xorshift and a congruential
+ * generator, with a period near 2^250.
  *
- * This file was optained from zuttobenkyou.wordpress.com
- * and modified by the Yamagi Quake II developers.
+ * Its state is four words.  The generator here before it kept a lag
+ * table of 16 MB, written in full every time a game started.
  *
  * LICENSE: Public domain
- *
- * =======================================================================
- *
- * KISS PRNG, as devised by Dr. George Marsaglia
- *
- * =======================================================================
  */
 
 #include <stdint.h>
 
-#define QSIZE 0x200000
-#define CNG (cng = 6906969069ULL * cng + 13579)
-#define XS (xs ^= (xs << 13), xs ^= (xs >> 17), xs ^= (xs << 43))
-#define KISS (B64MWC() + CNG + XS)
+static uint64_t kiss_x;
+static uint64_t kiss_c;
+static uint64_t kiss_y;
+static uint64_t kiss_z;
 
-static uint64_t QARY[QSIZE];
-static int j;
-static uint64_t carry;
-static uint64_t xs;
-static uint64_t cng;
-
-uint64_t
-B64MWC(void)
+static uint64_t
+kiss64(void)
 {
-	uint64_t t, x;
+	uint64_t t;
 
-	j = (j + 1) & (QSIZE - 1);
-	x = QARY[j];
-	t = (x << 28) + carry;
-	carry = (x >> 36) - (t < x);
-	return QARY[j] = t - x;
+	/* multiply-with-carry */
+	t = (kiss_x << 58) + kiss_c;
+	kiss_c = kiss_x >> 6;
+	kiss_x += t;
+	kiss_c += (kiss_x < t);
+
+	/* xorshift */
+	kiss_y ^= kiss_y << 13;
+	kiss_y ^= kiss_y >> 17;
+	kiss_y ^= kiss_y << 43;
+
+	/* congruential */
+	kiss_z = 6906969069ULL * kiss_z + 1234567;
+
+	return kiss_x + kiss_y + kiss_z;
 }
 
 /*
  * Generate a pseudorandom
- * integer >0.
+ * integer >= 0.
  */
 int
 randk(void)
 {
-	int r;
-
-	r = (int)KISS;
-	r = (r < 0) ? (r * -1) : r;
-
-	return r;
+	return (int)(kiss64() & 0x7fffffff);
 }
 
 /*
  * Generate a pseudorandom
- * signed float between
+ * float between
  * 0 and 1.
  */
 float
@@ -74,18 +69,17 @@ crandk(void)
 }
 
 /*
- * Seeds the PRNG
+ * Seeds the PRNG: the same sequence every time, as before
  */
 void
 randk_seed(void)
 {
-	uint64_t i;
+	int i;
 
-	/* Seed QARY[] with CNG+XS: */
-	for (i = 0; i < QSIZE; i++)
-	{
-		QARY[i] = CNG + XS;
-	}
+	kiss_x = 1234567890987654321ULL;
+	kiss_c = 123456123456123456ULL;
+	kiss_y = 362436362436362436ULL;
+	kiss_z = 1066149217761810ULL;
 
 	/* Run through several rounds
 	   to warm up the state */
@@ -94,4 +88,3 @@ randk_seed(void)
 		randk();
 	}
 }
-

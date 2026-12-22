@@ -49,6 +49,12 @@ check() { # check NAME COMMAND...: one line a test
 
 same() { python3 $T/compare.py "$@"; }
 
+static_memory() { # static_memory CORE MB: the core's zero-initialised data is no larger
+   bss=$(size "$1" | awk 'NR == 2 { print $3 }')
+   echo "core: $((bss / 1048576)) MB of static memory"
+   [ -n "$bss" ] && [ "$bss" -le $(($2 * 1048576)) ]
+}
+
 shaders() {
    cc -std=c89 -pedantic -Wall -Wextra -Werror -Wno-long-long -Itools/shadergen tools/shadergen/shadergen.c \
       tools/shadergen/spirv_gen.c tools/shadergen/dxbc_gen.c tools/shadergen/dxil_gen.c -o "$WORK/shadergen" || { fails=$((fails + 1)); return; }
@@ -122,6 +128,8 @@ linux() {
    if [ ! -f "$CORE" ]; then
       echo "FAIL  linux: no core at $CORE (make, or CORE_SO=)"; fails=$((fails + 1)); return
    fi
+   # (a sanitizer build pads its data: measured on a plain one only)
+   [ -n "${LD_PRELOAD:-}" ] || check "core: static memory stays under 24 MB" static_memory "$CORE" 24
    check "core on OpenGL: the room" env RHITEST_RENDERER=opengl "$WORK/host_gl" "$WORK/core_gl.rgba" 120 "$CORE" "$WORK/data/baseq2/pak0.pak"
    check "core on Vulkan: the room, a context lost on the way" "$WORK/host_vulkan" "$WORK/core_vk.rgba" 120 plain "$CORE" "$WORK/data/baseq2/pak0.pak"
    check "core on Vulkan: ...is the core's OpenGL picture" same "$WORK/core_gl.rgba" "$WORK/core_vk.rgba" 960 544 0.5 0.005
