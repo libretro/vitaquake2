@@ -204,13 +204,7 @@ ifeq ($(HAVE_OPENGL),1)
 		$(LIBRETRO_COMM_DIR)/glsm/glsm.c
 endif
 
-ifeq ($(basegame),xatrix)
-	SOURCES_C += $(XATRIX)
-else ifeq ($(basegame),zaero)
-	SOURCES_C += $(ZAERO)
-else ifeq ($(basegame),rogue)
-	SOURCES_C += $(ROGUE)
-else
-	SOURCES_C += $(BASEQ2)
-endif
+# The base game and the three mission packs, picked at run time by the
+# game directory.  A pack's names are prefixed by its header/rename.h.
+SOURCES_C += $(BASEQ2) $(ROGUE) $(XATRIX) $(ZAERO)
 

@@ -13,7 +13,10 @@
 #          is installed: the pictures compared, and with an upscaler asking
 #          for frames the motion vectors checked. Then the core itself
 #          (CORE_SO, ./vitaquake2_libretro.so) on a stand-in for the game's
-#          data, on OpenGL and on Vulkan: the same picture again.
+#          data, on OpenGL and on Vulkan: the same picture again. And
+#          each game module in the core - the base game and the three
+#          mission packs - is started from a directory of its name, and
+#          saves a game and loads it.
 # windows  the same scene by Direct3D 9, 11 and 12 and the core's Windows
 #          build (CORE_DLL, ./vitaquake2_libretro.dll) on each, under wine
 #          (mingw-w64 builds the hosts).
@@ -30,6 +33,7 @@ trap '[ -n "${XVFB_PID:-}" ] && kill $XVFB_PID 2>/dev/null; [ -n "${KEEP:-}" ] |
 [ $# -gt 0 ] || set -- shaders linux windows
 fails=0
 T=tools/rhitest
+GAMES="baseq2 rogue xatrix zaero"
 INC="-Ilibretro-common/include -Ideps/vulkan-headers/include"
 
 check() { # check NAME COMMAND...: one line a test
@@ -66,7 +70,37 @@ references() { # OpenGL's pictures of the scene, and of the core
    [ -x "$WORK/host_gl" ] && return 0
    cc -O1 -Wall -DSCENE_REAL_GL -D__LIBRETRO__ $INC $T/host_gl.c $T/scene.c $T/qgl_defs.c -o "$WORK/host_gl" -lOSMesa -lm -ldl || return 1
    for step in 0 2 3; do "$WORK/host_gl" "$WORK/gl$step.rgba" $step || return 1; done
-   python3 $T/make_pak.py "$WORK/data" && python3 $T/make_pak.py "$WORK/console" console
+   python3 $T/make_pak.py "$WORK/data" && python3 $T/make_pak.py "$WORK/console" console || return 1
+   # (the mission packs: the same data in a directory of the pack's name,
+   # beside the base game's; and a set that saves the game and loads it)
+   python3 $T/make_pak.py "$WORK/save" save || return 1
+   for game in $GAMES; do
+      [ $game = baseq2 ] && continue
+      mkdir -p "$WORK/data/$game" "$WORK/save/$game"
+      cp "$WORK/data/baseq2/pak0.pak" "$WORK/data/$game/" && cp "$WORK/save/baseq2/pak0.pak" "$WORK/save/$game/" || return 1
+   done
+}
+
+logs() { # logs TEXT COMMAND...: the core's log has TEXT in it
+   text=$1; shift
+   RHITEST_VERBOSE=1 "$@" > "$WORK/log.txt" 2>&1 || { tail -5 "$WORK/log.txt"; return 1; }
+   grep -a -q "$text" "$WORK/log.txt" || { echo "no \"$text\" in the core's log"; return 1; }
+   grep -a "^core:" "$WORK/log.txt"
+}
+
+saved() { # saved DIR: a game was saved there, and loading it made it the current one
+   [ -f "$1/rhitest/server.ssv" ] && cmp -s "$1/rhitest/server.ssv" "$1/current/server.ssv"
+}
+
+games() { # games NAME HOST...: every game module in the core starts, saves and loads
+   on=$1; shift
+   for game in $GAMES; do
+      check "core on $on: $game is run by its own game module" logs "game module $game " "$@" "$WORK/game_$game.rgba" 120 $MODE "$GAMECORE" "$GAMEROOT/data/$game/pak0.pak"
+      rm -rf "$WORK/save_$game.rgba.dir"
+      check "core on $on: $game, a game saved and loaded" "$@" "$WORK/save_$game.rgba" 330 $MODE "$GAMECORE" "$GAMEROOT/save/$game/pak0.pak"
+      check "core on $on: $game, ...the save was read back" saved "$WORK/save_$game.rgba.dir/$game/save"
+      check "core on $on: $game, ...and the room is drawn again" same "$WORK/game_$game.rgba" "$WORK/save_$game.rgba" 960 544 0.5 0.005
+   done
 }
 
 linux() {
@@ -93,6 +127,9 @@ linux() {
    check "core on Vulkan: drawn for an upscaler" "$WORK/host_vulkan" "$WORK/core_vku.rgba" 120 upscaler "$CORE" "$WORK/data/baseq2/pak0.pak"
    check "core on Vulkan: the console" "$WORK/host_vulkan" "$WORK/console_vk.rgba" 20 plain "$CORE" "$WORK/console/baseq2/pak0.pak"
    check "core on Vulkan: asked for by name" env RHITEST_RENDERER=vulkan "$WORK/host_vulkan" "$WORK/core_vkn.rgba" 20 plain "$CORE" "$WORK/console/baseq2/pak0.pak"
+   check "games: each mission pack's names are prefixed (header/rename.h)" sh tools/gamesyms/gen.sh check
+   MODE=plain; GAMECORE=$CORE; GAMEROOT=$WORK
+   games Vulkan "$WORK/host_vulkan"
    # (a frontend with no context to give: the core falls back to software,
    # which draws no larger than 1920x1200 whatever resolution is set)
    cc -O1 -Wall -Ilibretro-common/include $T/host_soft.c -o "$WORK/host_soft" -ldl || { fails=$((fails + 1)); return; }
@@ -149,6 +186,8 @@ windows() {
       [ -f "$WORK/core_gl.rgba" ] && check "core on $1 ($2): ...is the core's OpenGL picture" same "$WORK/core_gl.rgba" "$WORK/core_$1$2.rgba" 960 544 0.5 0.005
    done
    check "core on d3d12: drawn for an upscaler" w host_d3d12.exe "$WORK/core_d3d12u.rgba" 120 upscaler "Z:$WORK/core.dll" "Z:$WORK/data/baseq2/pak0.pak"
+   MODE=v2; GAMECORE="Z:$WORK/core.dll"; GAMEROOT="Z:$WORK"
+   games d3d11 w host_d3d11.exe
    "$MINGW" -O1 -Wall -Ilibretro-common/include $T/host_soft.c -o "$WORK/host_soft.exe" || { fails=$((fails + 1)); return; }
    ws() { ( cd "$WORK" && timeout 600 "$WINE" host_soft.exe "Z:$WORK/core.dll" "Z:$WORK/data/baseq2/pak0.pak" "$@" ); }
    check "core in software, no context to be had: the room" ws 60 960x544 960 544

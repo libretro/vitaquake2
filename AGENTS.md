@@ -68,14 +68,28 @@ copies of RetroArch's `libretro-common/` (not the standalone repository).
 Nothing in it is edited here. (`glsm` is no longer upstream and stays as it
 is.)
 
-## Tests
+## Game modules
+
+The base game (`game/`) and the mission packs (`rogue/`, `xatrix/`,
+`zaero/`) are all linked into the one core; `Sys_GetGameAPI` in
+`libretro/libretro.c` picks one by the `game` directory. The packs define
+the same names as the base game, so each pack's `header/rename.h` gives
+every name the pack defines the pack's prefix (`rogue_ai_stand`), and the
+pack's `header/shared.h` includes it. Those headers are written by
+`sh tools/gamesyms/gen.sh update`, never by hand: run it after adding or
+removing a function or global in a pack, then `make clean`.
+`gen.sh check` (part of the tests) fails when one is out of date. Save
+files keep the unprefixed names, so they stay loadable.
+
 
 `sh tools/rhitest/run.sh` must pass before a change to `ref_gl`, `ref_gl/rhi`,
 `tools/shadergen` or the renderer code in `libretro/libretro.c` is
 delivered; CI runs it (`.github/workflows/renderers.yml`). It draws one
 scene with OpenGL itself and with every other renderer and compares the
 pictures, checks the upscaler's motion vectors, and runs the whole core on
-a generated stand-in for the game's data on every renderer. A fix for a
+a generated stand-in for the game's data on every renderer, including
+each game module starting, saving and loading, and the software fallback.
+A fix for a
 regression adds the case that failed to it.
 
 `sh tools/codectest/run.sh` must pass before a change to the JPEG loader

@@ -1054,10 +1054,11 @@ static void extract_directory(char *out_dir, const char *in_dir, size_t size)
 
    fill_pathname_parent_dir(out_dir, in_dir, size);
 
-   /* Remove trailing slash, if required */
+   /* Remove trailing slash, if required (either kind: a path may come
+    * with forward slashes on Windows too) */
    len = strlen(out_dir);
    if ((len > 0) &&
-         (out_dir[len - 1] == PATH_DEFAULT_SLASH_C()))
+         (out_dir[len - 1] == '/' || out_dir[len - 1] == '\\'))
       out_dir[len - 1] = '\0';
 
    /* If parent directory is an empty string,
@@ -1108,9 +1109,54 @@ void Sys_UnloadGame (void)
 
 } 
 
+/* The game modules built into the core: the base game and the three
+ * mission packs.  Each pack's names carry its prefix (its
+ * header/rename.h) and it has its own copy of the shared code, whose
+ * byte order pointers are set before the module is entered. */
+static unsigned boot_game_module = 0;
+
+void *rogue_GetGameAPI (void *import);
+void *xatrix_GetGameAPI (void *import);
+void *zaero_GetGameAPI (void *import);
+void rogue_Swap_Init (void);
+void xatrix_Swap_Init (void);
+void zaero_Swap_Init (void);
+
+static const struct
+{
+   const char *dir;
+   const char *title;
+   void *(*api)(void *import);
+   void (*swap_init)(void);
+} game_modules[] = {
+   { "baseq2", "Quake II",                 GetGameAPI,        NULL             },
+   { "rogue",  "Quake II - Ground Zero",   rogue_GetGameAPI,  rogue_Swap_Init  },
+   { "xatrix", "Quake II - The Reckoning", xatrix_GetGameAPI, xatrix_Swap_Init },
+   { "zaero",  "Quake II - Zaero",         zaero_GetGameAPI,  zaero_Swap_Init  }
+};
+
+#define GAME_MODULE_COUNT (sizeof(game_modules) / sizeof(game_modules[0]))
+
+/* The module for a game directory; any other directory is a mod of the
+ * base game's code. */
+static unsigned game_module_for_dir(const char *dir)
+{
+   unsigned i;
+   for (i = 1; dir && i < GAME_MODULE_COUNT; i++)
+      if (string_is_equal_noncase(dir, game_modules[i].dir))
+         return i;
+   return 0;
+}
+
 void *Sys_GetGameAPI (void *parms)
 {
-   return GetGameAPI (parms);
+   unsigned i = game_module_for_dir(Cvar_VariableString("game"));
+   if (log_cb)
+      log_cb(RETRO_LOG_INFO, "vitaQuakeII: game module %s (%s).\n",
+            game_modules[i].dir, game_modules[i].title);
+   if (game_modules[i].swap_init)
+      game_modules[i].swap_init();
+   return game_modules[i].api(parms);
 }
 
 
@@ -2282,19 +2328,7 @@ bool retro_load_game(const struct retro_game_info *info)
 
    fmt = RETRO_PIXEL_FORMAT_XRGB8888;
 
-#if defined(ROGUE)
-   const char *core_game_dir = "rogue";
-   const char *core_game_error_msg = "Error: Quake II - Ground Zero (rogue) game files required";
-#elif defined(XATRIX)
-   const char *core_game_dir = "xatrix";
-   const char *core_game_error_msg = "Error: Quake II - The Reckoning (xatrix) game files required";
-#elif defined(ZAERO)
-   const char *core_game_dir = "zaero";
-   const char *core_game_error_msg = "Error: Quake II - Zaero (zaero) game files required";
-#else
-   const char *core_game_dir = "baseq2";
-   const char *core_game_error_msg = "Error: Quake II (baseq2) game files required";
-#endif
+   unsigned game_module = 0;
 
    path_lower[0] = '\0';
    parent_dir[0] = '\0';
@@ -2398,11 +2432,16 @@ bool retro_load_game(const struct retro_game_info *info)
    if (!use_external_savedir)
       g_save_dir[0] = '\0';
 
-   /* Ensure that we have valid content
-    * (different cores are required for base
-    * game + expansions) */
-   if (!strstr(path_lower, core_game_dir))
+   /* The content's directory names the game: a mission pack's
+    * directory takes that pack's module, and anything else has to be
+    * the base game's. */
+   game_module      = game_module_for_dir(path_basename(g_rom_dir));
+   boot_game_module = game_module;
+   if (game_module == 0 && !strstr(path_lower, game_modules[0].dir))
    {
+      static const char core_game_error_msg[] =
+         "Error: Quake II game files required"
+         " (baseq2, rogue, xatrix or zaero)";
       unsigned msg_interface_version = 0;
       environ_cb(RETRO_ENVIRONMENT_GET_MESSAGE_INTERFACE_VERSION,
             &msg_interface_version);
@@ -2599,18 +2638,13 @@ void retro_run(void)
 
       argv[0] = empty_string;
       int argc = 1;
-#if defined(ROGUE) || defined(XATRIX) || defined(ZAERO)
-      argc = 4;
-      argv[1] = "+set";
-      argv[2] = "game";
-#if defined(ROGUE)
-      argv[3] = "rogue";
-#elif defined(XATRIX)
-      argv[3] = "xatrix";
-#elif defined(ZAERO)
-      argv[3] = "zaero";
-#endif
-#endif
+      if (boot_game_module)
+      {
+         argc    = 4;
+         argv[1] = "+set";
+         argv[2] = "game";
+         argv[3] = game_modules[boot_game_module].dir;
+      }
       Qcommon_Init(argc, (char**)argv);
       if (is_soft_render)
          Cvar_Set( "vid_ref", "soft" );

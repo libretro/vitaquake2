@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
-"""make_pak.py OUT_DIR [console]
+"""make_pak.py OUT_DIR [console|save|load]
 
 A stand-in for Quake II's data, enough for the core to start and draw:
 OUT_DIR/baseq2/pak0.pak with a palette and colour map (pics/colormap.pcx), console
 characters (pics/conchars.pcx: each character a block of its own shade), a
 map of one room (maps/box.bsp, with its wall texture) and a default.cfg
 that starts that map where the game would start its attract loop - or,
-with "console", brings the console up instead. Nothing of the game's own
-is in it: every byte is made here."""
+with "console", brings the console up instead; with "save", saves the
+game once the map is up and loads it again; with "load", loads that save.
+Nothing of the game's own is in it: every byte is made here."""
 import os
 import struct
 import sys
@@ -186,8 +187,15 @@ def main():
     files['maps/box.bsp'] = box_map()
     # (the game runs "d1" once it is up: its attract loop. Here the room,
     # or with "console" as the second argument only the console)
-    start = b'toggleconsole' if len(sys.argv) > 2 and sys.argv[2] == 'console' else b'map box'
-    files['default.cfg'] = b'alias d1 "' + start + b'"\n'
+    mode = sys.argv[2] if len(sys.argv) > 2 else ''
+    # (a "wait" puts the rest of the line off by a frame)
+    later = b'w100;w100'
+    start = {'console': b'toggleconsole',
+             'save': b'map box;' + later + b';save rhitest;' + later + b';load rhitest',
+             'load': b'map box;' + later + b';load rhitest'}.get(mode, b'map box')
+    files['default.cfg'] = (b'alias w10 "' + b'wait;' * 9 + b'wait"\n'
+                            + b'alias w100 "' + b'w10;' * 9 + b'w10"\n'
+                            + b'alias d1 "' + start + b'"\n')
     directory = bytearray()
     data = bytearray()
     for name, content in files.items():

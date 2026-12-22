@@ -48,15 +48,7 @@ else ifneq ($(findstring MINGW,$(shell uname -a)),)
 endif
 
 CORE_DIR    += .
-ifeq ($(basegame),xatrix)
-TARGET_NAME := vitaquake2-xatrix
-else ifeq ($(basegame),rogue)
-TARGET_NAME := vitaquake2-rogue
-else ifeq ($(basegame),zaero)
-TARGET_NAME := vitaquake2-zaero
-else
 TARGET_NAME := vitaquake2
-endif
 LIBM		    = -lm
 
 
@@ -320,14 +312,6 @@ CFLAGS   += -Wall -D__LIBRETRO__ $(fpic) -DOSTYPE=\"$(OSTYPE)\" -DARCH=\"$(ARCH)
 CXXFLAGS += -Wall -D__LIBRETRO__ $(fpic) -fpermissive
 
 CFLAGS   += $(RENDERER_FLAGS)
-
-ifeq ($(basegame),xatrix)
-CFLAGS   += -DXATRIX
-else ifeq ($(basegame),rogue)
-CFLAGS   += -DROGUE
-else ifeq ($(basegame),zaero)
-CFLAGS   += -DZAERO
-endif
 
 ifneq (,$(findstring unix,$(platform)))
 CFLAGS += -std=gnu99

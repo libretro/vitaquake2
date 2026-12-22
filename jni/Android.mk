@@ -9,14 +9,6 @@ include $(LOCAL_PATH)/../Makefile.common
 COREFLAGS := -DINLINE=inline -DHAVE_STDINT_H -DHAVE_INTTYPES_H -D__LIBRETRO__ -DLIBRETRO -DHAVE_STB_VORBIS -fPIC
 COREFLAGS += $(RENDERER_FLAGS)
 
-ifeq ($(basegame),xatrix)
-COREFLAGS += -DXATRIX
-else ifeq ($(basegame),rogue)
-COREFLAGS += -DROGUE
-else ifeq ($(basegame),zaero)
-COREFLAGS += -DZAERO
-endif
-
 include $(CLEAR_VARS)
 LOCAL_MODULE    := retro
 LOCAL_SRC_FILES := $(SOURCES_CXX) $(SOURCES_C)

@@ -5,31 +5,31 @@ port by Rinnegatamante and running the original id Tech 2 engine (id Software,
 GPLv2). The core runs inside RetroArch and other libretro frontends on a wide
 range of desktop, mobile, console and embedded platforms.
 
-One source tree builds four core variants, each with the corresponding game
-logic statically linked (no game DLLs required):
+One core holds the game logic of the base game and of the three expansions
+(no game DLLs required), and picks it by the directory the content is in:
 
-| Core                          | Game                                    | Data directory |
-|-------------------------------|-----------------------------------------|----------------|
-| `vitaquake2_libretro`         | Quake II                                | `baseq2`       |
-| `vitaquake2-xatrix_libretro`  | Quake II — The Reckoning                | `xatrix`       |
-| `vitaquake2-rogue_libretro`   | Quake II — Ground Zero                  | `rogue`        |
-| `vitaquake2-zaero_libretro`   | Quake II — Zaero (unofficial expansion) | `zaero`        |
+| Game                                    | Data directory |
+|-----------------------------------------|----------------|
+| Quake II                                | `baseq2`       |
+| Quake II — The Reckoning                | `xatrix`       |
+| Quake II — Ground Zero                  | `rogue`        |
+| Quake II — Zaero (unofficial expansion) | `zaero`        |
 
 
 ## Loading content
 
-Load a `.pak` file (e.g. `pak0.pak`) located inside the game data directory
-for the chosen core variant, for example:
+Load a `.pak` file (e.g. `pak0.pak`) located inside the game data directory,
+for example:
 
 ```
-quake2/baseq2/pak0.pak    ->  vitaquake2_libretro
-quake2/xatrix/pak0.pak    ->  vitaquake2-xatrix_libretro
+quake2/baseq2/pak0.pak    ->  Quake II
+quake2/xatrix/pak0.pak    ->  The Reckoning
 ```
 
-The expansion cores automatically launch with the correct `game` directory
-set, and validate that the expected game files are present. Shareware and
-registered data are both supported, and the original `.cin` full-motion
-cinematics play back with audio.
+Content in an expansion's directory launches with that `game` directory set
+and that expansion's game logic; the base game's `baseq2` directory has to
+be beside it. Shareware and registered data are both supported, and the
+original `.cin` full-motion cinematics play back with audio.
 
 
 ## Renderer backends
@@ -154,10 +154,7 @@ rendering is available everywhere.
 ## Building
 
 ```
-make                     # Quake II (baseq2) core
-make basegame=xatrix     # The Reckoning core
-make basegame=rogue      # Ground Zero core
-make basegame=zaero      # Zaero core
+make
 ```
 
 Cross builds follow the usual libretro conventions, e.g.

@@ -20,6 +20,8 @@
 #include <stdlib.h>
 #include <time.h>
 
+#include "rename.h"
+
 typedef unsigned char 		byte;
 #if (defined(__cplusplus) || !defined(PSP2))
 #ifndef PSP2
