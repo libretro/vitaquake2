@@ -138,6 +138,12 @@ linux() {
    cc -O1 -Wall -Ilibretro-common/include $T/host_soft.c -o "$WORK/host_soft" -ldl || { fails=$((fails + 1)); return; }
    check "core in software, no context to be had: the room" "$WORK/host_soft" "$CORE" "$WORK/data/baseq2/pak0.pak" 60 960x544 960 544
    check "core in software: a resolution above its limit is brought down" "$WORK/host_soft" "$CORE" "$WORK/data/baseq2/pak0.pak" 60 3840x2160 1920 1200
+   # (no allocation in a frame of play: counted by a preloaded malloc,
+   # which a sanitizer's own preload leaves no room for)
+   if [ -z "${LD_PRELOAD:-}" ] && cc -O1 -shared -fPIC $T/alloc_count.c -o "$WORK/alloc_count.so" -ldl; then
+      check "core in software: nothing is allocated in a frame of play" env LD_PRELOAD="$WORK/alloc_count.so" "$WORK/host_soft" "$CORE" "$WORK/data/baseq2/pak0.pak" 240 960x544 960 544
+      check "core on Vulkan: the core allocates nothing in a frame of play" env LD_PRELOAD="$WORK/alloc_count.so" "$WORK/host_vulkan" "$WORK/core_alloc.rgba" 240 plain "$CORE" "$WORK/data/baseq2/pak0.pak"
+   fi
 }
 
 windows() {

@@ -177,7 +177,7 @@ R_FindImage
 Finds or loads the given image
 ===============
 */
-image_t	*R_FindImage (char *name, imagetype_t type)
+static image_t	*R_FindImageLoad (char *name, imagetype_t type)
 {
 	image_t	*image;
 	int		i, len;
@@ -226,6 +226,20 @@ image_t	*R_FindImage (char *name, imagetype_t type)
 	if (palette)
 		free(palette);
 
+	return image;
+}
+
+image_t	*R_FindImage (char *name, imagetype_t type)
+{
+	image_t	*image;
+
+	if (!name)
+		return NULL;
+	if (R_ImageKnownMissing(name))
+		return NULL;
+	image = R_FindImageLoad(name, type);
+	if (!image)
+		R_ImageNoteMissing(name);
 	return image;
 }
 
@@ -293,6 +307,8 @@ void	R_ShutdownImages (void)
 {
 	int		i;
 	image_t	*image;
+
+	R_ImageForgetMissing ();
 
 	for (i=0, image=r_images ; i<numr_images ; i++, image++)
 	{

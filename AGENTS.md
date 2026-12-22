@@ -38,6 +38,11 @@ reused: per-index vertex, index and constant buffers at their bound
 (`RHI_MAX_*`), a staging chunk for the lightmaps a frame's lights change.
 A full buffer drops nothing silently into a reallocation: the bound is the
 engine's own.
+The engine keeps to it too: a command line's words go into storage of
+their own, and an image that was looked for and not found is remembered
+until the next map instead of being looked for again every frame.
+`tools/rhitest` counts the allocations of the last quarter of a run, in
+software and on Vulkan, and fails on one.
 
 ### Nothing blocks, nothing locks
 
@@ -48,8 +53,13 @@ deferred context and holds the frontend's only to play it.
 
 ### Zero-copy
 
-Geometry is written once, into the memory the GPU reads where the API maps
-it (Vulkan, Direct3D 12). Shader bytecode is handed to the driver in place.
+Geometry is written once, into the memory the GPU reads: every backend
+lends its mapped buffers to the state tracker (Direct3D 9 and 11 take them
+back for a draw and lend them again, `geometry_map`). That memory is
+written and never read. Shader bytecode is handed to the driver in place.
+The software renderer draws into the frontend's own framebuffer when it
+lends one, and the mixer paints each frame of sound straight into the
+buffer the frontend is handed.
 
 ## C89
 
@@ -65,8 +75,7 @@ New core code reports through the frontend's log callback and carries on.
 
 `libretro-common/` holds only what the core builds and includes, as plain
 copies of RetroArch's `libretro-common/` (not the standalone repository).
-Nothing in it is edited here. (`glsm` is no longer upstream and stays as it
-is.)
+Nothing in it is edited here.
 
 ## Game modules
 
@@ -102,5 +111,5 @@ codec library is vendored beside it.
 
 Build every shape a change can reach, not only the one at hand: Linux,
 Windows 64- and 32-bit (mingw-w64), a build without OpenGL
-(`make HAVE_OPENGL=0 GL_LIB=`), one without the new renderers
+(`make HAVE_OPENGL=0`), one without the new renderers
 (`make HAVE_VULKAN=0`) and one with neither.

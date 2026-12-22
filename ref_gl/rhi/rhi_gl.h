@@ -1,7 +1,17 @@
-/* OpenGL's types and the constants ref_gl uses, for a build that has no
- * OpenGL headers: ref_gl then draws through rhi_qgl.c alone. */
+/* OpenGL's types and the constants ref_gl uses.  The core includes no
+ * OpenGL header and links no OpenGL library: ref_gl draws through the
+ * qgl table, filled from the frontend's context or by rhi_qgl.c. */
 #ifndef RHI_GL_H
 #define RHI_GL_H
+
+/* OpenGL's own calling convention, which matters on 32-bit Windows */
+#ifndef APIENTRY
+#if defined(_WIN32) && !defined(_WIN64)
+#define APIENTRY __stdcall
+#else
+#define APIENTRY
+#endif
+#endif
 
 #ifndef GL_TRIANGLES
 typedef unsigned int GLenum;

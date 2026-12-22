@@ -70,9 +70,7 @@ static struct
    ID3D11DepthStencilView *dsv;
    unsigned depth_width, depth_height;
    /* the frame's geometry, copied to the buffers as it is drawn */
-   rhi_vertex_t *vertex_memory;
-   uint32_t *index_memory;
-   unsigned vertices_sent, indices_sent;
+   bool geometry_mapped;
    d3d11_target *cur;
    bool locked;
    unsigned bound_key;
@@ -137,6 +135,44 @@ static bool depth_make(unsigned width, unsigned height)
    return true;
 }
 
+/* The frame's vertices and indices are written straight into the
+ * buffers.  A buffer cannot be drawn from while it is mapped, so a draw
+ * unmaps both and the state tracker asks for them again (geometry_map)
+ * before it writes more: what is there already is not touched. */
+static void geometry_unmap(void)
+{
+   if (!dx.geometry_mapped)
+      return;
+   ID3D11DeviceContext_Unmap(dx.context, (ID3D11Resource *)dx.vertices, 0);
+   ID3D11DeviceContext_Unmap(dx.context, (ID3D11Resource *)dx.indices, 0);
+   dx.geometry_mapped = false;
+}
+
+static void geometry_map(rhi_frame_t *frame, D3D11_MAP how)
+{
+   D3D11_MAPPED_SUBRESOURCE v, i;
+   frame->vertices = NULL;
+   frame->indices = NULL;
+   if (dx.geometry_mapped)
+      geometry_unmap();
+   if (FAILED(ID3D11DeviceContext_Map(dx.context, (ID3D11Resource *)dx.vertices, 0, how, 0, &v)))
+      return;
+   if (FAILED(ID3D11DeviceContext_Map(dx.context, (ID3D11Resource *)dx.indices, 0, how, 0, &i)))
+   {
+      ID3D11DeviceContext_Unmap(dx.context, (ID3D11Resource *)dx.vertices, 0);
+      return;
+   }
+   dx.geometry_mapped = true;
+   frame->vertices = (rhi_vertex_t *)v.pData;
+   frame->indices = (uint32_t *)i.pData;
+}
+
+static void d3d11_geometry_map(rhi_frame_t *frame)
+{
+   if (dx.cur)
+      geometry_map(frame, D3D11_MAP_WRITE_NO_OVERWRITE);
+}
+
 static bool d3d11_frame_begin(rhi_frame_t *frame)
 {
    unsigned index = 0;
@@ -186,10 +222,11 @@ static bool d3d11_frame_begin(rhi_frame_t *frame)
    dx.bound_key = ~0u;
    dx.bound_view = NULL;
    dx.bound_sampler = NULL;
-   dx.vertices_sent = dx.indices_sent = 0;
-   frame->vertices = dx.vertex_memory;
-   frame->indices = dx.index_memory;
-   return true;
+   /* (a frame starts the buffers over) */
+   geometry_map(frame, D3D11_MAP_WRITE_DISCARD);
+   if (frame->vertices)
+      return true;
+   dx.cur = NULL;
 fail:
    if (dx.locked)
    {
@@ -205,6 +242,7 @@ static void d3d11_frame_end(struct retro_hw_upscaler_inputs *inputs)
    (void)inputs;
    if (!dx.cur)
       return;
+   geometry_unmap();
    ID3D11DeviceContext_OMSetRenderTargets(dx.context, 1, &none, NULL);
    if (dx.deferred)
    {
@@ -318,31 +356,6 @@ static void d3d11_clear(unsigned mask, const float *color, const int *rect)
       ID3D11DeviceContext_ClearDepthStencilView(dx.context, dx.dsv, flags, 1.0f, 1);
 }
 
-/* what the frame has written since the last draw, into the buffers */
-static void geometry_send(const rhi_draw_t *d)
-{
-   D3D11_MAPPED_SUBRESOURCE map;
-   unsigned vertex_end = d->first_vertex + d->vertex_count, index_end = d->first_index + d->index_count;
-   if (vertex_end > dx.vertices_sent
-         && SUCCEEDED(ID3D11DeviceContext_Map(dx.context, (ID3D11Resource *)dx.vertices, 0,
-               dx.vertices_sent ? D3D11_MAP_WRITE_NO_OVERWRITE : D3D11_MAP_WRITE_DISCARD, 0, &map)))
-   {
-      memcpy((rhi_vertex_t *)map.pData + dx.vertices_sent, dx.vertex_memory + dx.vertices_sent,
-            (size_t)(vertex_end - dx.vertices_sent) * sizeof(rhi_vertex_t));
-      ID3D11DeviceContext_Unmap(dx.context, (ID3D11Resource *)dx.vertices, 0);
-      dx.vertices_sent = vertex_end;
-   }
-   if (index_end > dx.indices_sent
-         && SUCCEEDED(ID3D11DeviceContext_Map(dx.context, (ID3D11Resource *)dx.indices, 0,
-               dx.indices_sent ? D3D11_MAP_WRITE_NO_OVERWRITE : D3D11_MAP_WRITE_DISCARD, 0, &map)))
-   {
-      memcpy((uint32_t *)map.pData + dx.indices_sent, dx.index_memory + dx.indices_sent,
-            (size_t)(index_end - dx.indices_sent) * sizeof(uint32_t));
-      ID3D11DeviceContext_Unmap(dx.context, (ID3D11Resource *)dx.indices, 0);
-      dx.indices_sent = index_end;
-   }
-}
-
 static void d3d11_draw(const rhi_draw_t *d)
 {
    const d3d11_texture *t;
@@ -356,7 +369,7 @@ static void d3d11_draw(const rhi_draw_t *d)
       t = &dx.textures[RHI_TEX_WHITE];
    if (!t->view)
       return;
-   geometry_send(d);
+   geometry_unmap();
    if (FAILED(ID3D11DeviceContext_Map(dx.context, (ID3D11Resource *)dx.constants, 0, D3D11_MAP_WRITE_DISCARD, 0, &map)))
       return;
    memcpy(map.pData, d->constants, sizeof(d->constants));
@@ -400,6 +413,8 @@ static void d3d11_draw(const rhi_draw_t *d)
 static void d3d11_destroy(void)
 {
    unsigned i, j, k;
+   if (dx.context)
+      geometry_unmap();
    if (dx.locked && dx.iface)
       dx.iface->unlock_context(dx.iface->handle);
    for (i = 0; i < RHI_MAX_TEXTURES; i++)
@@ -428,8 +443,6 @@ static void d3d11_destroy(void)
    RELEASE(dx.vs);
    RELEASE(dx.ps);
    RELEASE(dx.deferred);
-   free(dx.vertex_memory);
-   free(dx.index_memory);
    memset(&dx, 0, sizeof(dx));
 }
 
@@ -534,9 +547,7 @@ static bool d3d11_make(void)
          || !buffer_make(&dx.vertices, RHI_MAX_VERTICES * sizeof(rhi_vertex_t), D3D11_BIND_VERTEX_BUFFER)
          || !buffer_make(&dx.indices, RHI_MAX_INDICES * sizeof(uint32_t), D3D11_BIND_INDEX_BUFFER))
       return false;
-   dx.vertex_memory = (rhi_vertex_t *)malloc(RHI_MAX_VERTICES * sizeof(rhi_vertex_t));
-   dx.index_memory = (uint32_t *)malloc(RHI_MAX_INDICES * sizeof(uint32_t));
-   return dx.vertex_memory && dx.index_memory;
+   return true;
 }
 
 static bool d3d11_reset(retro_environment_t env, retro_log_printf_t log)
@@ -611,7 +622,8 @@ const rhi_backend_t rhi_backend_d3d11 =
    d3d11_texture_sub,
    d3d11_texture_free,
    d3d11_clear,
-   d3d11_draw
+   d3d11_draw,
+   d3d11_geometry_map
 };
 
 #endif

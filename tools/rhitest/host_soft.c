@@ -23,6 +23,15 @@
 #define CORE_SYM(lib, name) dlsym(lib, name)
 #endif
 
+/* tools/rhitest/alloc_count.c, when it is preloaded */
+#if defined(__GNUC__) && !defined(_WIN32)
+extern void rhitest_alloc_arm(int on) __attribute__((weak));
+extern unsigned long rhitest_alloc_count(const char *module) __attribute__((weak));
+#else
+#define rhitest_alloc_arm ((void (*)(int))0)
+#define rhitest_alloc_count ((unsigned long (*)(const char *))0)
+#endif
+
 static const char *resolution;
 static unsigned frames, width, height, distinct;
 
@@ -144,7 +153,21 @@ int main(int argc, char **argv)
       return 1;
    }
    for (i = 0; i < count; i++)
+   {
+      if (rhitest_alloc_arm && i == count - count / 4)
+         rhitest_alloc_arm(1);
       run();
+   }
+   if (rhitest_alloc_count)
+   {
+      unsigned long allocations = rhitest_alloc_count(NULL);
+      printf("core: %lu allocations in the last %d frames\n", allocations, count / 4);
+      if (allocations)
+      {
+         fprintf(stderr, "host_soft: the core allocates during play\n");
+         return 1;
+      }
+   }
    printf("software: %u frames of %ux%u, %u pixels drawn over\n", frames, width, height, distinct);
    if (!frames || distinct < 1000)
    {

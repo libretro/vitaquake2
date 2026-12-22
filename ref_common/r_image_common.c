@@ -409,3 +409,40 @@ void LoadJPG (char *filename, byte **pic, int *width, int *height)
 	*height = (int)h;
 	*pic    = (byte *)pixels;
 }
+
+/*
+=================================================================
+
+IMAGES THAT ARE NOT THERE
+
+=================================================================
+*/
+
+#define MISSING_IMAGES 128
+
+static char missing_images[MISSING_IMAGES][MAX_QPATH];
+static int  missing_image_count;
+
+qboolean R_ImageKnownMissing (const char *name)
+{
+	int i;
+
+	for (i = 0; i < missing_image_count; i++)
+		if (!strcmp(name, missing_images[i]))
+			return true;
+	return false;
+}
+
+void R_ImageNoteMissing (const char *name)
+{
+	if (strlen(name) >= MAX_QPATH || R_ImageKnownMissing(name))
+		return;
+	if (missing_image_count == MISSING_IMAGES)
+		missing_image_count = 0;
+	strcpy(missing_images[missing_image_count++], name);
+}
+
+void R_ImageForgetMissing (void)
+{
+	missing_image_count = 0;
+}

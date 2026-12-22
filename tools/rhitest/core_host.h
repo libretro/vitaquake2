@@ -94,6 +94,15 @@ static int16_t RETRO_CALLCONV core_input(unsigned port, unsigned device, unsigne
  * middle the context is lost and made again, as when the frontend's video
  * driver starts over (@idle: called first, when everything submitted has
  * to have run). Returns 0 when the core ran. */
+/* tools/rhitest/alloc_count.c, when it is preloaded */
+#if defined(__GNUC__) && !defined(_WIN32)
+extern void rhitest_alloc_arm(int on) __attribute__((weak));
+extern unsigned long rhitest_alloc_count(const char *module) __attribute__((weak));
+#else
+#define rhitest_alloc_arm ((void (*)(int))0)
+#define rhitest_alloc_count ((unsigned long (*)(const char *))0)
+#endif
+
 static int core_run(const char *who, const char *core, const char *game, int frames,
       retro_environment_t environment, void (*idle)(void))
 {
@@ -155,7 +164,20 @@ static int core_run(const char *who, const char *core, const char *game, int fra
          core_hw.context_destroy();
          core_hw.context_reset();
       }
+      if (rhitest_alloc_arm && i == frames - frames / 4)
+         rhitest_alloc_arm(1);
       run();
+   }
+   if (rhitest_alloc_count)
+   {
+      /* (the driver allocates as it pleases: the core's own are counted) */
+      unsigned long count = rhitest_alloc_count(core);
+      printf("core: %lu allocations by the core in the last %d frames\n", count, frames / 4);
+      if (count)
+      {
+         fprintf(stderr, "%s: the core allocates during play\n", who);
+         return 1;
+      }
    }
    idle();
    if (!core_frames)

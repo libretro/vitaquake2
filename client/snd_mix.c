@@ -36,6 +36,11 @@ short	*snd_out;
  * deterministic. */
 float	*snd_out_f;
 float	*snd_float_buffer = NULL;
+
+/* The frame being painted starts at the head of the output buffer
+ * (S_PaintFrame): sample pair t of it is pair t - snd_frame_base there.
+ * Nothing wraps, so the buffer is handed on as it is. */
+int		snd_frame_base = 0;
 int		s_float_output    = 0;
 
 /*
@@ -103,7 +108,9 @@ void S_TransferStereo16 (unsigned *pbuf, int endtime)
 	while (lpaintedtime < endtime)
 	{
 		// handle recirculating buffer issues
-		lpos = lpaintedtime & ((dma.samples>>1)-1);
+		lpos = lpaintedtime - snd_frame_base;
+		if (lpos < 0 || lpos >= (dma.samples>>1))
+			break;
 
 		snd_out = (short *) pbuf + (lpos<<1);
 
@@ -189,7 +196,9 @@ void S_TransferStereoFloat (float *pbuf, int endtime)
 
 	while (lpaintedtime < endtime)
 	{
-		lpos = lpaintedtime & ((dma.samples>>1)-1);
+		lpos = lpaintedtime - snd_frame_base;
+		if (lpos < 0 || lpos >= (dma.samples>>1))
+			break;
 
 		snd_out_f = pbuf + (lpos<<1);
 
@@ -251,7 +260,7 @@ void S_TransferPaintBuffer(int endtime)
 		p = (int *) paintbuffer;
 		count = (endtime - paintedtime) * dma.channels;
 		out_mask = dma.samples - 1; 
-		out_idx = paintedtime * dma.channels & out_mask;
+		out_idx = (paintedtime - snd_frame_base) * dma.channels & out_mask;
 		step = 3 - dma.channels;
 
 		if (dma.samplebits == 16)

@@ -11,11 +11,7 @@
 #include <string.h>
 #include <math.h>
 
-#ifdef HAVE_OPENGL
-#include <glsym/rglgen_private_headers.h>
-#else
 #include "rhi_gl.h"
-#endif
 #include "../qgl_table.h"
 #include "rhi.h"
 
@@ -88,6 +84,9 @@ static bool frame_open;
 static bool frame_failed;
 static rhi_frame_t frame;
 static unsigned vertex_count, index_count, batch_count;
+/* false once a draw has taken the geometry memory back (backends with
+ * geometry_map) */
+static bool geometry_lent = true;
 static rhi_draw_t batch;
 static bool batch_open;
 static bool state_dirty;
@@ -220,6 +219,7 @@ static bool frame_ensure(void)
    frame_stamp++;
    view_seen = false;
    vertex_count = index_count = batch_count = 0;
+   geometry_lent = true;
    batch_open = false;
    state_dirty = true;
    frame_open = true;
@@ -237,9 +237,19 @@ static void batch_flush(void)
    if (batch_open && batch.index_count)
    {
       backend->draw(&batch);
+      geometry_lent = false;
       batch_count++;
    }
    batch_open = false;
+}
+
+/* Before a vertex is written: false when there is nowhere to write it */
+static bool geometry_ready(void)
+{
+   if (!geometry_lent && backend->geometry_map)
+      backend->geometry_map(&frame);
+   geometry_lent = true;
+   return frame.vertices && frame.indices;
 }
 
 static void pending_flush(void)
@@ -606,6 +616,8 @@ static void clear_rectangle(const int *rect)
    d.vertex_count = 4;
    d.first_index = index_count;
    d.index_count = 6;
+   if (!geometry_ready())
+      return;
    v = frame.vertices + vertex_count;
    for (i = 0; i < 4; i++, v++)
    {
@@ -625,6 +637,7 @@ static void clear_rectangle(const int *rect)
    vertex_count += 4;
    index_count += 6;
    backend->draw(&d);
+   geometry_lent = false;
    batch_count++;
 }
 
@@ -977,6 +990,11 @@ static void APIENTRY rhi_DrawElements(GLenum mode, GLsizei count, GLenum type, c
    {
       batch_flush();
       batch_start();
+   }
+   if (!geometry_ready())
+   {
+      dropped++;
+      return;
    }
 
    textured = batch.texture != RHI_TEX_WHITE;

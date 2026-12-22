@@ -23,6 +23,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 // on the same machine.
 
 #include "r_local.h"
+#include "../ref_common/r_image_common.h"
 
 model_t	*loadmodel;
 char	loadname[32];	// for hunk tags
@@ -1136,6 +1137,7 @@ void SWR_BeginRegistration (char *model)
 	cvar_t	*flushmap;
 
 	refsoft_registration_sequence++;
+	R_ImageForgetMissing ();
 	r_refsoft_oldviewcluster = -1;		// force markleafs
 	Com_sprintf (fullname, sizeof(fullname), "maps/%s.bsp", model);
 

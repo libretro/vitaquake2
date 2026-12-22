@@ -31,9 +31,9 @@ jobs:
       - name: Core, the other shapes build
         run: |
           make clean && make -j$(nproc) platform=win CC=i686-w64-mingw32-gcc
-          make clean && make -j$(nproc) HAVE_OPENGL=0 GL_LIB=
+          make clean && make -j$(nproc) HAVE_OPENGL=0
           make clean && make -j$(nproc) HAVE_VULKAN=0
-          make clean && make -j$(nproc) HAVE_OPENGL=0 HAVE_VULKAN=0 GL_LIB=
+          make clean && make -j$(nproc) HAVE_OPENGL=0 HAVE_VULKAN=0
           make clean
       - name: New code is C89
         run: |

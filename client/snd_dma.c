@@ -1097,17 +1097,19 @@ S_PaintFrame
 
 libretro mixes deterministically: exactly one video frame's worth of audio
 (frame_samps stereo sample-pairs) is painted per retro_run, with paintedtime
-as the sole monotonic cursor.  There is no DMA read cursor, no wall-clock timer, so identical input always yields identical output (required for run-ahead, rewind and netplay).  The libretro audio step then reads back exactly this region from dma.buffer and hands it to audio_batch_cb.
+as the sole monotonic cursor.  There is no DMA read cursor, no wall-clock timer, so identical input always yields identical output (required for run-ahead, rewind and netplay).  The frame is painted from the start of dma.buffer, which the libretro audio step hands to audio_batch_cb as it is.
 ==============
 */
 void S_PaintFrame(int frame_samps)
 {
-	int		i, idx, ringmask;
+	int		i;
 
 	if (frame_samps <= 0 || !dma.buffer)
 		return;
 
-	ringmask = (dma.samples >> 1) - 1;
+	/* the output buffer holds a frame from its start */
+	if (frame_samps > (dma.samples >> 1))
+		frame_samps = dma.samples >> 1;
 
 	// While sound is stopped or the loading plaque is up, still advance the
 	// cursor but emit silence, so playback stays phase-aligned and we never
@@ -1116,23 +1118,11 @@ void S_PaintFrame(int frame_samps)
 	{
 		if (s_float_output && snd_float_buffer)
 		{
-			for (i = 0 ; i < frame_samps ; i++)
-			{
-				idx = ((paintedtime + i) & ringmask) << 1;
-				snd_float_buffer[idx]     = 0.0f;
-				snd_float_buffer[idx + 1] = 0.0f;
-			}
+			for (i = 0 ; i < frame_samps * 2 ; i++)
+				snd_float_buffer[i] = 0.0f;
 		}
 		else
-		{
-			short	*out = (short *)dma.buffer;
-			for (i = 0 ; i < frame_samps ; i++)
-			{
-				idx = ((paintedtime + i) & ringmask) << 1;
-				out[idx]     = 0;
-				out[idx + 1] = 0;
-			}
-		}
+			memset (dma.buffer, 0, (size_t)frame_samps * 2 * sizeof(short));
 		paintedtime += frame_samps;
 		return;
 	}
@@ -1146,6 +1136,7 @@ void S_PaintFrame(int frame_samps)
 		S_StopAllSounds ();
 	}
 
+	snd_frame_base = paintedtime;
 	S_PaintChannels (paintedtime + frame_samps);
 }
 

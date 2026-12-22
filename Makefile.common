@@ -197,13 +197,6 @@ endif
 ifeq ($(HAVE_RHI),1)
 	SOURCES_C += $(REFRHI)
 endif
-ifeq ($(HAVE_OPENGL),1)
-	SOURCES_C += \
-		$(LIBRETRO_COMM_DIR)/glsym/rglgen.c \
-		$(LIBRETRO_COMM_DIR)/glsym/glsym_gl.c \
-		$(LIBRETRO_COMM_DIR)/glsm/glsm.c
-endif
-
 # The base game and the three mission packs, picked at run time by the
 # game directory.  A pack's names are prefixed by its header/rename.h.
 SOURCES_C += $(BASEQ2) $(ROGUE) $(XATRIX) $(ZAERO)

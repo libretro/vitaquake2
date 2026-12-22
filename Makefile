@@ -62,13 +62,11 @@ ifneq (,$(findstring unix,$(platform)))
    fpic := -fPIC
    HAVE_OPENGL = 1
    HAVE_VULKAN = 1
-	GL_LIB := -lGL
    SHARED := -shared -Wl,--version-script=$(CORE_DIR)/link.T -Wl,--no-undefined
 else ifeq ($(platform), linux-portable)
    TARGET := $(TARGET_NAME)_libretro.$(EXT)
    fpic := -fPIC -nostdlib
 	HAVE_OPENGL = 1
-	GL_LIB := -lGL
    SHARED := -shared -Wl,--version-script=$(CORE_DIR)/link.T
 	LIBM :=
 
@@ -278,7 +276,7 @@ else
    HAVE_D3D12 = 1
    SHARED := -shared -static-libgcc -static-libstdc++ -s -Wl,--version-script=$(CORE_DIR)/link.T -Wl,--no-undefined
    # (dxguid: the interface ids the Direct3D 12 renderer names)
-   GL_LIB = -lopengl32 -ldxguid
+   GL_LIB = -ldxguid
 endif
 
 ifeq ($(GLES), 1)

@@ -19,11 +19,6 @@
 
  */
 
-#ifdef HAVE_OPENGL
-#include <glsym/rglgen_private_headers.h>
-#include <glsym/glsym.h>
-#endif
-
 #include <ctype.h>
 #include <libretro.h>
 #include <libretro_file.h>
@@ -40,10 +35,6 @@
 
 #ifdef HAVE_REF_GL
 #include "../ref_gl/gl_local.h"
-#endif
-
-#ifdef HAVE_OPENGL
-#include <glsm/glsm.h>
 #endif
 
 #ifdef HAVE_RHI
@@ -176,7 +167,27 @@ char g_save_dir[1024] = {0};
 char g_music_dir[1024] = {0};
 
 #ifdef HAVE_OPENGL
-extern struct retro_hw_render_callback hw_render;
+/* The frontend's OpenGL context.  ref_gl draws through the qgl table;
+ * the few calls below are the rest of what the core makes: they put
+ * aside what a frontend's own drawing leaves bound, which fixed-function
+ * drawing would trip over, and put its defaults back afterwards. */
+static struct retro_hw_render_callback hw_render;
+
+#define CORE_GL_ARRAY_BUFFER                     0x8892
+#define CORE_GL_FRAMEBUFFER                      0x8D40
+#define CORE_GL_TEXTURE0                         0x84C0
+#define CORE_GL_MAX_COMBINED_TEXTURE_IMAGE_UNITS 0x8B4D
+#define CORE_GL_CCW                              0x0901
+#define CORE_GL_MAX_ATTRIB                       8
+
+static void (APIENTRY *core_glBindBuffer)(GLenum target, GLuint buffer);
+static void (APIENTRY *core_glDisableVertexAttribArray)(GLuint index);
+static void (APIENTRY *core_glUseProgram)(GLuint program);
+static void (APIENTRY *core_glActiveTexture)(GLenum texture);
+static void (APIENTRY *core_glGetIntegerv)(GLenum pname, GLint *data);
+static void (APIENTRY *core_glStencilMask)(GLuint mask);
+static void (APIENTRY *core_glFrontFace)(GLenum mode);
+static GLint core_gl_texture_units;
 #endif
 
 #ifdef HAVE_REF_GL
@@ -715,6 +726,79 @@ void GLimp_DeinitGL (void)
 }
 #endif
 
+#ifdef HAVE_OPENGL
+static void core_gl_resolve(void)
+{
+   core_glBindBuffer               = (void (APIENTRY *)(GLenum, GLuint))hw_render.get_proc_address("glBindBuffer");
+   core_glDisableVertexAttribArray = (void (APIENTRY *)(GLuint))hw_render.get_proc_address("glDisableVertexAttribArray");
+   core_glUseProgram               = (void (APIENTRY *)(GLuint))hw_render.get_proc_address("glUseProgram");
+   core_glActiveTexture            = (void (APIENTRY *)(GLenum))hw_render.get_proc_address("glActiveTexture");
+   core_glGetIntegerv              = (void (APIENTRY *)(GLenum, GLint *))hw_render.get_proc_address("glGetIntegerv");
+   core_glStencilMask              = (void (APIENTRY *)(GLuint))hw_render.get_proc_address("glStencilMask");
+   core_glFrontFace                = (void (APIENTRY *)(GLenum))hw_render.get_proc_address("glFrontFace");
+   core_gl_texture_units           = 0;
+   if (core_glGetIntegerv)
+      core_glGetIntegerv(CORE_GL_MAX_COMBINED_TEXTURE_IMAGE_UNITS, &core_gl_texture_units);
+   /* (a context without multitexture answers nothing: its one unit) */
+   if (core_gl_texture_units < 1)
+      core_gl_texture_units = 1;
+}
+
+static void core_gl_unbind_units(void)
+{
+   GLint i;
+   if (!core_glActiveTexture)
+   {
+      qglBindTexture(GL_TEXTURE_2D, 0);
+      return;
+   }
+   for (i = 0; i < core_gl_texture_units; i++)
+   {
+      core_glActiveTexture(CORE_GL_TEXTURE0 + i);
+      qglBindTexture(GL_TEXTURE_2D, 0);
+   }
+   core_glActiveTexture(CORE_GL_TEXTURE0);
+}
+
+static void core_gl_disable_attribs(void)
+{
+   GLuint i;
+   if (core_glDisableVertexAttribArray)
+      for (i = 0; i < CORE_GL_MAX_ATTRIB; i++)
+         core_glDisableVertexAttribArray(i);
+}
+
+/* Before the core draws a frame in a context it shares with the
+ * frontend's own drawing */
+static void core_gl_bind(void)
+{
+   if (core_glBindBuffer)
+      core_glBindBuffer(CORE_GL_ARRAY_BUFFER, 0);
+   core_gl_disable_attribs();
+   qglClearColor(0, 0, 0, 0);
+   if (core_glUseProgram)
+      core_glUseProgram(0);
+   qglViewport(0, 0, 0, 0);
+   core_gl_unbind_units();
+}
+
+/* After it */
+static void core_gl_unbind(void)
+{
+   qglBlendFunc(GL_ONE, GL_ZERO);
+   if (core_glUseProgram)
+      core_glUseProgram(0);
+   qglClearColor(0, 0, 0, 0);
+   if (core_glStencilMask)
+      core_glStencilMask(1);
+   if (core_glFrontFace)
+      core_glFrontFace(CORE_GL_CCW);
+   core_gl_unbind_units();
+   core_gl_disable_attribs();
+   qglBindFramebuffer(CORE_GL_FRAMEBUFFER, 0);
+}
+#endif
+
 static void context_destroy(void) 
 {
 #ifdef HAVE_RHI
@@ -749,14 +833,9 @@ static void context_reset(void)
    }
 #endif
 #ifdef HAVE_OPENGL
-   glsm_ctl(GLSM_CTL_STATE_CONTEXT_RESET, NULL);
-
-   if (!libretro_shared_context)
-      if (!glsm_ctl(GLSM_CTL_STATE_SETUP, NULL))
-         return;
-
    if (!is_soft_render) {
       initialize_gl();
+      core_gl_resolve();
       if (!first_reset)
       {
          restore_textures();
@@ -776,18 +855,18 @@ static bool context_framebuffer_lock(void *data)
 
 bool initialize_opengl(void)
 {
-   glsm_ctx_params_t params = {0};
+   memset(&hw_render, 0, sizeof(hw_render));
+   hw_render.context_type       = RETRO_HW_CONTEXT_OPENGL;
+   hw_render.context_reset      = context_reset;
+   hw_render.context_destroy    = context_destroy;
+   hw_render.stencil            = true;
+   hw_render.depth              = true;
+   hw_render.bottom_left_origin = true;
+   hw_render.cache_context      = false;
 
-   params.context_type     = RETRO_HW_CONTEXT_OPENGL;
-   params.context_reset    = context_reset;
-   params.context_destroy  = context_destroy;
-   params.environ_cb       = environ_cb;
-   params.stencil          = true;
-   params.framebuffer_lock = context_framebuffer_lock;
-
-   if (!glsm_ctl(GLSM_CTL_STATE_CONTEXT_INIT, &params))
+   if (!environ_cb(RETRO_ENVIRONMENT_SET_HW_RENDER, &hw_render))
    {
-      log_cb(RETRO_LOG_ERROR, "Could not setup glsm.\n");
+      log_cb(RETRO_LOG_ERROR, "Could not get an OpenGL context.\n");
       return false;
    }
 
@@ -801,11 +880,6 @@ bool initialize_opengl(void)
 
 void destroy_opengl(void)
 {
-   if (!glsm_ctl(GLSM_CTL_STATE_CONTEXT_DESTROY, NULL))
-   {
-      log_cb(RETRO_LOG_ERROR, "Could not destroy glsm context.\n");
-   }
-
    libretro_shared_context = false;
 }
 #endif
@@ -2605,7 +2679,7 @@ static void retro_run_video(void)
 #endif
 #ifdef HAVE_OPENGL
       if (!libretro_shared_context)
-         glsm_ctl(GLSM_CTL_STATE_UNBIND, NULL);
+         core_gl_unbind();
       video_cb(RETRO_HW_FRAME_BUFFER_VALID, scr_width, scr_height, 0);
 #endif
    }
@@ -2626,8 +2700,8 @@ void retro_run(void)
       )
    {
       if (!libretro_shared_context)
-         glsm_ctl(GLSM_CTL_STATE_BIND, NULL);
-      qglBindFramebuffer(RARCH_GL_FRAMEBUFFER, hw_render.get_current_framebuffer());
+         core_gl_bind();
+      qglBindFramebuffer(CORE_GL_FRAMEBUFFER, hw_render.get_current_framebuffer());
       qglEnable(GL_TEXTURE_2D);
    }
 #endif
@@ -2752,10 +2826,11 @@ static volatile int sound_initialized = 0;
 static cvar_t *cd_volume = NULL;
 static int stop_audio = false;
 
-static int16_t audio_buffer[AUDIO_BUFFER_SIZE];
+/* The engine paints a frame straight into these (dma.buffer and
+ * snd_float_buffer), from their start; the music is mixed in on top and
+ * they go to the frontend as they are. */
 static int16_t audio_out_buffer[AUDIO_BUFFER_SIZE];
-/* Float counterparts, used only when float output is negotiated. */
-static float   audio_buffer_f[AUDIO_BUFFER_SIZE];
+/* Float counterpart, used only when float output is negotiated. */
 static float   audio_out_buffer_f[AUDIO_BUFFER_SIZE];
 
 static unsigned audio_batch_frames_max = AUDIO_BUFFER_SIZE >> 1;
@@ -2767,35 +2842,21 @@ static void audio_callback(void)
     * cursor, no mix-ahead window, no wall-clock -- identical input yields
     * identical output (run-ahead / rewind / netplay safe). */
    unsigned frame_samps            = audio_sample_rate / framerate; /* stereo pairs */
-   unsigned ringmask               = (AUDIO_BUFFER_SIZE >> 1) - 1;  /* ring is in pairs */
    unsigned audio_frames_remaining = frame_samps;
    int16_t *audio_out_ptr          = audio_out_buffer;
-   unsigned i;
 
    /* Float output path: produce normalized float, mix CD in float, and submit
     * via the float batch callback. The engine transfers the paintbuffer as
     * float when s_float_output is set (see S_TransferPaintBuffer), so the
-    * int16 ring is not used here. */
+    * int16 buffer is not used here. */
    if (use_float_output)
    {
-      float *out_f = audio_out_buffer_f;
       float *p_f;
 
       if (!sound_initialized || stop_audio)
          memset(audio_out_buffer_f, 0, (frame_samps << 1) * sizeof(float));
       else
-      {
-         unsigned prev = (unsigned)paintedtime;
-
          S_PaintFrame((int)frame_samps);
-
-         for (i = 0; i < frame_samps; i++)
-         {
-            unsigned idx = ((prev + i) & ringmask) << 1;
-            *(out_f++) = audio_buffer_f[idx];
-            *(out_f++) = audio_buffer_f[idx + 1];
-         }
-      }
 
       CDAudio_MixF(audio_out_buffer_f, frame_samps, cd_volume ? cd_volume->value : 0.5f);
 
@@ -2820,22 +2881,7 @@ static void audio_callback(void)
    if (!sound_initialized || stop_audio)
       memset(audio_out_buffer, 0, (frame_samps << 1) * sizeof(int16_t));
    else
-   {
-      unsigned prev = (unsigned)paintedtime;
-
-      /* Engine paints frame_samps pairs into dma.buffer (== audio_buffer)
-       * starting at paintedtime, advancing paintedtime by frame_samps. */
       S_PaintFrame((int)frame_samps);
-
-      /* Read back exactly the region just painted.  The ring index mirrors
-       * S_TransferStereo16: pair p lives at (p & ringmask) << 1. */
-      for (i = 0; i < frame_samps; i++)
-      {
-         unsigned idx = ((prev + i) & ringmask) << 1;
-         *(audio_out_ptr++) = audio_buffer[idx];
-         *(audio_out_ptr++) = audio_buffer[idx + 1];
-      }
-   }
 
    CDAudio_Mix(audio_out_buffer, frame_samps, cd_volume ? cd_volume->value : 0.5f);
 
@@ -2874,22 +2920,22 @@ qboolean SNDDMA_Init(void)
    dma.channels         = 2;
    dma.samples          = AUDIO_BUFFER_SIZE;
    dma.samplepos        = 0;
-   dma.buffer           = (byte *)audio_buffer;
+   dma.buffer           = (byte *)audio_out_buffer;
 
    /* Persisted music volume, set from the "music volume" Options-menu slider.
     * 0.0..1.0; default 50%. */
    cd_volume            = Cvar_Get("cd_volume", "0.5", CVAR_ARCHIVE);
 
-   /* Float output ring (used only when float output was negotiated). Hand the
+   /* Float output buffer (used only when float output was negotiated). Hand the
     * engine its pointer and clear it; s_float_output is (re)asserted from the
     * negotiation result so a reload picks up the current frontend. */
-   snd_float_buffer     = audio_buffer_f;
+   snd_float_buffer     = audio_out_buffer_f;
    s_float_output       = use_float_output;
-   memset(audio_buffer_f, 0, sizeof(audio_buffer_f));
+   memset(audio_out_buffer_f, 0, sizeof(audio_out_buffer_f));
 
    /* Clear stale samples so a re-load does not play back the previous
     * session's audio. */
-   memset(audio_buffer, 0, sizeof(audio_buffer));
+   memset(audio_out_buffer, 0, sizeof(audio_out_buffer));
 
    sound_initialized    = 1;
 

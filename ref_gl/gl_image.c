@@ -783,7 +783,7 @@ GL_FindImage
 Finds or loads the given image
 ===============
 */
-image_t	*GL_FindImage (char *name, imagetype_t type, bool force)
+static image_t	*GL_FindImageLoad (char *name, imagetype_t type, bool force)
 {
    image_t	*image;
    int		i, len;
@@ -834,13 +834,13 @@ image_t	*GL_FindImage (char *name, imagetype_t type, bool force)
       strncpy (s, name, sizeof(s) - 1);
       s[sizeof(s) - 1] = '\0';
       s[len-3]='t'; s[len-2]='g'; s[len-1]='a';
-      image = GL_FindImage(s,type,false);
+      image = GL_FindImageLoad(s,type,false);
       if (image) 
          return image;
       strncpy (s, name, sizeof(s) - 1);
       s[sizeof(s) - 1] = '\0';
       s[len-3]='j'; s[len-2]='p'; s[len-1]='g';
-      image = GL_FindImage(s,type,false);
+      image = GL_FindImageLoad(s,type,false);
       if (image)
          return image;
       if (!strcmp(name+len-4, ".pcx")) {
@@ -860,6 +860,20 @@ image_t	*GL_FindImage (char *name, imagetype_t type, bool force)
    if (palette)
       free(palette);
 
+   return image;
+}
+
+image_t	*GL_FindImage (char *name, imagetype_t type, bool force)
+{
+   image_t	*image;
+
+   if (!name)
+      return NULL;
+   if (!force && R_ImageKnownMissing(name))
+      return NULL;
+   image = GL_FindImageLoad(name, type, force);
+   if (!image)
+      R_ImageNoteMissing(name);
    return image;
 }
 
@@ -1030,6 +1044,8 @@ void	GL_ShutdownImages (void)
 {
 	int		i;
 	image_t	*image;
+
+	R_ImageForgetMissing ();
 
 	for (i=0, image=gltextures ; i<numgltextures ; i++, image++)
 	{

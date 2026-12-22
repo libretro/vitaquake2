@@ -160,8 +160,9 @@ make
 Cross builds follow the usual libretro conventions, e.g.
 `make platform=vita`, `make platform=libnx`.
 
-The build needs no shader compiler and no Vulkan or Direct3D SDK beyond the
-platform's own headers (the Vulkan headers are in `deps/`).
+The build needs no shader compiler, no OpenGL headers or library, and no
+Vulkan or Direct3D SDK beyond the platform's own headers (the Vulkan
+headers are in `deps/`).
 
 `sh tools/rhitest/run.sh` tests the hardware renderers against OpenGL's
 picture, off screen: see the top of that file for what it needs.

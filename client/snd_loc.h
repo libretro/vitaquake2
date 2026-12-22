@@ -139,6 +139,7 @@ extern	playsound_t	s_pendingplays;
  * the float output ring it owns. */
 extern	int		s_float_output;
 extern	float	*snd_float_buffer;
+extern	int		snd_frame_base;
 
 #define	MAX_RAW_SAMPLES	8192
 extern	portable_samplepair_t	s_rawsamples[MAX_RAW_SAMPLES];

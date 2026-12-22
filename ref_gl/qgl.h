@@ -24,9 +24,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #ifndef __QGL_H__
 #define __QGL_H__
 
-#if defined(__LIBRETRO__) && defined(HAVE_OPENGL)
-#include <glsym/rglgen_private_headers.h>
-#elif defined(__LIBRETRO__)
+#if defined(__LIBRETRO__)
 #include "rhi/rhi_gl.h"
 #else
 #include <GL/gl.h>

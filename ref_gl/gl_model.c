@@ -25,6 +25,7 @@ typedef struct
 } viddef_t;
 
 #include "gl_local.h"
+#include "../ref_common/r_image_common.h"
 
 model_t	*refgl_loadmodel;
 static int		modfilelen;
@@ -1235,6 +1236,7 @@ void R_BeginRegistration (char *model)
 	cvar_t	*flushmap;
 
 	refgl_registration_sequence++;
+	R_ImageForgetMissing ();
 	r_oldviewcluster = -1;		/* force markleafs */
 
 	Mod_InitWalSizeList ();

@@ -52,9 +52,7 @@ static struct
    unsigned depth_width, depth_height;
    /* what the frontend had bound, put back at the frame's end */
    IDirect3DSurface9 *saved_target, *saved_depth;
-   rhi_vertex_t *vertex_memory;
-   uint32_t *index_memory;
-   unsigned vertices_sent, indices_sent;
+   bool geometry_locked;
    d3d9_target *cur;
    unsigned bound_key, bound_sampler;
    IDirect3DTexture9 *bound_texture;
@@ -142,6 +140,44 @@ static void state_defaults(void)
    IDirect3DDevice9_SetSamplerState(d, 0, D3DSAMP_MIPMAPLODBIAS, 0);
 }
 
+/* The frame's vertices and indices are written straight into the
+ * buffers.  A buffer cannot be drawn from while it is locked, so a draw
+ * unlocks both and the state tracker asks for them again (geometry_map)
+ * before it writes more: what is there already is not touched. */
+static void geometry_unlock(void)
+{
+   if (!dx.geometry_locked)
+      return;
+   IDirect3DVertexBuffer9_Unlock(dx.vertices);
+   IDirect3DIndexBuffer9_Unlock(dx.indices);
+   dx.geometry_locked = false;
+}
+
+static void geometry_lock(rhi_frame_t *frame, DWORD how)
+{
+   void *v = NULL, *i = NULL;
+   frame->vertices = NULL;
+   frame->indices = NULL;
+   if (dx.geometry_locked)
+      geometry_unlock();
+   if (FAILED(IDirect3DVertexBuffer9_Lock(dx.vertices, 0, 0, &v, how)))
+      return;
+   if (FAILED(IDirect3DIndexBuffer9_Lock(dx.indices, 0, 0, &i, how)))
+   {
+      IDirect3DVertexBuffer9_Unlock(dx.vertices);
+      return;
+   }
+   dx.geometry_locked = true;
+   frame->vertices = (rhi_vertex_t *)v;
+   frame->indices = (uint32_t *)i;
+}
+
+static void d3d9_geometry_map(rhi_frame_t *frame)
+{
+   if (dx.cur)
+      geometry_lock(frame, D3DLOCK_NOOVERWRITE);
+}
+
 static bool d3d9_frame_begin(rhi_frame_t *frame)
 {
    unsigned index;
@@ -191,10 +227,12 @@ static bool d3d9_frame_begin(rhi_frame_t *frame)
    IDirect3DDevice9_SetScissorRect(dx.device, &whole);
    IDirect3DDevice9_Clear(dx.device, 0, NULL, D3DCLEAR_TARGET | D3DCLEAR_ZBUFFER | D3DCLEAR_STENCIL, 0, 1.0f, 1);
    dx.cur = t;
-   dx.vertices_sent = dx.indices_sent = 0;
-   frame->vertices = dx.vertex_memory;
-   frame->indices = dx.index_memory;
-   return true;
+   /* (a frame starts the buffers over) */
+   geometry_lock(frame, D3DLOCK_DISCARD);
+   if (frame->vertices)
+      return true;
+   dx.cur = NULL;
+   IDirect3DDevice9_EndScene(dx.device);
 restore:
    if (dx.saved_target)
       IDirect3DDevice9_SetRenderTarget(dx.device, 0, dx.saved_target);
@@ -211,6 +249,7 @@ static void d3d9_frame_end(struct retro_hw_upscaler_inputs *inputs)
    (void)inputs;
    if (!dx.cur)
       return;
+   geometry_unlock();
    IDirect3DDevice9_EndScene(dx.device);
    IDirect3DDevice9_SetTexture(dx.device, 0, NULL);
    if (dx.saved_target)
@@ -337,35 +376,6 @@ static void d3d9_clear(unsigned mask, const float *color, const int *rect)
    IDirect3DDevice9_SetRenderState(dx.device, D3DRS_SCISSORTESTENABLE, TRUE);
 }
 
-/* what the frame has written since the last draw, into the buffers */
-static void geometry_send(const rhi_draw_t *d)
-{
-   unsigned vertex_end = d->first_vertex + d->vertex_count, index_end = d->first_index + d->index_count;
-   void *out;
-   if (vertex_end > dx.vertices_sent)
-   {
-      unsigned bytes = (vertex_end - dx.vertices_sent) * (unsigned)sizeof(rhi_vertex_t);
-      if (SUCCEEDED(IDirect3DVertexBuffer9_Lock(dx.vertices, dx.vertices_sent * (unsigned)sizeof(rhi_vertex_t), bytes, &out,
-                  dx.vertices_sent ? D3DLOCK_NOOVERWRITE : D3DLOCK_DISCARD)))
-      {
-         memcpy(out, dx.vertex_memory + dx.vertices_sent, bytes);
-         IDirect3DVertexBuffer9_Unlock(dx.vertices);
-         dx.vertices_sent = vertex_end;
-      }
-   }
-   if (index_end > dx.indices_sent)
-   {
-      unsigned bytes = (index_end - dx.indices_sent) * (unsigned)sizeof(uint32_t);
-      if (SUCCEEDED(IDirect3DIndexBuffer9_Lock(dx.indices, dx.indices_sent * (unsigned)sizeof(uint32_t), bytes, &out,
-                  dx.indices_sent ? D3DLOCK_NOOVERWRITE : D3DLOCK_DISCARD)))
-      {
-         memcpy(out, dx.index_memory + dx.indices_sent, bytes);
-         IDirect3DIndexBuffer9_Unlock(dx.indices);
-         dx.indices_sent = index_end;
-      }
-   }
-}
-
 static void d3d9_draw(const rhi_draw_t *d)
 {
    IDirect3DDevice9 *dev = dx.device;
@@ -382,7 +392,7 @@ static void d3d9_draw(const rhi_draw_t *d)
       t = &dx.textures[RHI_TEX_WHITE];
    if (!t->texture)
       return;
-   geometry_send(d);
+   geometry_unlock();
    /* the batch's rows are clip = rows . position; Direct3D 9's vectors
     * are rows, so its matrix is those turned over */
    for (r = 0; r < 4; r++)
@@ -456,6 +466,8 @@ static void d3d9_draw(const rhi_draw_t *d)
 static void d3d9_destroy(void)
 {
    unsigned i;
+   if (dx.vertices && dx.indices)
+      geometry_unlock();
    /* everything here is in the default pool: it goes before the device
     * is reset or released */
    for (i = 0; i < RHI_MAX_TEXTURES; i++)
@@ -467,8 +479,6 @@ static void d3d9_destroy(void)
    RELEASE(dx.saved_depth);
    RELEASE(dx.vertices);
    RELEASE(dx.indices);
-   free(dx.vertex_memory);
-   free(dx.index_memory);
    memset(&dx, 0, sizeof(dx));
 }
 
@@ -499,13 +509,6 @@ static bool d3d9_reset(retro_environment_t env, retro_log_printf_t log)
       return false;
    }
    iface->unlock_context(iface->handle);
-   dx.vertex_memory = (rhi_vertex_t *)malloc(RHI_MAX_VERTICES * sizeof(rhi_vertex_t));
-   dx.index_memory = (uint32_t *)malloc(RHI_MAX_INDICES * sizeof(uint32_t));
-   if (!dx.vertex_memory || !dx.index_memory)
-   {
-      d3d9_destroy();
-      return false;
-   }
    return true;
 }
 
@@ -531,7 +534,8 @@ const rhi_backend_t rhi_backend_d3d9 =
    d3d9_texture_sub,
    d3d9_texture_free,
    d3d9_clear,
-   d3d9_draw
+   d3d9_draw,
+   d3d9_geometry_map
 };
 
 #endif

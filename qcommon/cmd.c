@@ -508,6 +508,8 @@ typedef struct cmd_function_s
 
 static	int			cmd_argc;
 static	char		*cmd_argv[MAX_STRING_TOKENS];
+/* the tokens' text: a line holds no more than this, with an end for each */
+static	char		cmd_argv_text[MAX_STRING_CHARS + MAX_STRING_TOKENS];
 static	char		*cmd_null_string = "";
 static	char		cmd_args[MAX_STRING_CHARS];
 
@@ -633,13 +635,10 @@ $Cvars will be expanded unless they are in a quoted token
 */
 void Cmd_TokenizeString (char *text, qboolean macroExpand)
 {
-	int		i;
+	size_t	used = 0;
 	char	*com_token;
 
 // clear the args from the last string
-	for (i=0 ; i<cmd_argc ; i++)
-		Z_Free (cmd_argv[i]);
-		
 	cmd_argc = 0;
 	cmd_args[0] = 0;
 	
@@ -688,8 +687,12 @@ void Cmd_TokenizeString (char *text, qboolean macroExpand)
 
 		if (cmd_argc < MAX_STRING_TOKENS)
 		{
-			cmd_argv[cmd_argc] = Z_Malloc (strlen(com_token)+1);
-			strcpy (cmd_argv[cmd_argc], com_token);
+			size_t len = strlen(com_token) + 1;
+			if (used + len > sizeof(cmd_argv_text))
+				return;
+			cmd_argv[cmd_argc] = cmd_argv_text + used;
+			memcpy (cmd_argv[cmd_argc], com_token, len);
+			used += len;
 			cmd_argc++;
 		}
 	}

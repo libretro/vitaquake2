@@ -142,6 +142,11 @@ typedef struct rhi_backend
    /* @rect: target pixels, y down; NULL the whole target */
    void (*clear)(unsigned mask, const float *color, const int *rect);
    void (*draw)(const rhi_draw_t *draw);
+   /* NULL where the frame's geometry memory stays good for the whole
+    * frame.  Otherwise a draw takes it back, and this lends it again
+    * (@frame's vertices and indices, which may have moved) before the
+    * next vertex is written.  The memory is written and never read. */
+   void (*geometry_map)(rhi_frame_t *frame);
 } rhi_backend_t;
 
 extern const rhi_backend_t rhi_backend_vulkan;
