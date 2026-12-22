@@ -217,8 +217,15 @@ void Cbuf_Execute (void)
 		}
 			
 				
-		memcpy (line, text, i);
-		line[i] = 0;
+		/* a line longer than the buffer is cut short: its text can come
+		 * from a config file or from a server */
+		{
+			int len = i;
+			if (len > (int)sizeof(line) - 1)
+				len = (int)sizeof(line) - 1;
+			memcpy (line, text, len);
+			line[len] = 0;
+		}
 		
 // delete the text from the command buffer and move remaining commands down
 // this is necessary because commands (exec, alias) can insert data at the
@@ -427,6 +434,7 @@ void Cmd_Alias_f (void)
 	cmdalias_t	*a;
 	char		cmd[1024];
 	int			i, c;
+	size_t		len;
 	char		*s;
 
 	if (Cmd_Argc() == 1)
@@ -463,15 +471,21 @@ void Cmd_Alias_f (void)
 	strcpy (a->name, s);	
 
 // copy the rest of the command line
-	cmd[0] = 0;		// start out with a null string
+	/* (what does not fit, with room left for the newline, is dropped) */
+	len = 0;
 	c = Cmd_Argc();
 	for (i=2 ; i< c ; i++)
 	{
-		strcat (cmd, Cmd_Argv(i));
+		size_t arglen = strlen(Cmd_Argv(i));
+		if (len + arglen + 2 >= sizeof(cmd))
+			break;
+		memcpy (cmd + len, Cmd_Argv(i), arglen);
+		len += arglen;
 		if (i != (c - 1))
-			strcat (cmd, " ");
+			cmd[len++] = ' ';
 	}
-	strcat (cmd, "\n");
+	cmd[len++] = '\n';
+	cmd[len] = 0;
 	
 	a->value = CopyString (cmd);
 }

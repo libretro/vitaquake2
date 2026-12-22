@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""make_pak.py OUT_DIR [console|save|load]
+"""make_pak.py OUT_DIR [console|save|load|longline]
 
 A stand-in for Quake II's data, enough for the core to start and draw:
 OUT_DIR/baseq2/pak0.pak with a palette and colour map (pics/colormap.pcx), console
@@ -7,7 +7,8 @@ characters (pics/conchars.pcx: each character a block of its own shade), a
 map of one room (maps/box.bsp, with its wall texture) and a default.cfg
 that starts that map where the game would start its attract loop - or,
 with "console", brings the console up instead; with "save", saves the
-game once the map is up and loads it again; with "load", loads that save.
+game once the map is up and loads it again; with "load", loads that save; with "longline", the config has lines longer
+than the engine's command line first.
 Nothing of the game's own is in it: every byte is made here."""
 import os
 import struct
@@ -196,6 +197,12 @@ def main():
     files['default.cfg'] = (b'alias w10 "' + b'wait;' * 9 + b'wait"\n'
                             + b'alias w100 "' + b'w10;' * 9 + b'w10"\n'
                             + b'alias d1 "' + start + b'"\n')
+    if mode == 'longline':
+        # (a line of 3000 characters, and an alias whose words fill a
+        # command line to the last character)
+        words = b'alias longalias ' + b'a ' * 503
+        files['default.cfg'] = (b'echo ' + b'x' * 3000 + b'\n' + words[:1023] + b'\n'
+                                + files['default.cfg'])
     directory = bytearray()
     data = bytearray()
     for name, content in files.items():

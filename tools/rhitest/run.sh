@@ -74,6 +74,7 @@ references() { # OpenGL's pictures of the scene, and of the core
    # (the mission packs: the same data in a directory of the pack's name,
    # beside the base game's; and a set that saves the game and loads it)
    python3 $T/make_pak.py "$WORK/save" save || return 1
+   python3 $T/make_pak.py "$WORK/longline" longline || return 1
    for game in $GAMES; do
       [ $game = baseq2 ] && continue
       mkdir -p "$WORK/data/$game" "$WORK/save/$game"
@@ -127,6 +128,8 @@ linux() {
    check "core on Vulkan: drawn for an upscaler" "$WORK/host_vulkan" "$WORK/core_vku.rgba" 120 upscaler "$CORE" "$WORK/data/baseq2/pak0.pak"
    check "core on Vulkan: the console" "$WORK/host_vulkan" "$WORK/console_vk.rgba" 20 plain "$CORE" "$WORK/console/baseq2/pak0.pak"
    check "core on Vulkan: asked for by name" env RHITEST_RENDERER=vulkan "$WORK/host_vulkan" "$WORK/core_vkn.rgba" 20 plain "$CORE" "$WORK/console/baseq2/pak0.pak"
+   check "core on Vulkan: config lines longer than a command line" "$WORK/host_vulkan" "$WORK/core_long.rgba" 120 plain "$CORE" "$WORK/longline/baseq2/pak0.pak"
+   check "core on Vulkan: ...and the room is drawn all the same" same "$WORK/core_vk.rgba" "$WORK/core_long.rgba" 960 544 0.5 0.005
    check "games: each mission pack's names are prefixed (header/rename.h)" sh tools/gamesyms/gen.sh check
    MODE=plain; GAMECORE=$CORE; GAMEROOT=$WORK
    games Vulkan "$WORK/host_vulkan"
@@ -186,6 +189,7 @@ windows() {
       [ -f "$WORK/core_gl.rgba" ] && check "core on $1 ($2): ...is the core's OpenGL picture" same "$WORK/core_gl.rgba" "$WORK/core_$1$2.rgba" 960 544 0.5 0.005
    done
    check "core on d3d12: drawn for an upscaler" w host_d3d12.exe "$WORK/core_d3d12u.rgba" 120 upscaler "Z:$WORK/core.dll" "Z:$WORK/data/baseq2/pak0.pak"
+   check "core on d3d11: config lines longer than a command line" w host_d3d11.exe "$WORK/core_long11.rgba" 120 v2 "Z:$WORK/core.dll" "Z:$WORK/longline/baseq2/pak0.pak"
    MODE=v2; GAMECORE="Z:$WORK/core.dll"; GAMEROOT="Z:$WORK"
    games d3d11 w host_d3d11.exe
    "$MINGW" -O1 -Wall -Ilibretro-common/include $T/host_soft.c -o "$WORK/host_soft.exe" || { fails=$((fails + 1)); return; }
