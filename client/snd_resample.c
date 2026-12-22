@@ -1,41 +1,25 @@
 /*
-Copyright (C) 1997-2001 Id Software, Inc.
+ * The sound system's signal path, free of the engine (snd_resample.h).
+ *
+ * This program is free software; you can redistribute it and/or
+ * modify it under the terms of the GNU General Public License
+ * as published by the Free Software Foundation; either version 2
+ * of the License, or (at your option) any later version.
+ */
+#include <string.h>
 
-This program is free software; you can redistribute it and/or
-modify it under the terms of the GNU General Public License
-as published by the Free Software Foundation; either version 2
-of the License, or (at your option) any later version.
+#include "snd_resample.h"
 
-This program is distributed in the hope that it will be useful,
-but WITHOUT ANY WARRANTY; without even the implied warranty of
-MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  
-
-See the GNU General Public License for more details.
-
-You should have received a copy of the GNU General Public License
-along with this program; if not, write to the Free Software
-Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
-
-*/
-// snd_mem.c: sound caching
-
-#include "client.h"
-#include "snd_loc.h"
-
-int			cache_full_cycle;
-
-byte *S_Alloc (int size);
-
-/* Polyphase Kaiser-windowed-sinc reconstruction kernel for ResampleSfx.
- * Half-kernel h(|d|), d in 1/256 source-sample steps; NZ=16 zero-crossings
- * per side, Kaiser beta=9.0, cutoff fc=0.45 x source-Nyquist, h(0)=16384.
- * Baked as integers so the resampled (cached) SFX are bit-identical on every
- * platform - no runtime float, preserving mix/netplay/runahead determinism. */
-#define SFX_RS_NZ   16
-#define SFX_RS_SUB  256
-#define SFX_RS_MAX  (SFX_RS_NZ * SFX_RS_SUB)
-#define SFX_RS_ONE  16384
-static const short s_sfx_sinc[SFX_RS_MAX + 1] = {
+/* Kaiser-windowed sinc, half of it: h(|d|) for d in 1/256ths of a source
+ * sample, 16 zero crossings a side, beta 9, cut off at 0.9 of the source's
+ * Nyquist, h(0) = 16384. Integers, so what is resampled is the same on
+ * every machine. */
+#define RS_NZ   16
+#define RS_SUB  256
+#define RS_MAX  (RS_NZ * RS_SUB)
+#define RS_TAPS (2 * RS_NZ)
+#define RS_ONE_SHIFT 14
+static const short rs_sinc[RS_MAX + 1] = {
 	 16384,  16384,  16383,  16381,  16379,  16376,  16372,  16367,  16362,  16357,
 	 16350,  16343,  16335,  16327,  16318,  16308,  16298,  16287,  16275,  16263,
 	 16249,  16236,  16221,  16206,  16190,  16174,  16157,  16139,  16121,  16102,
@@ -448,504 +432,445 @@ static const short s_sfx_sinc[SFX_RS_MAX + 1] = {
 	     0,      0,      0,      0,      0,      0,      0
 };
 
-/*
-================
-ResampleSfx
+/* The kernel's 32 taps at each of the 256 places between two samples,
+ * each set summing to 1 << RS_ONE_SHIFT exactly: a dot product and a
+ * shift a sample. */
+static short rs_bank[RS_SUB][RS_TAPS];
+static int rs_bank_built;
 
-Resample a freshly loaded sound into the output-rate cache.  Sounds already at
-the output rate are copied through bit-exact; otherwise a polyphase Kaiser-
-windowed-sinc kernel reconstructs them.  Linear interpolation only attenuates
-the spectral images of Quake's low-rate effects (a sinc^2 rolloff); the
-windowed-sinc rejects them by 70+ dB, removing the metallic imaging ("ringing")
-of upsampled SFX.  It costs nothing at runtime (this runs once at load into the
-cache) and uses no floats, so the cached samples stay bit-identical across
-platforms - preserving the mixer/netplay/runahead determinism.
-================
-*/
-/* Polyphase bank: the 32 kernel taps for each of the SFX_RS_SUB sub-sample
- * phases, precomputed once from s_sfx_sinc so the hot up-sampling loop is a
- * flat, branch-free MAC.  s_sfx_bankcsum[phase] is the tap sum used for the
- * unity-gain normalise.  Taps outside the kernel support are stored as zero
- * (they added nothing to acc or csum in the per-tap walk either), so the
- * bank reproduces the original result exactly. */
-#define SFX_RS_TAPS (2 * SFX_RS_NZ)
-static short s_sfx_bank[SFX_RS_SUB][SFX_RS_TAPS];
-static int   s_sfx_bankcsum[SFX_RS_SUB];
-static int   s_sfx_bank_built;
-
-static void SFX_BuildBank (void)
+static void rs_build(void)
 {
-	int phase, j, k, ti, cs;
-
-	if (s_sfx_bank_built)
-		return;
-
-	for (phase = 0; phase < SFX_RS_SUB; phase++)
-	{
-		cs = 0;
-		for (j = 0; j < SFX_RS_TAPS; j++)
-		{
-			k  = j - (SFX_RS_NZ - 1);
-			ti = k * SFX_RS_SUB - phase;
-			if (ti < 0)
-				ti = -ti;
-			if (ti > SFX_RS_MAX)
-			{
-				s_sfx_bank[phase][j] = 0;
-				continue;
-			}
-			s_sfx_bank[phase][j] = s_sfx_sinc[ti];
-			cs += s_sfx_sinc[ti];
-		}
-		s_sfx_bankcsum[phase] = cs;
-	}
-
-	s_sfx_bank_built = 1;
+   int phase, j;
+   if (rs_bank_built)
+      return;
+   for (phase = 0; phase < RS_SUB; phase++)
+   {
+      int taps[RS_TAPS];
+      int sum = 0, scaled = 0, most = 0;
+      for (j = 0; j < RS_TAPS; j++)
+      {
+         int ti = (j - (RS_NZ - 1)) * RS_SUB - phase;
+         if (ti < 0)
+            ti = -ti;
+         taps[j] = ti > RS_MAX ? 0 : rs_sinc[ti];
+         sum += taps[j];
+      }
+      for (j = 0; j < RS_TAPS; j++)
+      {
+         int t = taps[j] * (1 << RS_ONE_SHIFT);
+         t = t >= 0 ? (t + sum / 2) / sum : -((-t + sum / 2) / sum);
+         rs_bank[phase][j] = (short)t;
+         scaled += t;
+         if (taps[j] > taps[most])
+            most = j;
+      }
+      /* (the rounding's remainder, a few units, onto the largest tap) */
+      rs_bank[phase][most] = (short)(rs_bank[phase][most] + (1 << RS_ONE_SHIFT) - scaled);
+   }
+   rs_bank_built = 1;
 }
 
-void ResampleSfx (sfx_t *sfx, int inrate, int inwidth, byte *data)
+static int rs_clamp16(int v)
 {
-	sfxcache_t	*sc;
-	int		inlength, outcount, fracstep, samplefrac, i;
-
-	sc = sfx->cache;
-	if (!sc)
-		return;
-
-	inlength = sc->length;
-
-	/* 16.16 step and output length in integer math (no float), so the cached
-	 * length and sub-sample phase are identical on every target */
-	fracstep = (int)(((int64_t)inrate << 16) / dma.speed);
-	if (fracstep < 1)
-		fracstep = 1;
-	outcount = (int)(((int64_t)inlength * dma.speed) / inrate);
-
-	sc->length = outcount;
-	if (sc->loopstart != -1)
-		sc->loopstart = (int)(((int64_t)sc->loopstart * dma.speed) / inrate);
-
-	sc->speed = dma.speed;
-	sc->width = inwidth;
-	sc->stereo = 0;
-
-	if (fracstep == (1 << 16))
-	{
-		/* source already at the output rate: bit-exact pass-through */
-		for (i = 0; i < outcount; i++)
-		{
-			int s = (inwidth == 2)
-				? LittleShort(((short *)data)[i])
-				: (((int)(unsigned char)data[i] - 128) << 8);
-			if (sc->width == 2)
-				((short *)sc->data)[i] = s;
-			else
-				((signed char *)sc->data)[i] = s >> 8;
-		}
-		return;
-	}
-
-	SFX_BuildBank ();
-
-	if (fracstep < (1 << 16))
-	{
-		/* up-sampling: convert the source to int16 once (this hoists the
-		 * per-tap 8/16-bit test out of the inner loop), then run a fixed
-		 * 32-tap polyphase MAC.  The interior path is a branch-free,
-		 * contiguous dot product the compiler can vectorise; only the
-		 * window edges take the clamped path.  Bit-identical to the
-		 * per-tap kernel walk it replaces. */
-		short	*src16 = (short *)Z_Malloc ((inlength > 0 ? inlength : 1) * (int)sizeof(short));
-
-		for (i = 0; i < inlength; i++)
-			src16[i] = (inwidth == 2)
-				? LittleShort (((short *)data)[i])
-				: (((int)(unsigned char)data[i] - 128) << 8);
-
-		samplefrac = 0;
-		for (i = 0; i < outcount; i++)
-		{
-			int		base  = samplefrac >> 16;
-			int		phase = (samplefrac >> 8) & 0xFF;
-			const short	*kp   = s_sfx_bank[phase];
-			int		csum  = s_sfx_bankcsum[phase];
-			int		j, sample;
-			/* 32-bit accumulator: the per-phase kernel tap magnitudes sum
-			 * to at most ~35700, so |acc| <= 35700 * 32768 < 2^31 and cannot
-			 * overflow.  Keeping it int (not int64_t) lets the compiler emit
-			 * a 16x16->32 widening multiply-add (pmaddwd / smlal) for the
-			 * interior loop; results are identical to the 64-bit version. */
-			int		acc = 0;
-
-			if (base >= (SFX_RS_NZ - 1) && base <= inlength - (SFX_RS_NZ + 1))
-			{
-				const short *sp = src16 + base - (SFX_RS_NZ - 1);
-				for (j = 0; j < SFX_RS_TAPS; j++)
-					acc += kp[j] * sp[j];
-			}
-			else
-			{
-				for (j = 0; j < SFX_RS_TAPS; j++)
-				{
-					int idx = base - (SFX_RS_NZ - 1) + j;
-					if (idx < 0)
-						idx = 0;
-					else if (idx >= inlength)
-						idx = inlength - 1;
-					acc += kp[j] * src16[idx];
-				}
-			}
-
-			if (csum > 0)
-			{
-				if (acc >= 0)
-					sample = (int)((acc + (csum >> 1)) / csum);
-				else
-					sample = -(int)(((-acc) + (csum >> 1)) / csum);
-			}
-			else
-				sample = 0;
-
-			if (sample > 32767)
-				sample = 32767;
-			else if (sample < -32768)
-				sample = -32768;
-
-			if (sc->width == 2)
-				((short *)sc->data)[i] = sample;
-			else
-				((signed char *)sc->data)[i] = sample >> 8;
-
-			samplefrac += fracstep;
-		}
-
-		Z_Free (src16);
-		return;
-	}
-
-	/* down-sampling: unchanged kernel-stretch walk (not taken for the usual
-	 * 11/22/44 kHz source -> higher output-rate case) */
-	samplefrac = 0;
-	for (i = 0; i < outcount; i++)
-	{
-		int	base  = samplefrac >> 16;
-		int	phase = (samplefrac >> 8) & 0xFF;
-		int	csum  = 0;
-		int	k, kh, ti, c, idx, s, sample;
-		int64_t	acc = 0;
-
-		kh = (int)(((int64_t)SFX_RS_NZ * fracstep) >> 16) + 2;
-		for (k = -kh; k <= kh; k++)
-		{
-			ti = k * SFX_RS_SUB - phase;
-			if (ti < 0)
-				ti = -ti;
-			ti = (int)(((int64_t)ti << 16) / fracstep);
-			if (ti > SFX_RS_MAX)
-				continue;
-			c = s_sfx_sinc[ti];
-			idx = base + k;
-			if (idx < 0)
-				idx = 0;
-			else if (idx >= inlength)
-				idx = inlength - 1;
-			s = (inwidth == 2)
-				? LittleShort (((short *)data)[idx])
-				: (((int)(unsigned char)data[idx] - 128) << 8);
-			acc  += (int64_t)c * s;
-			csum += c;
-		}
-
-		if (csum > 0)
-		{
-			if (acc >= 0)
-				sample = (int)((acc + (csum >> 1)) / csum);
-			else
-				sample = -(int)(((-acc) + (csum >> 1)) / csum);
-		}
-		else
-			sample = 0;
-
-		if (sample > 32767)
-			sample = 32767;
-		else if (sample < -32768)
-			sample = -32768;
-
-		if (sc->width == 2)
-			((short *)sc->data)[i] = sample;
-		else
-			((signed char *)sc->data)[i] = sample >> 8;
-
-		samplefrac += fracstep;
-	}
+   if (v > 32767)
+      return 32767;
+   if (v < -32768)
+      return -32768;
+   return v;
 }
 
-//=============================================================================
+/* --- samples loaded whole --- */
 
-/*
-==============
-S_LoadSound
-==============
-*/
-sfxcache_t *S_LoadSound (sfx_t *s)
+#ifdef _MSC_VER
+typedef __int64 rs_wide;
+typedef unsigned __int64 rs_uwide;
+#else
+typedef long long rs_wide;
+typedef unsigned long long rs_uwide;
+#endif
+
+/* 16.16: @inrate / @outrate */
+static unsigned rs_step(int inrate, int outrate)
 {
-    char	namebuffer[MAX_QPATH];
-	byte	*data;
-	wavinfo_t	info;
-	int		len;
-	float	stepscale;
-	sfxcache_t	*sc;
-	int		size;
-	char	*name;
-
-	if (s->name[0] == '*')
-		return NULL;
-
-// see if still in memory
-	sc = s->cache;
-	if (sc)
-		return sc;
-
-//Com_Printf ("S_LoadSound: %x\n", (int)stackbuf);
-// load it in
-	if (s->truename)
-		name = s->truename;
-	else
-		name = s->name;
-
-	if (name[0] == '#')
-		strcpy(namebuffer, &name[1]);
-	else
-		Com_sprintf (namebuffer, sizeof(namebuffer), "sound/%s", name);
-
-//	Com_Printf ("loading %s\n",namebuffer);
-
-	size = FS_LoadFile (namebuffer, (void **)&data);
-
-	if (!data)
-	{
-		Com_DPrintf ("Couldn't load %s\n", namebuffer);
-		return NULL;
-	}
-
-	info = GetWavinfo (s->name, data, size);
-	if (info.channels != 1)
-	{
-		Com_Printf ("%s is a stereo sample\n",s->name);
-		FS_FreeFile (data);
-		return NULL;
-	}
-
-	stepscale = (float)info.rate / dma.speed;	
-	len = info.samples / stepscale;
-
-	len = len * info.width * info.channels;
-
-	sc = s->cache = Z_Malloc (len + sizeof(sfxcache_t));
-	if (!sc)
-	{
-		FS_FreeFile (data);
-		return NULL;
-	}
-	
-	sc->length = info.samples;
-	sc->loopstart = info.loopstart;
-	sc->speed = info.rate;
-	sc->width = info.width;
-	sc->stereo = info.channels;
-
-	ResampleSfx (s, sc->speed, sc->width, data + info.dataofs);
-
-	FS_FreeFile (data);
-
-	return sc;
+   unsigned step = (unsigned)(((rs_uwide)(unsigned)inrate << 16) / (unsigned)outrate);
+   return step ? step : 1;
 }
 
-
-
-/*
-===============================================================================
-
-WAV loading
-
-===============================================================================
-*/
-
-
-byte	*data_p;
-byte 	*iff_end;
-byte 	*last_chunk;
-byte 	*iff_data;
-int 	iff_chunk_len;
-
-
-short GetLittleShort(void)
+/* Which of the kernel's 256 places @rem / @outrate of a sample is at */
+static int rs_phase(int rem, int outrate)
 {
-	short val = 0;
-	val = *data_p;
-	val = val + (*(data_p+1)<<8);
-	data_p += 2;
-	return val;
+   return (int)(((rs_uwide)(unsigned)rem * RS_SUB) / (unsigned)outrate);
 }
 
-int GetLittleLong(void)
+int S_ResampleLength(int inlength, int inrate, int outrate)
 {
-	int val = 0;
-	val = *data_p;
-	val = val + (*(data_p+1)<<8);
-	val = val + (*(data_p+2)<<16);
-	val = val + (*(data_p+3)<<24);
-	data_p += 4;
-	return val;
+   if (inlength <= 0 || inrate <= 0 || outrate <= 0)
+      return 0;
+   return (int)(((rs_wide)inlength * outrate) / inrate);
 }
 
-void FindNextChunk(char *name)
+/* Sample @i of the source, as 16 bits; the ends hold their value */
+static int rs_at(const unsigned char *in, int inlength, int inwidth, int i)
 {
-	while (1)
-	{
-		data_p=last_chunk;
-
-		if (data_p >= iff_end)
-		{	// didn't find the chunk
-			data_p = NULL;
-			return;
-		}
-		
-		data_p += 4;
-		iff_chunk_len = GetLittleLong();
-		if (iff_chunk_len < 0)
-		{
-			data_p = NULL;
-			return;
-		}
-//		if (iff_chunk_len > 1024*1024)
-//			Sys_Error ("FindNextChunk: %i length is past the 1 meg sanity limit", iff_chunk_len);
-		data_p -= 8;
-		last_chunk = data_p + 8 + ( (iff_chunk_len + 1) & ~1 );
-		if (!strncmp((char *)data_p, name, 4))
-			return;
-	}
+   if (i < 0)
+      i = 0;
+   else if (i >= inlength)
+      i = inlength - 1;
+   if (inwidth == 1)
+      return ((int)in[i] - 128) * 256;
+   return (short)(in[i * 2] | (in[i * 2 + 1] << 8));
 }
 
-void FindChunk(char *name)
+static int rs_native16(const unsigned char *in)
 {
-	last_chunk = iff_data;
-	FindNextChunk (name);
+   static const union { unsigned short s; unsigned char c[2]; } order = { 1 };
+   return order.c[0] == 1 && (((size_t)in) & 1) == 0;
 }
 
-
-void DumpChunks(void)
+void S_ResampleMono(short *out, const unsigned char *in, int inlength, int inwidth, int inrate, int outrate)
 {
-	char	str[5];
-	
-	str[4] = 0;
-	data_p=iff_data;
-	do
-	{
-		memcpy (str, data_p, 4);
-		data_p += 4;
-		iff_chunk_len = GetLittleLong();
-		Com_Printf ("0x%x : %s (%d)\n", (int)(size_t)(data_p - 4), str, iff_chunk_len);
-		data_p += (iff_chunk_len + 1) & ~1;
-	} while (data_p < iff_end);
+   int outcount = S_ResampleLength(inlength, inrate, outrate);
+   /* Sample @i out lies at i * inrate / outrate in: kept as a whole part
+    * and a remainder, exactly, so a long sound ends where it should */
+   int whole = inrate / outrate, part = inrate % outrate;
+   int base = 0, rem = 0;
+   int i, j;
+   if (outcount <= 0)
+      return;
+
+   if (inrate == outrate)
+   {
+      /* at the output's rate already: the samples themselves */
+      for (i = 0; i < outcount; i++)
+         out[i] = (short)rs_at(in, inlength, inwidth, i);
+      return;
+   }
+   rs_build();
+   if (inrate < outrate)
+   {
+      /* up: the kernel as it is. Where the source can be read as it
+       * lies and the window is inside it, a plain dot product */
+      const short *native = (inwidth == 2 && rs_native16(in)) ? (const short *)(const void *)in : NULL;
+      for (i = 0; i < outcount; i++)
+      {
+         const short *k = rs_bank[rs_phase(rem, outrate)];
+         int acc = 0;
+         if (native && base >= RS_NZ - 1 && base <= inlength - (RS_NZ + 1))
+         {
+            const short *s = native + base - (RS_NZ - 1);
+            for (j = 0; j < RS_TAPS; j++)
+               acc += k[j] * s[j];
+         }
+         else
+         {
+            for (j = 0; j < RS_TAPS; j++)
+               acc += k[j] * rs_at(in, inlength, inwidth, base - (RS_NZ - 1) + j);
+         }
+         out[i] = (short)rs_clamp16((acc + (1 << (RS_ONE_SHIFT - 1))) >> RS_ONE_SHIFT);
+         rem += part;
+         if (rem >= outrate)
+         {
+            rem -= outrate;
+            base++;
+         }
+      }
+      return;
+   }
+   /* down: the kernel stretched to the output's Nyquist, tap by tap */
+   {
+      /* 16.16: source samples an output sample */
+      unsigned step = rs_step(inrate, outrate);
+      int half = (int)(((unsigned)RS_NZ * (step >> 8)) >> 8) + 2;
+      for (i = 0; i < outcount; i++)
+      {
+         int phase = rs_phase(rem, outrate);
+         int sum = 0, k;
+         rs_wide acc = 0;
+         for (k = -half; k <= half; k++)
+         {
+            int ti = k * RS_SUB - phase;
+            int c;
+            if (ti < 0)
+               ti = -ti;
+            /* (ti in output samples: ti / (step / 65536)) */
+            ti = (int)((((unsigned)ti) << 12) / (step >> 4));
+            if (ti > RS_MAX)
+               continue;
+            c = rs_sinc[ti];
+            acc += c * rs_at(in, inlength, inwidth, base + k);
+            sum += c;
+         }
+         if (sum > 0)
+            out[i] = (short)rs_clamp16((int)(acc >= 0 ? (acc + sum / 2) / sum : -((-acc + sum / 2) / sum)));
+         else
+            out[i] = 0;
+         base += whole;
+         rem += part;
+         if (rem >= outrate)
+         {
+            rem -= outrate;
+            base++;
+         }
+      }
+   }
 }
 
-/*
-============
-GetWavinfo
-============
-*/
-wavinfo_t GetWavinfo (char *name, byte *wav, int wavlength)
+/* --- streams --- */
+
+void S_StreamReset(s_stream_t *st, short *buf, int cap, int inrate, int outrate)
 {
-	wavinfo_t	info;
-	int     i;
-	int     format;
-	int		samples;
-
-	memset (&info, 0, sizeof(info));
-
-	if (!wav)
-		return info;
-		
-	iff_data = wav;
-	iff_end = wav + wavlength;
-
-// find "RIFF" chunk
-	FindChunk("RIFF");
-	if (!(data_p && !strncmp((char *)(data_p+8), "WAVE", 4)))
-	{
-		Com_Printf("Missing RIFF/WAVE chunks\n");
-		return info;
-	}
-
-// get "fmt " chunk
-	iff_data = data_p + 12;
-// DumpChunks ();
-
-	FindChunk("fmt ");
-	if (!data_p)
-	{
-		Com_Printf("Missing fmt chunk\n");
-		return info;
-	}
-	data_p += 8;
-	format = GetLittleShort();
-	if (format != 1)
-	{
-		Com_Printf("Microsoft PCM format only\n");
-		return info;
-	}
-
-	info.channels = GetLittleShort();
-	info.rate = GetLittleLong();
-	data_p += 4+2;
-	info.width = GetLittleShort() / 8;
-
-// get cue chunk
-	FindChunk("cue ");
-	if (data_p)
-	{
-		data_p += 32;
-		info.loopstart = GetLittleLong();
-//		Com_Printf("loopstart=%d\n", sfx->loopstart);
-
-	// if the next chunk is a LIST chunk, look for a cue length marker
-		FindNextChunk ("LIST");
-		if (data_p)
-		{
-			if (!strncmp ((char *)(data_p + 28), "mark", 4))
-			{	// this is not a proper parse, but it works with cooledit...
-				data_p += 24;
-				i = GetLittleLong ();	// samples in loop
-				info.samples = info.loopstart + i;
-//				Com_Printf("looped length: %i\n", i);
-			}
-		}
-	}
-	else
-		info.loopstart = -1;
-
-// find data chunk
-	FindChunk("data");
-	if (!data_p)
-	{
-		Com_Printf("Missing data chunk\n");
-		return info;
-	}
-
-	data_p += 4;
-	samples = GetLittleLong () / info.width;
-
-	if (info.samples)
-	{
-		if (samples < info.samples)
-			Com_Error (ERR_DROP, "Sound %s has a bad loop length", name);
-	}
-	else
-		info.samples = samples;
-
-	info.dataofs = data_p - wav;
-	
-	return info;
+   st->buf = buf;
+   st->cap = cap;
+   st->fill = 0;
+   st->gain = -1;
+   st->step = (inrate > 0 && outrate > 0) ? rs_step(inrate, outrate) : 0x10000u;
+   /* (nothing comes before the stream: silence for the kernel's lead) */
+   if (buf && cap > S_STREAM_PAD)
+   {
+      memset(buf, 0, (S_STREAM_PAD - 1) * 2 * sizeof(short));
+      st->fill = S_STREAM_PAD - 1;
+   }
+   st->pos = (unsigned)(S_STREAM_PAD - 1) << 16;
+   rs_build();
 }
 
+/* The pairs a frame centred on @pos reads end at its pair + RS_NZ */
+int S_StreamLeft(const s_stream_t *st)
+{
+   int last = st->fill - 1 - (st->step == 0x10000u ? 0 : RS_NZ);
+   unsigned end;
+   if (!st->buf || last < (int)(st->pos >> 16))
+      return 0;
+   end = ((unsigned)last << 16) | 0xffffu;
+   return (int)((end - st->pos) / st->step) + 1;
+}
+
+int S_StreamNeed(const s_stream_t *st, int frames)
+{
+   unsigned last;
+   int need;
+   if (frames <= 0 || !st->buf)
+      return 0;
+   last = st->pos + (unsigned)(frames - 1) * st->step;
+   need = (int)(last >> 16) + 1 + (st->step == 0x10000u ? 0 : RS_NZ) - st->fill;
+   return need > 0 ? need : 0;
+}
+
+short *S_StreamSpace(s_stream_t *st, int pairs)
+{
+   if (!st->buf)
+      return NULL;
+   if (st->fill + pairs > st->cap)
+   {
+      /* what the kernel no longer reaches back to goes */
+      int keep_from = (int)(st->pos >> 16) - (RS_NZ - 1);
+      if (keep_from > st->fill)
+         keep_from = st->fill;
+      if (keep_from > 0)
+      {
+         memmove(st->buf, st->buf + keep_from * 2, (size_t)(st->fill - keep_from) * 2 * sizeof(short));
+         st->fill -= keep_from;
+         st->pos -= (unsigned)keep_from << 16;
+      }
+      if (st->fill + pairs > st->cap)
+         return NULL;
+   }
+   return st->buf + st->fill * 2;
+}
+
+void S_StreamAdd(s_stream_t *st, int pairs)
+{
+   st->fill += pairs;
+}
+
+int S_StreamPaint(s_stream_t *st, int *acc, int frames, int gain)
+{
+   int have = S_StreamLeft(st);
+   int n = frames < have ? frames : have;
+   int from = st->gain < 0 ? gain : st->gain;
+   /* 8.16: the gain a frame, stepped over all of them */
+   int g = from << 16;
+   int dg = frames > 0 ? ((gain - from) * 65536) / frames : 0;
+   unsigned pos = st->pos, step = st->step;
+   int i, j;
+
+   st->gain = gain;
+   if (n <= 0)
+      return 0;
+   if (step == 0x10000u && !(pos & 0xffffu))
+   {
+      /* the stream's rate is the output's: its pairs as they are */
+      const short *s = st->buf + (pos >> 16) * 2;
+      if (!dg)
+      {
+         for (i = 0; i < n * 2; i++)
+            acc[i] += s[i] * gain;
+      }
+      else
+      {
+         for (i = 0; i < n; i++, g += dg)
+         {
+            acc[i * 2]     += (s[i * 2]     * (g >> 9)) >> 7;
+            acc[i * 2 + 1] += (s[i * 2 + 1] * (g >> 9)) >> 7;
+         }
+      }
+      st->pos = pos + ((unsigned)n << 16);
+      return n;
+   }
+   /* What the kernel makes is kept to four bits under a 16-bit sample
+    * (the accumulator has eight), not rounded to 16 and then scaled; the
+    * gain goes on as 8.3, so the product stays an int. */
+   for (i = 0; i < n; i++, pos += step, g += dg)
+   {
+      const short *s = st->buf + ((int)(pos >> 16) - (RS_NZ - 1)) * 2;
+      const short *k = rs_bank[(pos >> 8) & 0xff];
+      int l = 0, r = 0;
+      for (j = 0; j < RS_TAPS; j++)
+      {
+         l += k[j] * s[j * 2];
+         r += k[j] * s[j * 2 + 1];
+      }
+      l = (l + (1 << (RS_ONE_SHIFT - 5))) >> (RS_ONE_SHIFT - 4);
+      r = (r + (1 << (RS_ONE_SHIFT - 5))) >> (RS_ONE_SHIFT - 4);
+      l = l > 32767 * 16 ? 32767 * 16 : l < -32768 * 16 ? -32768 * 16 : l;
+      r = r > 32767 * 16 ? 32767 * 16 : r < -32768 * 16 ? -32768 * 16 : r;
+      acc[i * 2]     += (l * (g >> 13)) >> 7;
+      acc[i * 2 + 1] += (r * (g >> 13)) >> 7;
+   }
+   st->pos = pos;
+   return n;
+}
+
+/* --- out --- */
+
+/* Up to three quarters of full scale a sample goes out as it is; from
+ * there a parabola, meeting the line at its slope, takes what is over
+ * into the last quarter, reaching full scale at 1.25 of it. Nothing is
+ * cut square, and nothing below the knee is touched. */
+#define CLIP_KNEE 24576
+#define CLIP_MAX  32767
+#define CLIP_END  40958
+#define CLIP_DEN  32764
+
+static int soft_clip(int v)
+{
+   int d;
+   if (v >= 0)
+   {
+      if (v <= CLIP_KNEE)
+         return v;
+      if (v >= CLIP_END)
+         return CLIP_MAX;
+      d = CLIP_END - v;
+      return CLIP_MAX - (d * d) / CLIP_DEN;
+   }
+   if (v >= -CLIP_KNEE)
+      return v;
+   if (v <= -CLIP_END)
+      return -32768;
+   d = CLIP_END + v;
+   return -(CLIP_MAX - (d * d) / CLIP_DEN);
+}
+
+static float soft_clip_f(float v)
+{
+   const float knee = CLIP_KNEE / 32768.0f, most = CLIP_MAX / 32768.0f;
+   const float end = CLIP_END / 32768.0f, inv = 32768.0f / CLIP_DEN;
+   float d;
+   if (v >= 0.0f)
+   {
+      if (v <= knee)
+         return v;
+      if (v >= end)
+         return most;
+      d = end - v;
+      return most - d * d * inv;
+   }
+   if (v >= -knee)
+      return v;
+   if (v <= -end)
+      return -1.0f;
+   d = end + v;
+   return -(most - d * d * inv);
+}
+
+/* The accumulator holds eight bits more than a 16-bit sample does.
+ * Cut off, they come back as distortion that follows the signal - a
+ * quiet tail turns gritty as it fades. So the sample is rounded, with
+ * noise of a triangular spread of one step either side added first:
+ * the error is then noise, the same whatever is playing. A value with
+ * nothing under its 16 bits has nothing to lose and is left as it is,
+ * so silence stays silence and a 16-bit source alone at full volume
+ * comes out bit for bit. */
+static unsigned dither_state = 0x2545f491u;
+
+static int to_16(int v)
+{
+   if (v & ((1 << S_ACC_SHIFT) - 1))
+   {
+      unsigned a, b;
+      dither_state = dither_state * 1664525u + 1013904223u;
+      a = (dither_state >> 8) & 0xff;
+      b = (dither_state >> 20) & 0xff;
+      v += (1 << (S_ACC_SHIFT - 1)) + (int)a - (int)b;
+   }
+   return v >> S_ACC_SHIFT;
+}
+
+void S_Output16(short *out, const int *acc, int frames, int from, int to)
+{
+   int i;
+   if (from == 256 && to == 256)
+   {
+      for (i = 0; i < frames * 2; i++)
+         out[i] = (short)soft_clip(to_16(acc[i]));
+      return;
+   }
+   if (!from && !to)
+   {
+      memset(out, 0, (size_t)frames * 2 * sizeof(short));
+      return;
+   }
+   {
+      /* 1.11 gain a frame, on what is bounded first (well past where
+       * the clipper has reached full scale) and still has four of its
+       * bits under a 16-bit sample: rounded to 16 after it, not before */
+      int g = from << 16, dg = frames > 0 ? ((to - from) * 65536) / frames : 0;
+      for (i = 0; i < frames; i++, g += dg)
+      {
+         int m = g >> 13;
+         int l = acc[i * 2] >> 4, r = acc[i * 2 + 1] >> 4;
+         l = l > 65535 * 16 ? 65535 * 16 : l < -65535 * 16 ? -65535 * 16 : l;
+         r = r > 65535 * 16 ? 65535 * 16 : r < -65535 * 16 ? -65535 * 16 : r;
+         out[i * 2]     = (short)soft_clip(to_16((l * m) >> 7));
+         out[i * 2 + 1] = (short)soft_clip(to_16((r * m) >> 7));
+      }
+   }
+}
+
+void S_OutputFloat(float *out, const int *acc, int frames, int from, int to)
+{
+   /* (the accumulator's eight bits under a 16-bit sample are kept) */
+   const float unit = 1.0f / (32768.0f * (float)(1 << S_ACC_SHIFT));
+   int i;
+   if (from == 256 && to == 256)
+   {
+      for (i = 0; i < frames * 2; i++)
+         out[i] = soft_clip_f((float)acc[i] * unit);
+      return;
+   }
+   if (!from && !to)
+   {
+      for (i = 0; i < frames * 2; i++)
+         out[i] = 0.0f;
+      return;
+   }
+   {
+      float g = (float)from / 256.0f, dg = frames > 0 ? ((float)(to - from) / 256.0f) / (float)frames : 0.0f;
+      for (i = 0; i < frames; i++, g += dg)
+      {
+         out[i * 2]     = soft_clip_f((float)acc[i * 2] * unit * g);
+         out[i * 2 + 1] = soft_clip_f((float)acc[i * 2 + 1] * unit * g);
+      }
+   }
+}

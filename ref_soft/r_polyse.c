@@ -85,6 +85,12 @@ edgetable	edgetables[12] = {
 // FIXME: some of these can become statics
 int				a_sstepxfrac, a_tstepxfrac, r_lstepx, a_ststepxwhole;
 int				r_sstepx, r_tstepx, r_lstepy, r_sstepy, r_tstepy;
+
+/* a + b * c as the edge steps want it: a sliver of a triangle has
+ * gradients whose products do not fit an int, and what is drawn of it
+ * (next to nothing) counts on them wrapping */
+#define STEP_WRAP(a, b, c) ((int)((unsigned)(a) + (unsigned)(b) * (unsigned)(c)))
+#define ADD_WRAP(x, y) ((x) = (int)((unsigned)(x) + (unsigned)(y)))
 int				r_zistepx, r_zistepy;
 int				d_aspancount, d_countextrastep;
 
@@ -301,8 +307,8 @@ void R_PolysetScanLeftEdge_C(int height)
 				d_ptex += r_affinetridesc.skinwidth;
 				d_tfrac &= 0xFFFF;
 			}
-			d_light += d_lightextrastep;
-			d_zi += d_ziextrastep;
+			ADD_WRAP(d_light, d_lightextrastep);
+			ADD_WRAP(d_zi, d_ziextrastep);
 			errorterm -= erroradjustdown;
 		}
 		else
@@ -320,8 +326,8 @@ void R_PolysetScanLeftEdge_C(int height)
 				d_ptex += r_affinetridesc.skinwidth;
 				d_tfrac &= 0xFFFF;
 			}
-			d_light += d_lightbasestep;
-			d_zi += d_zibasestep;
+			ADD_WRAP(d_light, d_lightbasestep);
+			ADD_WRAP(d_zi, d_zibasestep);
 		}
 	} while (--height);
 }
@@ -523,9 +529,9 @@ void R_PolysetDrawThreshSpans8 (spanpackage_t *pspanpackage)
 				}
 
 				lpdest++;
-				lzi += r_zistepx;
+				ADD_WRAP(lzi, r_zistepx);
 				lpz++;
-				llight += r_lstepx;
+				ADD_WRAP(llight, r_lstepx);
 				lptex += a_ststepxwhole;
 				lsfrac += a_sstepxfrac;
 				lptex += lsfrac >> 16;
@@ -593,9 +599,9 @@ void R_PolysetDrawSpans8_33( spanpackage_t *pspanpackage)
 					*lpdest = vid.alphamap[temp+ *lpdest*256];
 				}
 				lpdest++;
-				lzi += r_zistepx;
+				ADD_WRAP(lzi, r_zistepx);
 				lpz++;
-				llight += r_lstepx;
+				ADD_WRAP(llight, r_lstepx);
 				lptex += a_ststepxwhole;
 				lsfrac += a_sstepxfrac;
 				lptex += lsfrac >> 16;
@@ -648,7 +654,7 @@ void R_PolysetDrawSpansConstant8_33( spanpackage_t *pspanpackage)
 					*lpdest = vid.alphamap[r_aliasblendcolor + *lpdest*256];
 				}
 				lpdest++;
-				lzi += r_zistepx;
+				ADD_WRAP(lzi, r_zistepx);
 				lpz++;
 			} while (--lcount);
 		}
@@ -702,9 +708,9 @@ void R_PolysetDrawSpans8_66(spanpackage_t *pspanpackage)
 					*lpz = lzi >> 16;
 				}
 				lpdest++;
-				lzi += r_zistepx;
+				ADD_WRAP(lzi, r_zistepx);
 				lpz++;
-				llight += r_lstepx;
+				ADD_WRAP(llight, r_lstepx);
 				lptex += a_ststepxwhole;
 				lsfrac += a_sstepxfrac;
 				lptex += lsfrac >> 16;
@@ -757,7 +763,7 @@ void R_PolysetDrawSpansConstant8_66( spanpackage_t *pspanpackage)
 					*lpdest = vid.alphamap[r_aliasblendcolor*256 + *lpdest];
 				}
 				lpdest++;
-				lzi += r_zistepx;
+				ADD_WRAP(lzi, r_zistepx);
 				lpz++;
 			} while (--lcount);
 		}
@@ -815,9 +821,9 @@ void R_PolysetDrawSpans8_Opaque (spanpackage_t *pspanpackage)
 					*lpz = lzi >> 16;
 				}
 				lpdest++;
-				lzi += r_zistepx;
+				ADD_WRAP(lzi, r_zistepx);
 				lpz++;
-				llight += r_lstepx;
+				ADD_WRAP(llight, r_lstepx);
 				lptex += a_ststepxwhole;
 				lsfrac += a_sstepxfrac;
 				lptex += lsfrac >> 16;
@@ -963,25 +969,25 @@ void R_RasterizeAliasPolySmooth (void)
 			working_lstepx = r_lstepx;
 
 		d_countextrastep = ubasestep + 1;
-		d_ptexbasestep = ((r_sstepy + r_sstepx * ubasestep) >> 16) +
-				((r_tstepy + r_tstepx * ubasestep) >> 16) *
+		d_ptexbasestep = (STEP_WRAP(r_sstepy, r_sstepx, ubasestep) >> 16) +
+				(STEP_WRAP(r_tstepy, r_tstepx, ubasestep) >> 16) *
 				r_affinetridesc.skinwidth;
 		{
-			d_sfracbasestep = (r_sstepy + r_sstepx * ubasestep) & 0xFFFF;
-			d_tfracbasestep = (r_tstepy + r_tstepx * ubasestep) & 0xFFFF;
+			d_sfracbasestep = STEP_WRAP(r_sstepy, r_sstepx, ubasestep) & 0xFFFF;
+			d_tfracbasestep = STEP_WRAP(r_tstepy, r_tstepx, ubasestep) & 0xFFFF;
 		}
-		d_lightbasestep = r_lstepy + working_lstepx * ubasestep;
-		d_zibasestep = r_zistepy + r_zistepx * ubasestep;
+		d_lightbasestep = STEP_WRAP(r_lstepy, working_lstepx, ubasestep);
+		d_zibasestep = STEP_WRAP(r_zistepy, r_zistepx, ubasestep);
 
-		d_ptexextrastep = ((r_sstepy + r_sstepx * d_countextrastep) >> 16) +
-				((r_tstepy + r_tstepx * d_countextrastep) >> 16) *
+		d_ptexextrastep = (STEP_WRAP(r_sstepy, r_sstepx, d_countextrastep) >> 16) +
+				(STEP_WRAP(r_tstepy, r_tstepx, d_countextrastep) >> 16) *
 				r_affinetridesc.skinwidth;
 		{
-			d_sfracextrastep = (r_sstepy + r_sstepx*d_countextrastep) & 0xFFFF;
-			d_tfracextrastep = (r_tstepy + r_tstepx*d_countextrastep) & 0xFFFF;
+			d_sfracextrastep = STEP_WRAP(r_sstepy, r_sstepx, d_countextrastep) & 0xFFFF;
+			d_tfracextrastep = STEP_WRAP(r_tstepy, r_tstepx, d_countextrastep) & 0xFFFF;
 		}
-		d_lightextrastep = d_lightbasestep + working_lstepx;
-		d_ziextrastep = d_zibasestep + r_zistepx;
+		d_lightextrastep = STEP_WRAP(d_lightbasestep, working_lstepx, 1);
+		d_ziextrastep = STEP_WRAP(d_zibasestep, r_zistepx, 1);
 
 		{
 			R_PolysetScanLeftEdge_C(initialleftheight);
@@ -1049,25 +1055,25 @@ void R_RasterizeAliasPolySmooth (void)
 				working_lstepx = r_lstepx;
 
 			d_countextrastep = ubasestep + 1;
-			d_ptexbasestep = ((r_sstepy + r_sstepx * ubasestep) >> 16) +
-					((r_tstepy + r_tstepx * ubasestep) >> 16) *
+			d_ptexbasestep = (STEP_WRAP(r_sstepy, r_sstepx, ubasestep) >> 16) +
+					(STEP_WRAP(r_tstepy, r_tstepx, ubasestep) >> 16) *
 					r_affinetridesc.skinwidth;
 			{
-				d_sfracbasestep = (r_sstepy + r_sstepx * ubasestep) & 0xFFFF;
-				d_tfracbasestep = (r_tstepy + r_tstepx * ubasestep) & 0xFFFF;
+				d_sfracbasestep = STEP_WRAP(r_sstepy, r_sstepx, ubasestep) & 0xFFFF;
+				d_tfracbasestep = STEP_WRAP(r_tstepy, r_tstepx, ubasestep) & 0xFFFF;
 			}
-			d_lightbasestep = r_lstepy + working_lstepx * ubasestep;
-			d_zibasestep = r_zistepy + r_zistepx * ubasestep;
+			d_lightbasestep = STEP_WRAP(r_lstepy, working_lstepx, ubasestep);
+			d_zibasestep = STEP_WRAP(r_zistepy, r_zistepx, ubasestep);
 
-			d_ptexextrastep = ((r_sstepy + r_sstepx * d_countextrastep) >> 16) +
-					((r_tstepy + r_tstepx * d_countextrastep) >> 16) *
+			d_ptexextrastep = (STEP_WRAP(r_sstepy, r_sstepx, d_countextrastep) >> 16) +
+					(STEP_WRAP(r_tstepy, r_tstepx, d_countextrastep) >> 16) *
 					r_affinetridesc.skinwidth;
 			{
-				d_sfracextrastep = (r_sstepy+r_sstepx*d_countextrastep) & 0xFFFF;
-				d_tfracextrastep = (r_tstepy+r_tstepx*d_countextrastep) & 0xFFFF;
+				d_sfracextrastep = STEP_WRAP(r_sstepy, r_sstepx, d_countextrastep) & 0xFFFF;
+				d_tfracextrastep = STEP_WRAP(r_tstepy, r_tstepx, d_countextrastep) & 0xFFFF;
 			}
-			d_lightextrastep = d_lightbasestep + working_lstepx;
-			d_ziextrastep = d_zibasestep + r_zistepx;
+			d_lightextrastep = STEP_WRAP(d_lightbasestep, working_lstepx, 1);
+			d_ziextrastep = STEP_WRAP(d_zibasestep, r_zistepx, 1);
 
 			{
 				R_PolysetScanLeftEdge_C(height);

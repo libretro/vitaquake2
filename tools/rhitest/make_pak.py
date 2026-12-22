@@ -94,13 +94,22 @@ def md2(skins):
     return header + skin_data + st_data + tri_data + bytes(frames) + bytes(commands)
 
 
-def wav(rate, seconds, hertz):
-    """16-bit mono PCM: a sine at a quarter of full scale."""
+def wav(rate, seconds, hertz, bits=16):
+    """Mono PCM, 16-bit or 8: a sine at a fifth of full scale. The tones
+    are low, so a click in what the core plays stands out of them (the
+    hosts' audio check): a sample's step is at most 2 pi hertz / rate of
+    its height."""
     import math
     count = int(rate * seconds)
-    data = b''.join(struct.pack('<h', int(8191 * math.sin(2 * math.pi * hertz * i / rate))) for i in range(count))
-    return (b'RIFF' + struct.pack('<I', 36 + len(data)) + b'WAVEfmt ' + struct.pack('<IHHIIHH', 16, 1, 1, rate, rate * 2, 2, 16)
-            + b'data' + struct.pack('<I', len(data)) + data)
+    wave = [6000 * math.sin(2 * math.pi * hertz * i / rate) for i in range(count)]
+    if bits == 16:
+        data = b''.join(struct.pack('<h', int(round(v))) for v in wave)
+    else:
+        data = bytes(int(round(v / 256.0)) + 128 for v in wave)
+        data += bytes(len(data) & 1)
+    return (b'RIFF' + struct.pack('<I', 36 + len(data)) + b'WAVEfmt '
+            + struct.pack('<IHHIIHH', 16, 1, 1, rate, rate * bits // 8, bits // 8, bits)
+            + b'data' + struct.pack('<I', count * bits // 8) + data)
 
 
 def box_map():
@@ -207,6 +216,9 @@ def box_map():
                 b'{\n"classname" "info_player_start"\n"origin" "-64 0 -40"\n"angle" "20"\n}\n'
                 b'{\n"classname" "misc_explobox"\n"origin" "40 30 -40"\n}\n'
                 b'{\n"classname" "target_laser"\n"origin" "20 -60 -20"\n"angle" "90"\n"spawnflags" "3"\n}\n'
+                # (a second one from behind, into the player: the view's
+                # flash of damage for as long as the room is up)
+                b'{\n"classname" "target_laser"\n"origin" "-64 -100 -30"\n"angle" "90"\n"spawnflags" "3"\n}\n'
                 b'{\n"classname" "misc_teleporter"\n"origin" "70 -40 -40"\n"target" "dest"\n}\n'
                 b'{\n"classname" "misc_teleporter_dest"\n"origin" "-100 -100 -40"\n"targetname" "dest"\n}\n'
                 b'{\n"classname" "target_speaker"\n"origin" "0 0 0"\n"noise" "world/hum.wav"\n"spawnflags" "1"\n}\n\0')
@@ -273,6 +285,15 @@ def main():
         files['env/rhitest%s.tga' % side] = tga(64, 64, lambda x, y: (shade, (x * 4) & 255, 255 - shade))
         files['env/rhitest%s.pcx' % side] = pcx(256, 256, bytes(((x >> 5) + index * 8 + 8) for y in range(256) for x in range(256)), palette)
     files['sound/world/hum.wav'] = wav(22050, 0.25, 220)
+    # what the laser and the teleporter hum with (whole waves: they loop),
+    # and the player's cries as the laser burns: at other rates and in 8
+    # bits, cut off mid-wave by their end and by the next cry
+    files['sound/world/laser.wav'] = wav(11025, 0.5, 110)
+    files['sound/world/amb10.wav'] = wav(22050, 0.5, 160, 8)
+    for index, name in enumerate(('pain25_1', 'pain25_2', 'pain50_1', 'pain50_2',
+                                  'pain75_1', 'pain75_2', 'pain100_1', 'pain100_2')):
+        files['sound/player/male/%s.wav' % name] = wav((11025, 22050, 44100)[index % 3], 0.83 + index * 0.01,
+                                                      130 + index * 7, 8 if index % 4 == 3 else 16)
     # (the game runs "d1" once it is up: its attract loop. Here the room,
     # or with "console" as the second argument only the console)
     mode = sys.argv[2] if len(sys.argv) > 2 else ''

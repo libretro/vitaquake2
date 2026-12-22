@@ -93,8 +93,10 @@ static void RETRO_CALLCONV core_video(const void *data, unsigned width, unsigned
       core_frame_shown();
    }
 }
+#include "audio_check.h"
+
 static void RETRO_CALLCONV core_audio(int16_t l, int16_t r) { (void)l; (void)r; }
-static size_t RETRO_CALLCONV core_audio_batch(const int16_t *d, size_t frames) { (void)d; return frames; }
+static size_t RETRO_CALLCONV core_audio_batch(const int16_t *d, size_t frames) { audio_take(d, frames); return frames; }
 static void RETRO_CALLCONV core_poll(void) { }
 static int16_t RETRO_CALLCONV core_input(unsigned port, unsigned device, unsigned index, unsigned id)
 {
@@ -129,6 +131,8 @@ static int core_run(const char *who, const char *core, const char *game, int fra
    void (RETRO_CALLCONV *init)(void);
    bool (RETRO_CALLCONV *load)(const struct retro_game_info *);
    void (RETRO_CALLCONV *run)(void);
+   void (RETRO_CALLCONV *av_info)(struct retro_system_av_info *);
+   struct retro_system_av_info av;
    int i;
    if (!lib)
    {
@@ -147,6 +151,7 @@ static int core_run(const char *who, const char *core, const char *game, int fra
    CORE_GET(init, "retro_init")
    CORE_GET(load, "retro_load_game")
    CORE_GET(run, "retro_run")
+   CORE_GET(av_info, "retro_get_system_av_info")
 #undef CORE_GET
    set_environment(environment);
    set_video(core_video);
@@ -192,6 +197,10 @@ static int core_run(const char *who, const char *core, const char *game, int fra
       }
    }
    idle();
+   memset(&av, 0, sizeof(av));
+   av_info(&av);
+   if (audio_report(who, av.timing.sample_rate, av.timing.fps, (unsigned)frames))
+      return 1;
    if (getenv("RHITEST_HINT"))
    {
       printf("core: %u of %d frames drawn\n", core_frames, frames);

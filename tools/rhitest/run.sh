@@ -132,7 +132,7 @@ linux() {
    # (a sanitizer build pads its data: measured on a plain one only)
    [ -n "${LD_PRELOAD:-}" ] || check "core: static memory stays under 24 MB" static_memory "$CORE" 24
    check "core on OpenGL: the room" env RHITEST_RENDERER=opengl "$WORK/host_gl" "$WORK/core_gl.rgba" 120 "$CORE" "$WORK/data/baseq2/pak0.pak"
-   check "core on Vulkan: the room, a context lost on the way" "$WORK/host_vulkan" "$WORK/core_vk.rgba" 120 plain "$CORE" "$WORK/data/baseq2/pak0.pak"
+   check "core on Vulkan: the room, a context lost on the way" env RHITEST_AUDIO=900 "$WORK/host_vulkan" "$WORK/core_vk.rgba" 120 plain "$CORE" "$WORK/data/baseq2/pak0.pak"
    check "core on Vulkan: ...is the core's OpenGL picture" same "$WORK/core_gl.rgba" "$WORK/core_vk.rgba" 960 544 0.5 0.005
    check "core on Vulkan: drawn for an upscaler" "$WORK/host_vulkan" "$WORK/core_vku.rgba" 120 upscaler "$CORE" "$WORK/data/baseq2/pak0.pak"
    check "core on Vulkan: the console" "$WORK/host_vulkan" "$WORK/console_vk.rgba" 20 plain "$CORE" "$WORK/console/baseq2/pak0.pak"
@@ -161,6 +161,17 @@ linux() {
    check "core in software, no context to be had: the room" "$WORK/host_soft" "$CORE" "$WORK/data/baseq2/pak0.pak" 60 960x544 960 544
    check "core in software: a resolution above its limit is brought down" "$WORK/host_soft" "$CORE" "$WORK/data/baseq2/pak0.pak" 60 3840x2160 1920 1200
    check "core in software: frames it is told are skipped are not drawn" env RHITEST_SKIP=3 RHITEST_HINT=1 "$WORK/host_soft" "$CORE" "$WORK/data/baseq2/pak0.pak" 120 960x544 960 544
+   # (sound: the room's are low tones - loops, and cries cut off by their
+   # end and by the next - so a click is a step far larger than a tone's
+   # own, 470 at most here; and every frame hands over its share of the
+   # rate, whatever the two are)
+   snd() { on=$1; shift; check "core's sound: $on" env RHITEST_AUDIO=900 "$@" "$WORK/host_soft" "$CORE" "$WORK/data/baseq2/pak0.pak" 600 960x544 960 544; }
+   snd "ten seconds without a click, to the frame"
+   snd "...as float samples" RHITEST_FLOAT=1
+   snd "...at 144 fps and 48 kHz" RHITEST_FPS=144 RHITEST_RATE=48000
+   snd "...at 240 fps and 44.1 kHz" RHITEST_FPS=240 RHITEST_RATE=44100
+   snd "...at 30 fps and 96 kHz" RHITEST_FPS=30 RHITEST_RATE=96000
+   snd "...at 50 fps and 32 kHz" RHITEST_FPS=50 RHITEST_RATE=32000
    # (no allocation in a frame of play: counted by a preloaded malloc,
    # which a sanitizer's own preload leaves no room for)
    if [ -z "${LD_PRELOAD:-}" ] && cc -O1 -shared -fPIC $T/alloc_count.c -o "$WORK/alloc_count.so" -ldl; then
@@ -232,6 +243,8 @@ windows() {
    ws() { ( cd "$WORK" && timeout 600 "$WINE" host_soft.exe "Z:$WORK/core.dll" "Z:$WORK/data/baseq2/pak0.pak" "$@" ); }
    check "core in software, no context to be had: the room" ws 60 960x544 960 544
    check "core in software: a resolution above its limit is brought down" ws 60 3840x2160 1920 1200
+   wsnd() { RHITEST_AUDIO=900 ws "$@"; }
+   check "core's sound: ten seconds without a click, to the frame" wsnd 600 960x544 960 544
 }
 
 for part in "$@"; do

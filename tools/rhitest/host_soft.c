@@ -45,6 +45,24 @@ static void RETRO_CALLCONV logger(enum retro_log_level level, const char *fmt, .
    va_end(ap);
 }
 
+#include "audio_check.h"
+
+static size_t RETRO_CALLCONV audio_batch_float(const float *data, size_t count)
+{
+   size_t i;
+   for (i = 0; i < count; i++)
+   {
+      int16_t pair[2];
+      /* (out of [-1, 1] is the core's error: it would show as a step) */
+      pair[0] = (int16_t)(data[i * 2] * 32767.0f);
+      pair[1] = (int16_t)(data[i * 2 + 1] * 32767.0f);
+      if (data[i * 2] > 1.0f || data[i * 2] < -1.0f || data[i * 2 + 1] > 1.0f || data[i * 2 + 1] < -1.0f)
+         pair[0] = pair[1] = (int16_t)((audio_frames & 1) ? 32767 : -32768);
+      audio_take(pair, 1);
+   }
+   return count;
+}
+
 static bool RETRO_CALLCONV environment(unsigned cmd, void *data)
 {
    switch (cmd)
@@ -56,6 +74,12 @@ static bool RETRO_CALLCONV environment(unsigned cmd, void *data)
          return true;
       /* (RHITEST_HINT with RHITEST_SKIP=n: a frontend fast-forwarding,
        * which shows one frame in n + 1 and says so) */
+      /* (RHITEST_FLOAT: a frontend that takes float samples) */
+      case RETRO_ENVIRONMENT_GET_AUDIO_SAMPLE_BATCH_FLOAT:
+         if (!getenv("RHITEST_FLOAT"))
+            return false;
+         ((struct retro_audio_sample_float_callback *)data)->batch = audio_batch_float;
+         return true;
       case RETRO_ENVIRONMENT_GET_CAN_DUPE:
          if (!getenv("RHITEST_HINT"))
             return false;
@@ -75,6 +99,11 @@ static bool RETRO_CALLCONV environment(unsigned cmd, void *data)
          var->value = NULL;
          if (!strcmp(var->key, "vitaquakeii_resolution"))
             var->value = resolution;
+         /* (RHITEST_FPS, RHITEST_RATE: the frame rate and sound rate options) */
+         else if (!strcmp(var->key, "vitaquakeii_framerate"))
+            var->value = getenv("RHITEST_FPS");
+         else if (!strcmp(var->key, "vitaquakeii_sound_samplerate"))
+            var->value = getenv("RHITEST_RATE");
          return var->value != NULL;
       }
       default:
@@ -104,7 +133,7 @@ static void RETRO_CALLCONV video(const void *data, unsigned w, unsigned h, size_
 }
 
 static void RETRO_CALLCONV audio(int16_t left, int16_t right) { (void)left; (void)right; }
-static size_t RETRO_CALLCONV audio_batch(const int16_t *data, size_t count) { (void)data; return count; }
+static size_t RETRO_CALLCONV audio_batch(const int16_t *data, size_t count) { audio_take(data, count); return count; }
 static void RETRO_CALLCONV input_poll(void) { }
 static int16_t RETRO_CALLCONV input_state(unsigned port, unsigned device, unsigned index, unsigned id)
 {
@@ -185,6 +214,16 @@ int main(int argc, char **argv)
       }
    }
    printf("software: %u frames of %ux%u, %u pixels drawn over\n", frames, width, height, distinct);
+   {
+      struct retro_system_av_info av;
+      void (RETRO_CALLCONV *av_info)(struct retro_system_av_info *) = NULL;
+      *(void **)&av_info = CORE_SYM(lib, "retro_get_system_av_info");
+      memset(&av, 0, sizeof(av));
+      if (av_info)
+         av_info(&av);
+      if (audio_report("host_soft", av.timing.sample_rate, av.timing.fps, (unsigned)count))
+         return 1;
+   }
    if (getenv("RHITEST_HINT") && frames > (unsigned)count / 2)
    {
       fprintf(stderr, "host_soft: the core drew frames it was told would be skipped\n");

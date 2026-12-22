@@ -1,0 +1,70 @@
+/*
+ * The sound system's signal path, free of the engine: the resampling
+ * kernel, the streams that music and cinematics come in by, and the last
+ * step to the samples the frontend takes.
+ *
+ * Everything is mixed into one accumulator of ints, a stereo pair a
+ * frame, in which a 16-bit sample at full volume is the sample << 8
+ * (S_ACC_SHIFT). Nothing here allocates or copies a buffer on: sources
+ * are read where they lie and the output is written where the caller
+ * says.
+ *
+ * This program is free software; you can redistribute it and/or
+ * modify it under the terms of the GNU General Public License
+ * as published by the Free Software Foundation; either version 2
+ * of the License, or (at your option) any later version.
+ */
+#ifndef SND_RESAMPLE_H
+#define SND_RESAMPLE_H
+
+#define S_ACC_SHIFT 8
+
+/* --- samples loaded whole (sound effects) --- */
+
+/* How many samples @inlength at @inrate are at @outrate */
+int S_ResampleLength(int inlength, int inrate, int outrate);
+
+/* @in: @inlength mono samples, 8-bit unsigned or 16-bit little-endian
+ * (@inwidth 1 or 2), wherever they lie; @out: S_ResampleLength of them as
+ * 16-bit. Integer throughout: the same samples on every machine. */
+void S_ResampleMono(short *out, const unsigned char *in, int inlength, int inwidth, int inrate, int outrate);
+
+/* --- streams (music, cinematics) --- */
+
+/* Stereo pairs at the stream's own rate, written by whoever feeds it
+ * straight into S_StreamSpace and resampled out of it into the
+ * accumulator. The feeder owns the memory. */
+#define S_STREAM_PAD 16
+typedef struct s_stream
+{
+   short *buf;       /* @cap pairs */
+   int cap;
+   int fill;         /* pairs in it, the kernel's history among them */
+   unsigned pos;     /* 16.16: the pair the next frame out is centred on */
+   unsigned step;    /* 16.16: pairs a frame out */
+   int gain;         /* what the last frame painted went out at */
+} s_stream_t;
+
+/* Empty, at @inrate, for output at @outrate */
+void S_StreamReset(s_stream_t *st, short *buf, int cap, int inrate, int outrate);
+/* How many more pairs @frames of output take */
+int S_StreamNeed(const s_stream_t *st, int frames);
+/* Room for @pairs more (what has been played is let go of to make it);
+ * NULL when even then there is none. Written, they are S_StreamAdd-ed. */
+short *S_StreamSpace(s_stream_t *st, int pairs);
+void S_StreamAdd(s_stream_t *st, int pairs);
+/* The frames it has in it that are still to come out */
+int S_StreamLeft(const s_stream_t *st);
+/* Adds up to @frames to @acc, the gain going from the last call's to
+ * @gain (256: as it is) over them; returns how many it had. */
+int S_StreamPaint(s_stream_t *st, int *acc, int frames, int gain);
+
+/* --- out --- */
+
+/* @acc as the frontend takes it, @frames pairs; what is over full scale
+ * is bent in to it rather than cut off. @from, @to: a gain over the
+ * frames, 256 for none. */
+void S_Output16(short *out, const int *acc, int frames, int from, int to);
+void S_OutputFloat(float *out, const int *acc, int frames, int from, int to);
+
+#endif

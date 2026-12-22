@@ -1,499 +1,317 @@
 /*
-Copyright (C) 1997-2001 Id Software, Inc.
-
-This program is free software; you can redistribute it and/or
-modify it under the terms of the GNU General Public License
-as published by the Free Software Foundation; either version 2
-of the License, or (at your option) any later version.
-
-This program is distributed in the hope that it will be useful,
-but WITHOUT ANY WARRANTY; without even the implied warranty of
-MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  
-
-See the GNU General Public License for more details.
-
-You should have received a copy of the GNU General Public License
-along with this program; if not, write to the Free Software
-Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
-
-*/
-// snd_mix.c -- portable code to mix sounds for snd_dma.c
-
+ * A frame of sound: the voices, the cinematic's stream and the music
+ * added into one accumulator, and that written out once into the buffer
+ * the platform layer lends (snd_loc.h).
+ *
+ * This program is free software; you can redistribute it and/or
+ * modify it under the terms of the GNU General Public License
+ * as published by the Free Software Foundation; either version 2
+ * of the License, or (at your option) any later version.
+ */
 #include "client.h"
+#include "cdaudio.h"
 #include "snd_loc.h"
 
-#define	PAINTBUFFER_SIZE	2048
-portable_samplepair_t paintbuffer[PAINTBUFFER_SIZE];
-int		snd_scaletable[32][256];
-int 	*snd_p, snd_linear_count, snd_vol;
-short	*snd_out;
+static int		s_acc[S_MAX_FRAMES * 2];
 
-/* Float audio output (negotiated via RETRO_ENVIRONMENT_GET_AUDIO_SAMPLE_
- * BATCH_FLOAT in the libretro layer). When s_float_output is set, the paint
- * buffer is transferred as normalized float [-1,1] into snd_float_buffer
- * instead of int16 into dma.buffer; both pointers are owned by the libretro
- * layer. When it is 0 the int16 path runs unchanged and stays integer-only /
- * deterministic. */
-float	*snd_out_f;
-float	*snd_float_buffer = NULL;
+/* What ending a voice where it was would have made a step of: added
+ * back, and let down to nothing over DECLICK_FRAMES. s_declick is what
+ * is still to come of that, from the start of the next frame mixed. */
+#define	DECLICK_FRAMES	256
+static int		s_declick[2];
+static int		s_declick_left;
 
-/* The frame being painted starts at the head of the output buffer
- * (S_PaintFrame): sample pair t of it is pair t - snd_frame_base there.
- * Nothing wraps, so the buffer is handed on as it is. */
-int		snd_frame_base = 0;
-int		s_float_output    = 0;
+/* The master gain the last frame went out at (0-256): silence comes and
+ * goes over a frame */
+static int		s_master;
 
-/*
-================
-S_SoftClip
+/* Cinematics: their frames at their own rate, resampled as they are
+ * mixed. A second and a half at 22 kHz. They come a fourteenth of a
+ * second at a time, so nothing is played until RAW_CUSHION_MS of it is
+ * there, and again after it has run dry; what is left when no more comes
+ * is dropped. */
+#define	RAW_PAIRS	32768
+#define	RAW_CUSHION_MS	90
+static short		s_raw[RAW_PAIRS * 2];
+static s_stream_t	s_raw_stream;
+static int			s_raw_rate;
+static qboolean		s_raw_playing;
+static unsigned		s_raw_fed;		/* s_time when it last was */
 
-Memoryless soft clipper used in place of the hard 16-bit clamp.  Below
-S_SOFTCLIP_KNEE the signal passes through untouched (bit-identical to the old
-clamp); from there a quadratic knee with unity slope at the knee eases the
-last stretch into the rail, so overload saturates gently instead of squaring
-off into harsh distortion.  Integer-only -> bit-exact across platforms (no
-float, so it stays deterministic for run-ahead / netplay) and adds no latency.
-
-  KNEE = 0.75 full scale, END = 2*MAX - KNEE (curve reaches the rail here),
-  DEN  = 2*(END - KNEE); y = MAX - (END - v)^2 / DEN.
-================
-*/
-#define S_SOFTCLIP_KNEE 24576
-#define S_SOFTCLIP_MAX  32767
-#define S_SOFTCLIP_END  40958
-#define S_SOFTCLIP_DEN  32764
-
-int S_SoftClip (int v)
+void S_DeclickAdd (int left, int right)
 {
-	int	d;
-
-	if (v >= 0)
-	{
-		if (v <= S_SOFTCLIP_KNEE)
-			return v;
-		if (v >= S_SOFTCLIP_END)
-			return S_SOFTCLIP_MAX;
-		d = S_SOFTCLIP_END - v;
-		return S_SOFTCLIP_MAX - (d * d) / S_SOFTCLIP_DEN;
-	}
-
-	v = -v;
-	if (v <= S_SOFTCLIP_KNEE)
-		return -v;
-	if (v >= S_SOFTCLIP_END)
-		return -32768;
-	d = S_SOFTCLIP_END - v;
-	return -(S_SOFTCLIP_MAX - (d * d) / S_SOFTCLIP_DEN);
+	s_declick[0] += left;
+	s_declick[1] += right;
+	if (s_declick[0] || s_declick[1])
+		s_declick_left = DECLICK_FRAMES;
 }
 
-void S_WriteLinearBlastStereo16 (void)
+void S_MixReset (void)
+{
+	s_raw_rate = 0;
+	s_raw_stream.buf = NULL;
+}
+
+void S_MixRaw (int samples, int rate, int width, int channels, const byte *data)
+{
+	short	*out;
+	int		i;
+
+	if (samples <= 0 || rate <= 0 || (width != 1 && width != 2) || (channels != 1 && channels != 2))
+		return;
+	if (rate != s_raw_rate || !s_raw_stream.buf)
+	{
+		S_StreamReset (&s_raw_stream, s_raw, RAW_PAIRS, rate, s_rate);
+		s_raw_rate = rate;
+		s_raw_playing = false;
+	}
+	s_raw_fed = s_time;
+	out = S_StreamSpace (&s_raw_stream, samples);
+	if (!out)
+		return;		/* (more than is being played: it is dropped) */
+	if (width == 2 && channels == 2)
+	{
+		for (i = 0; i < samples * 2; i++)
+			out[i] = (short)(data[i * 2] | (data[i * 2 + 1] << 8));
+	}
+	else if (width == 2)
+	{
+		for (i = 0; i < samples; i++)
+			out[i * 2] = out[i * 2 + 1] = (short)(data[i * 2] | (data[i * 2 + 1] << 8));
+	}
+	else if (channels == 2)
+	{
+		/* (8-bit stereo is signed in the .cin files) */
+		for (i = 0; i < samples * 2; i++)
+			out[i] = (short)(((signed char)data[i]) * 256);
+	}
+	else
+	{
+		for (i = 0; i < samples; i++)
+			out[i * 2] = out[i * 2 + 1] = (short)(((int)data[i] - 128) * 256);
+	}
+	S_StreamAdd (&s_raw_stream, samples);
+}
+
+/* ====================================================================
+ * Voices into the accumulator. The gains are volume (0-255) times master
+ * (0-256); a sample times one, >> 8, is in the accumulator's units.
+ * ==================================================================== */
+
+static void mix_steady (int *acc, const short *s, int n, int gl, int gr)
 {
 	int		i;
 
-	for (i=0 ; i<snd_linear_count ; i+=2)
+	if (gl == gr)
 	{
-		snd_out[i]   = S_SoftClip (snd_p[i]   >> 8);
-		snd_out[i+1] = S_SoftClip (snd_p[i+1] >> 8);
+		for (i = 0; i < n; i++)
+		{
+			int		v = (s[i] * gl) >> 8;
+			acc[i * 2] += v;
+			acc[i * 2 + 1] += v;
+		}
+		return;
+	}
+	for (i = 0; i < n; i++)
+	{
+		int		d = s[i];
+		acc[i * 2] += (d * gl) >> 8;
+		acc[i * 2 + 1] += (d * gr) >> 8;
 	}
 }
 
-void S_TransferStereo16 (unsigned *pbuf, int endtime)
+/* @g: the gains << 12, stepped by @dg a frame */
+static void mix_ramp (int *acc, const short *s, int n, int *g, const int *dg)
 {
-	int		lpos;
-	int		lpaintedtime;
-	
-	snd_p = (int *) paintbuffer;
-	lpaintedtime = paintedtime;
+	int		i, gl = g[0], gr = g[1];
+	int		dl = dg[0], dr = dg[1];
 
-	while (lpaintedtime < endtime)
+	for (i = 0; i < n; i++)
 	{
-		// handle recirculating buffer issues
-		lpos = lpaintedtime - snd_frame_base;
-		if (lpos < 0 || lpos >= (dma.samples>>1))
-			break;
-
-		snd_out = (short *) pbuf + (lpos<<1);
-
-		snd_linear_count = (dma.samples>>1) - lpos;
-		if (lpaintedtime + snd_linear_count > endtime)
-			snd_linear_count = endtime - lpaintedtime;
-
-		snd_linear_count <<= 1;
-
-		// write a linear blast of samples
-		S_WriteLinearBlastStereo16 ();
-
-		snd_p += snd_linear_count;
-		lpaintedtime += (snd_linear_count>>1);
+		int		d = s[i];
+		acc[i * 2] += (d * (gl >> 12)) >> 8;
+		acc[i * 2 + 1] += (d * (gr >> 12)) >> 8;
+		gl += dl;
+		gr += dr;
 	}
+	g[0] = gl;
+	g[1] = gr;
 }
 
-/*
-================
-S_SoftClipF / S_TransferStereoFloat
-
-Float counterparts of S_SoftClip / S_TransferStereo16, used only when the
-frontend negotiated float audio output. The paintbuffer accumulator carries 8
-fractional bits (the int16 path does snd_p[i] >> 8), so normalizing by
-256*32768 keeps that sub-int16 precision instead of discarding it. The soft
-clipper uses the same 0.75-full-scale knee curve as the integer version, so
-float and int16 output share the same tonal character; the float path just
-avoids the int16 quantization and the frontend's int16->float widen.
-================
-*/
-#define S_SOFTCLIP_KNEE_F   (24576.0f / 32768.0f)   /* 0.75 full scale */
-#define S_SOFTCLIP_MAX_F    (32767.0f / 32768.0f)
-#define S_SOFTCLIP_END_F    (40958.0f / 32768.0f)
-#define S_SOFTCLIP_INVDEN_F (32768.0f / 32764.0f)   /* 1 / (DEN/32768) */
-
-float S_SoftClipNormF (float v)
+/* The same for a voice that ends @off frames into the frame being
+ * mixed: let down from there, and what the frame has no room for left
+ * to the next */
+static void S_DeclickFrom (int off, int frames, int left, int right)
 {
-	float	d;
-
-	if (v >= 0.0f)
-	{
-		if (v <= S_SOFTCLIP_KNEE_F)
-			return v;
-		if (v >= S_SOFTCLIP_END_F)
-			return S_SOFTCLIP_MAX_F;
-		d = S_SOFTCLIP_END_F - v;
-		return S_SOFTCLIP_MAX_F - d * d * S_SOFTCLIP_INVDEN_F;
-	}
-
-	v = -v;
-	if (v <= S_SOFTCLIP_KNEE_F)
-		return -v;
-	if (v >= S_SOFTCLIP_END_F)
-		return -1.0f;
-	d = S_SOFTCLIP_END_F - v;
-	return -(S_SOFTCLIP_MAX_F - d * d * S_SOFTCLIP_INVDEN_F);
-}
-
-float S_SoftClipF (int v32)
-{
-	/* /256 paint scale, /32768 full scale */
-	return S_SoftClipNormF ((float)v32 * (1.0f / 8388608.0f));
-}
-
-void S_WriteLinearBlastStereoFloat (void)
-{
+	int		n = frames - off < DECLICK_FRAMES ? frames - off : DECLICK_FRAMES;
+	int		dl = left / DECLICK_FRAMES, dr = right / DECLICK_FRAMES;
 	int		i;
 
-	for (i=0 ; i<snd_linear_count ; i+=2)
+	if (!left && !right)
+		return;
+	for (i = 0; i < n; i++)
 	{
-		snd_out_f[i]   = S_SoftClipF (snd_p[i]);
-		snd_out_f[i+1] = S_SoftClipF (snd_p[i+1]);
+		s_acc[(off + i) * 2] += left;
+		s_acc[(off + i) * 2 + 1] += right;
+		left -= dl;
+		right -= dr;
+	}
+	if (n < DECLICK_FRAMES)
+	{
+		s_declick[0] += left;
+		s_declick[1] += right;
+		if (s_declick_left < DECLICK_FRAMES - n)
+			s_declick_left = DECLICK_FRAMES - n;
 	}
 }
 
-void S_TransferStereoFloat (float *pbuf, int endtime)
+static void S_MixVoice (s_voice_t *v, int frames)
 {
-	int		lpos;
-	int		lpaintedtime;
+	sfx_t	*sfx = v->sfx;
+	int		off = v->start;
+	int		total = frames - off;
+	qboolean	ramp = v->gain[0] != v->target[0] || v->gain[1] != v->target[1];
+	int		g[2], dg[2];
 
-	snd_p = (int *) paintbuffer;
-	lpaintedtime = paintedtime;
-
-	while (lpaintedtime < endtime)
+	if (off >= frames)
 	{
-		lpos = lpaintedtime - snd_frame_base;
-		if (lpos < 0 || lpos >= (dma.samples>>1))
-			break;
-
-		snd_out_f = pbuf + (lpos<<1);
-
-		snd_linear_count = (dma.samples>>1) - lpos;
-		if (lpaintedtime + snd_linear_count > endtime)
-			snd_linear_count = endtime - lpaintedtime;
-
-		snd_linear_count <<= 1;
-
-		S_WriteLinearBlastStereoFloat ();
-
-		snd_p += snd_linear_count;
-		lpaintedtime += (snd_linear_count>>1);
+		/* (it begins in a frame to come) */
+		v->start -= frames;
+		return;
 	}
+	v->start = 0;
+	g[0] = v->gain[0] << 12;
+	g[1] = v->gain[1] << 12;
+	dg[0] = ((v->target[0] - v->gain[0]) * 4096) / total;
+	dg[1] = ((v->target[1] - v->gain[1]) * 4096) / total;
+
+	while (off < frames)
+	{
+		int		n = sfx->length - v->pos;
+
+		if (n > frames - off)
+			n = frames - off;
+		if (n > 0)
+		{
+			if (ramp)
+				mix_ramp (s_acc + off * 2, sfx->samples + v->pos, n, g, dg);
+			else if (v->gain[0] || v->gain[1])
+				mix_steady (s_acc + off * 2, sfx->samples + v->pos, n, v->gain[0], v->gain[1]);
+			v->pos += n;
+			off += n;
+		}
+		if (v->pos >= sfx->length)
+		{
+			if (v->autosound)
+				v->pos = 0;		/* autolooping sounds always go back to start */
+			else if (sfx->loopstart >= 0)
+				v->pos = sfx->loopstart;
+			else
+			{
+				/* played out: where its last sample left the output is
+				 * let down like any other end */
+				int		d = sfx->samples[sfx->length - 1];
+				S_DeclickFrom (off, frames, (d * (ramp ? g[0] >> 12 : v->gain[0])) >> 8,
+						(d * (ramp ? g[1] >> 12 : v->gain[1])) >> 8);
+				memset (v, 0, sizeof(*v));
+				return;
+			}
+		}
+	}
+	v->gain[0] = v->target[0];
+	v->gain[1] = v->target[1];
 }
 
-/*
-===================
-S_TransferPaintBuffer
-
-===================
-*/
-void S_TransferPaintBuffer(int endtime)
+/* A volume cvar (0-1) as a gain (0-256) */
+static int gain_of (const cvar_t *volume)
 {
-	int 	out_idx;
-	int 	count;
-	int 	out_mask;
-	int 	*p;
-	int 	step;
-	int		val;
-	unsigned *pbuf;
+	int		gain = volume ? (int)(volume->value * 256) : 0;
 
-	pbuf = (unsigned *)dma.buffer;
+	if (gain < 0)
+		gain = 0;
+	if (gain > 256)
+		gain = 256;
+	return gain;
+}
 
-	if (s_testsound->value)
+static void S_MixDeclick (int frames)
+{
+	int		n = frames < s_declick_left ? frames : s_declick_left;
+	int		l = s_declick[0], r = s_declick[1];
+	int		dl, dr, i;
+
+	if (n <= 0)
+		return;
+	dl = l / s_declick_left;
+	dr = r / s_declick_left;
+	for (i = 0; i < n; i++)
 	{
-		int		i;
-		int		count;
-
-		// write a fixed sine wave
-		count = (endtime - paintedtime);
-		for (i=0 ; i<count ; i++)
-			paintbuffer[i].left = paintbuffer[i].right = sin((paintedtime+i)*0.1)*20000*256;
+		s_acc[i * 2] += l;
+		s_acc[i * 2 + 1] += r;
+		l -= dl;
+		r -= dr;
 	}
+	s_declick_left -= n;
+	if (s_declick_left <= 0)
+		l = r = 0;
+	s_declick[0] = l;
+	s_declick[1] = r;
+}
 
+void S_Render (void *out, int frames, qboolean as_float)
+{
+	int			i, master;
+	playsound_t	*ps;
+	s_voice_t	*v;
 
-	if (s_float_output && snd_float_buffer)
-	{	// float output negotiated -- transfer as normalized float
-		S_TransferStereoFloat (snd_float_buffer, endtime);
+	if (frames <= 0)
+		return;
+	if (frames > S_MAX_FRAMES)
+		frames = S_MAX_FRAMES;
+
+	master = S_Muted () ? 0 : 256;
+	if (!s_volume)
+	{
+		/* (never started: silence) */
+		if (as_float)
+			S_OutputFloat ((float *)out, s_acc, frames, 0, 0);
+		else
+			S_Output16 ((short *)out, s_acc, frames, 0, 0);
 		return;
 	}
 
-	if (dma.samplebits == 16 && dma.channels == 2)
-	{	// optimized case
-		S_TransferStereo16 (pbuf, endtime);
+	/* what has been asked for and is due in this frame gets a voice */
+	while ((ps = s_pendingplays.next) != &s_pendingplays
+			&& (int)(ps->begin - (s_time + (unsigned)frames)) < 0)
+		S_IssuePlaysound (ps);
+
+	memset (s_acc, 0, (size_t)frames * 2 * sizeof(int));
+
+	if (s_raw_stream.buf)
+	{
+		if (!s_raw_playing && S_StreamLeft (&s_raw_stream) >= s_rate * RAW_CUSHION_MS / 1000)
+			s_raw_playing = true;
+		if (s_raw_playing)
+		{
+			if (S_StreamPaint (&s_raw_stream, s_acc, frames, gain_of (s_volume)) < frames)
+				s_raw_playing = false;
+		}
+		else if (s_time - s_raw_fed > (unsigned)s_rate / 2)
+			S_MixReset ();
 	}
+	CDAudio_Paint (s_acc, frames, gain_of (s_music_volume));
+
+	/* (before the voices: one that ends in this frame adds to what is
+	 * left for the next) */
+	S_MixDeclick (frames);
+	for (i = 0, v = s_voices; i < S_MAX_VOICES; i++, v++)
+		if (v->sfx)
+			S_MixVoice (v, frames);
+
+	if (as_float)
+		S_OutputFloat ((float *)out, s_acc, frames, s_master, master);
 	else
-	{	// general case
-		p = (int *) paintbuffer;
-		count = (endtime - paintedtime) * dma.channels;
-		out_mask = dma.samples - 1; 
-		out_idx = (paintedtime - snd_frame_base) * dma.channels & out_mask;
-		step = 3 - dma.channels;
-
-		if (dma.samplebits == 16)
-		{
-			short *out = (short *) pbuf;
-			while (count--)
-			{
-				val = S_SoftClip (*p >> 8);
-				p+= step;
-				out[out_idx] = val;
-				out_idx = (out_idx + 1) & out_mask;
-			}
-		}
-		else if (dma.samplebits == 8)
-		{
-			unsigned char *out = (unsigned char *) pbuf;
-			while (count--)
-			{
-				val = *p >> 8;
-				p+= step;
-				if (val > 0x7fff)
-					val = 0x7fff;
-				else if (val < (short)0x8000)
-					val = (short)0x8000;
-				out[out_idx] = (val>>8) + 128;
-				out_idx = (out_idx + 1) & out_mask;
-			}
-		}
-	}
+		S_Output16 ((short *)out, s_acc, frames, s_master, master);
+	s_master = master;
+	s_time += (unsigned)frames;
 }
-
-
-/*
-===============================================================================
-
-CHANNEL MIXING
-
-===============================================================================
-*/
-
-static void S_PaintChannelFrom16 (channel_t *ch, sfxcache_t *sc, int count, int offset)
-{
-	int data;
-	int left, right;
-	int leftvol, rightvol;
-	signed short *sfx;
-	int	i;
-	portable_samplepair_t	*samp;
-
-	leftvol = ch->leftvol*snd_vol;
-	rightvol = ch->rightvol*snd_vol;
-	sfx = (signed short *)sc->data + ch->pos;
-
-	samp = &paintbuffer[offset];
-	for (i=0 ; i<count ; i++, samp++)
-	{
-		data = sfx[i];
-		left = (data * leftvol)>>8;
-		right = (data * rightvol)>>8;
-		samp->left += left;
-		samp->right += right;
-	}
-
-	ch->pos += count;
-}
-
-
-static void S_PaintChannelFrom8 (channel_t *ch, sfxcache_t *sc, int count, int offset)
-{
-	int 	data;
-	int		*lscale, *rscale;
-	unsigned char *sfx;
-	int		i;
-	portable_samplepair_t	*samp;
-
-	if (ch->leftvol > 255)
-		ch->leftvol = 255;
-	if (ch->rightvol > 255)
-		ch->rightvol = 255;
-		
-	lscale = snd_scaletable[ ch->leftvol >> 11];
-	rscale = snd_scaletable[ ch->rightvol >> 11];
-	sfx = (unsigned char *)sc->data + ch->pos;
-
-	samp = &paintbuffer[offset];
-
-	for (i=0 ; i<count ; i++, samp++)
-	{
-		data = sfx[i];
-		samp->left += lscale[data];
-		samp->right += rscale[data];
-	}
-	
-	ch->pos += count;
-}
-
-
-void S_PaintChannels(int endtime)
-{
-	int 	i;
-	int 	end;
-	channel_t *ch;
-	sfxcache_t	*sc;
-	int		ltime, count;
-	playsound_t	*ps;
-
-	snd_vol = s_volume->value*256;
-
-	while (paintedtime < endtime)
-	{
-		// if paintbuffer is smaller than DMA buffer
-		end = endtime;
-		if (endtime - paintedtime > PAINTBUFFER_SIZE)
-			end = paintedtime + PAINTBUFFER_SIZE;
-
-		// start any playsounds
-		while (1)
-		{
-			ps = s_pendingplays.next;
-			if (ps == &s_pendingplays)
-				break;	// no more pending sounds
-			if (ps->begin <= paintedtime)
-			{
-				S_IssuePlaysound (ps);
-				continue;
-			}
-
-			if (ps->begin < end)
-				end = ps->begin;		// stop here
-			break;
-		}
-
-		// clear the paint buffer
-		if (s_rawend < paintedtime)
-		{
-			//			Com_Printf ("clear\n");
-			memset(paintbuffer, 0, (end - paintedtime) * sizeof(portable_samplepair_t));
-		}
-		else
-		{	// copy from the streaming sound source
-			int		s;
-			int		stop;
-
-			stop = (end < s_rawend) ? end : s_rawend;
-
-			for (i=paintedtime ; i<stop ; i++)
-			{
-				s = i&(MAX_RAW_SAMPLES-1);
-				paintbuffer[i-paintedtime] = s_rawsamples[s];
-			}
-			//		if (i != end)
-			//			Com_Printf ("partial stream\n");
-			//		else
-			//			Com_Printf ("full stream\n");
-			for ( ; i<end ; i++)
-			{
-				paintbuffer[i-paintedtime].left =
-					paintbuffer[i-paintedtime].right = 0;
-			}
-		}
-
-
-		// paint in the channels.
-		ch = channels;
-		for (i=0; i<MAX_CHANNELS ; i++, ch++)
-		{
-			ltime = paintedtime;
-
-			while (ltime < end)
-			{
-				if (!ch->sfx || (!ch->leftvol && !ch->rightvol) )
-					break;
-
-				// max painting is to the end of the buffer
-				count = end - ltime;
-
-				// might be stopped by running out of data
-				if (ch->end - ltime < count)
-					count = ch->end - ltime;
-
-				sc = S_LoadSound (ch->sfx);
-				if (!sc)
-					break;
-
-				if (count > 0 && ch->sfx)
-				{	
-					if (sc->width == 1)// FIXME; 8 bit asm is wrong now
-						S_PaintChannelFrom8(ch, sc, count,  ltime - paintedtime);
-					else
-						S_PaintChannelFrom16(ch, sc, count, ltime - paintedtime);
-
-					ltime += count;
-				}
-
-				// if at end of loop, restart
-				if (ltime >= ch->end)
-				{
-					if (ch->autosound)
-					{	// autolooping sounds always go back to start
-						ch->pos = 0;
-						ch->end = ltime + sc->length;
-					}
-					else if (sc->loopstart >= 0)
-					{
-						ch->pos = sc->loopstart;
-						ch->end = ltime + sc->length - ch->pos;
-					}
-					else				
-					{	// channel just stopped
-						ch->sfx = NULL;
-					}
-				}
-			}
-
-		}
-
-		// transfer out according to DMA format
-		S_TransferPaintBuffer(end);
-		paintedtime = end;
-	}
-}
-
-void S_InitScaletable (void)
-{
-	int		i, j;
-	int		scale;
-
-	s_volume->modified = false;
-	for (i=0 ; i<32 ; i++)
-	{
-		scale = i * 8 * 256 * s_volume->value;
-		for (j=0 ; j<256 ; j++)
-			snd_scaletable[i][j] = ((signed char)j) * scale;
-	}
-}
-

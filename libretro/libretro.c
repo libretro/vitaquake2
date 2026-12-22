@@ -209,11 +209,6 @@ static retro_audio_sample_batch_t audio_batch_cb;
  * which keeps the deterministic int16 path. */
 static retro_audio_sample_batch_float_t audio_batch_cb_float = NULL;
 static int use_float_output = 0;
-/* Engine-side float output state (defined in client/snd_mix.c; also declared
- * in snd_loc.h, which is included further down). Declared here so the load /
- * unload paths above that include can reach them. */
-extern int    s_float_output;
-extern float *snd_float_buffer;
 retro_environment_t environ_cb;
 static retro_input_poll_t poll_cb;
 static retro_input_state_t input_cb;
@@ -225,6 +220,8 @@ enum sw_fb_state { SW_FB_UNKNOWN, SW_FB_SUPPORTED, SW_FB_UNSUPPORTED };
 static enum sw_fb_state sw_fb_status = SW_FB_UNKNOWN;
 
 static void audio_callback(void);
+static unsigned audio_frames_carry;
+static unsigned frame_ms_carry;
 
 static unsigned quake_input_device = RETRO_DEVICE_JOYPAD;
 
@@ -2304,6 +2301,8 @@ void retro_deinit(void)
    /* Reset the deterministic frame clock so the next load starts curtime from
     * zero instead of carrying the previous session's elapsed time. */
    curtime = 0;
+   frame_ms_carry     = 0;
+   audio_frames_carry = 0;
 
    /* Reset software-present state for a clean re-load. */
    sw_present_target = NULL;
@@ -2605,8 +2604,6 @@ bool retro_load_game(const struct retro_game_info *info)
          use_float_output     = 1;
       }
    }
-   s_float_output = use_float_output;
-
    return true;
 }
 
@@ -2813,11 +2810,19 @@ void retro_run(void)
    }
 
    /* advance the deterministic frame clock (see its definition) by one
-    * fixed timestep before simulating the frame */
-   curtime += (int)framerate_ms;
-
-   /* TODO/FIXME - argument should be changed into float for better accuracy of fixed timestep */
-   Qcommon_Frame (framerate_ms);
+    * frame before simulating it: 1000 / framerate ms, what that leaves
+    * over carried on, so the frames come to a second exactly (16, 17, 17
+    * at 60). The clock is what the cinematics' sound is fed by: it has
+    * to keep the output's time. */
+   {
+      unsigned total = 1000 + frame_ms_carry;
+      unsigned msec  = total / (unsigned)framerate;
+      frame_ms_carry = total % (unsigned)framerate;
+      if (msec < 1)
+         msec = 1;
+      curtime += (int)msec;
+      Qcommon_Frame ((int)msec);
+   }
 
    if (shutdown_core)
       return;
@@ -2833,8 +2838,6 @@ void retro_unload_game(void)
     * valid until here, and the next game re-negotiates. */
    use_float_output     = 0;
    audio_batch_cb_float = NULL;
-   s_float_output       = 0;
-   snd_float_buffer     = NULL;
 }
 
 unsigned retro_get_region(void)
@@ -2888,164 +2891,53 @@ void retro_cheat_set(unsigned index, bool enabled, const char *code)
 }
 
 
-/* snddma.c */
+/* Sound out. The mixer (client/snd_mix.c) writes a frame of it straight
+ * into this, as 16-bit or as float pairs, whichever the frontend takes,
+ * and it goes to the frontend as it is. */
 #include "../client/snd_loc.h"
 
-static volatile int sound_initialized = 0;
-
-/* Music (OGG) playback volume, 0.0..1.0. Driven by the "music volume" slider
- * in the Options menu (cd_volume cvar) rather than a core option, and read
- * live by the mixer below. */
-static cvar_t *cd_volume = NULL;
-static int stop_audio = false;
-
-/* The engine paints a frame straight into these (dma.buffer and
- * snd_float_buffer), from their start; the music is mixed in on top and
- * they go to the frontend as they are. */
-static int16_t audio_out_buffer[AUDIO_BUFFER_SIZE];
-/* Float counterpart, used only when float output is negotiated. */
-static float   audio_out_buffer_f[AUDIO_BUFFER_SIZE];
+static union
+{
+   int16_t s16[AUDIO_BUFFER_SIZE];
+   float   f32[AUDIO_BUFFER_SIZE];
+} audio_out;
 
 static unsigned audio_batch_frames_max = AUDIO_BUFFER_SIZE >> 1;
-
+/* What audio_sample_rate / framerate leaves over, carried to the next
+ * frame: the frames handed over come to the rate exactly, whatever the
+ * two are. (Dropped, a 44.1 kHz core at 240 fps ran 0.4% short of what it
+ * told the frontend, which makes up for it by stretching, or cannot.) */
 static void audio_callback(void)
 {
-   /* Deterministic, frame-locked mixing: paint exactly one video frame's
-    * worth of audio (frame_samps stereo pairs) and submit it.  No DMA read
-    * cursor, no mix-ahead window, no wall-clock -- identical input yields
-    * identical output (run-ahead / rewind / netplay safe). */
-   unsigned frame_samps            = audio_sample_rate / framerate; /* stereo pairs */
-   unsigned audio_frames_remaining = frame_samps;
-   int16_t *audio_out_ptr          = audio_out_buffer;
+   unsigned total  = (unsigned)audio_sample_rate + audio_frames_carry;
+   unsigned frames = total / (unsigned)framerate;
+   unsigned done   = 0;
 
-   /* Float output path: produce normalized float, mix CD in float, and submit
-    * via the float batch callback. The engine transfers the paintbuffer as
-    * float when s_float_output is set (see S_TransferPaintBuffer), so the
-    * int16 buffer is not used here. */
-   if (use_float_output)
-   {
-      float *p_f;
+   audio_frames_carry = total % (unsigned)framerate;
+   if (frames > (AUDIO_BUFFER_SIZE >> 1))
+      frames = AUDIO_BUFFER_SIZE >> 1;
 
-      if (!sound_initialized || stop_audio)
-         memset(audio_out_buffer_f, 0, (frame_samps << 1) * sizeof(float));
-      else
-         S_PaintFrame((int)frame_samps);
-
-      CDAudio_MixF(audio_out_buffer_f, frame_samps, cd_volume ? cd_volume->value : 0.5f);
-
-      p_f = audio_out_buffer_f;
-      do
-      {
-         unsigned to_write =
-            (audio_frames_remaining > audio_batch_frames_max) ?
-            audio_batch_frames_max : audio_frames_remaining;
-         unsigned written = audio_batch_cb_float(p_f, to_write);
-
-         if ((written < to_write) && (written > 0))
-            audio_batch_frames_max = written;
-
-         audio_frames_remaining -= to_write;
-         p_f                    += to_write << 1;
-      }
-      while (audio_frames_remaining > 0);
-      return;
-   }
-
-   if (!sound_initialized || stop_audio)
-      memset(audio_out_buffer, 0, (frame_samps << 1) * sizeof(int16_t));
-   else
-      S_PaintFrame((int)frame_samps);
-
-   CDAudio_Mix(audio_out_buffer, frame_samps, cd_volume ? cd_volume->value : 0.5f);
+   S_Render(&audio_out, (int)frames, use_float_output != 0);
 
    /* At low framerates one frame can exceed the frontend's batch capacity,
     * so submit in chunks. */
-   audio_out_ptr = audio_out_buffer;
-   do
+   while (done < frames)
    {
-      unsigned audio_frames_to_write =
-         (audio_frames_remaining > audio_batch_frames_max) ?
-         audio_batch_frames_max : audio_frames_remaining;
-      unsigned audio_frames_written  =
-         audio_batch_cb(audio_out_ptr, audio_frames_to_write);
+      unsigned to_write = frames - done;
+      unsigned written;
 
-      if ((audio_frames_written < audio_frames_to_write) &&
-            (audio_frames_written > 0))
-         audio_batch_frames_max = audio_frames_written;
-
-      audio_frames_remaining -= audio_frames_to_write;
-      audio_out_ptr          += audio_frames_to_write << 1;
+      if (to_write > audio_batch_frames_max)
+         to_write = audio_batch_frames_max;
+      if (use_float_output)
+         written = (unsigned)audio_batch_cb_float(audio_out.f32 + done * 2, to_write);
+      else
+         written = (unsigned)audio_batch_cb(audio_out.s16 + done * 2, to_write);
+      if (written < to_write && written > 0)
+         audio_batch_frames_max = written;
+      done += to_write;
    }
-   while (audio_frames_remaining > 0);
 }
 
-
-qboolean SNDDMA_Init(void)
-{
-   sound_initialized = 0;
-
-   /* Force Quake to use our settings */
-   Cvar_SetValue( "s_khz", audio_sample_rate );
-
-   /* Fill the audio DMA information block */
-   dma.samplebits       = 16;
-   dma.speed            = audio_sample_rate;
-   dma.channels         = 2;
-   dma.samples          = AUDIO_BUFFER_SIZE;
-   dma.samplepos        = 0;
-   dma.buffer           = (byte *)audio_out_buffer;
-
-   /* Persisted music volume, set from the "music volume" Options-menu slider.
-    * 0.0..1.0; default 50%. */
-   cd_volume            = Cvar_Get("cd_volume", "0.5", CVAR_ARCHIVE);
-
-   /* Float output buffer (used only when float output was negotiated). Hand the
-    * engine its pointer and clear it; s_float_output is (re)asserted from the
-    * negotiation result so a reload picks up the current frontend. */
-   snd_float_buffer     = audio_out_buffer_f;
-   s_float_output       = use_float_output;
-   memset(audio_out_buffer_f, 0, sizeof(audio_out_buffer_f));
-
-   /* Clear stale samples so a re-load does not play back the previous
-    * session's audio. */
-   memset(audio_out_buffer, 0, sizeof(audio_out_buffer));
-
-   sound_initialized    = 1;
-
-   return true;
-}
-
-int SNDDMA_GetDMAPos(void)
-{
-   /* Unused under deterministic frame-locked mixing; kept for API
-    * compatibility. */
-   return 0;
-}
-
-void SNDDMA_Shutdown(void)
-{
-   if(!sound_initialized)
-      return;
-
-   stop_audio = true;
-
-   sound_initialized = 0;
-}
-
-/*
-   ==============
-   SNDDMA_Submit
-
-   Send sound to device if buffer isn't really the dma buffer
-   ===============
- */
-void SNDDMA_Submit(void)
-{
-}
-
-void SNDDMA_BeginPainting(void)
-{    
-}
 
 /* vid.c */
 

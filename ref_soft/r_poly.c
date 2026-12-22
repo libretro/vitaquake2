@@ -56,6 +56,10 @@ static void R_DrawPoly( qboolean iswater );
 /*
 ** R_DrawSpanletOpaque
 */
+/* The spans' steps count on wrapping: a polygon edge-on has gradients
+ * that leave an int */
+#define SPAN_STEP(x, y) ((x) = (int)((unsigned)(x) + (unsigned)(y)))
+
 void R_DrawSpanletOpaque( void )
 {
 	unsigned btemp;
@@ -77,11 +81,11 @@ void R_DrawSpanletOpaque( void )
 			}
 		}
 
-		s_spanletvars.izi += s_spanletvars.izistep;
+		SPAN_STEP(s_spanletvars.izi, s_spanletvars.izistep);
 		s_spanletvars.pdest++;
 		s_spanletvars.pz++;
-		s_spanletvars.s += s_spanletvars.sstep;
-		s_spanletvars.t += s_spanletvars.tstep;
+		SPAN_STEP(s_spanletvars.s, s_spanletvars.sstep);
+		SPAN_STEP(s_spanletvars.t, s_spanletvars.tstep);
 	} while (--s_spanletvars.spancount > 0);
 }
 
@@ -281,11 +285,11 @@ void R_DrawSpanletTurbulentBlended66( void )
 		if ( *s_spanletvars.pz <= ( s_spanletvars.izi >> 16 ) )
 			*s_spanletvars.pdest = vid.alphamap[btemp*256+SW_ResolveBlendDest(s_spanletvars.pdest)];
 
-		s_spanletvars.izi += s_spanletvars.izistep;
+		SPAN_STEP(s_spanletvars.izi, s_spanletvars.izistep);
 		s_spanletvars.pdest++;
 		s_spanletvars.pz++;
-		s_spanletvars.s += s_spanletvars.sstep;
-		s_spanletvars.t += s_spanletvars.tstep;
+		SPAN_STEP(s_spanletvars.s, s_spanletvars.sstep);
+		SPAN_STEP(s_spanletvars.t, s_spanletvars.tstep);
 
 	} while ( --s_spanletvars.spancount > 0 );
 }
@@ -305,11 +309,11 @@ void R_DrawSpanletTurbulentBlended33( void )
 		if ( *s_spanletvars.pz <= ( s_spanletvars.izi >> 16 ) )
 			*s_spanletvars.pdest = vid.alphamap[btemp+SW_ResolveBlendDest(s_spanletvars.pdest)*256];
 
-		s_spanletvars.izi += s_spanletvars.izistep;
+		SPAN_STEP(s_spanletvars.izi, s_spanletvars.izistep);
 		s_spanletvars.pdest++;
 		s_spanletvars.pz++;
-		s_spanletvars.s += s_spanletvars.sstep;
-		s_spanletvars.t += s_spanletvars.tstep;
+		SPAN_STEP(s_spanletvars.s, s_spanletvars.sstep);
+		SPAN_STEP(s_spanletvars.t, s_spanletvars.tstep);
 
 	} while ( --s_spanletvars.spancount > 0 );
 }
@@ -338,11 +342,11 @@ void R_DrawSpanlet33( void )
 			}
 		}
 
-		s_spanletvars.izi += s_spanletvars.izistep;
+		SPAN_STEP(s_spanletvars.izi, s_spanletvars.izistep);
 		s_spanletvars.pdest++;
 		s_spanletvars.pz++;
-		s_spanletvars.s += s_spanletvars.sstep;
-		s_spanletvars.t += s_spanletvars.tstep;
+		SPAN_STEP(s_spanletvars.s, s_spanletvars.sstep);
+		SPAN_STEP(s_spanletvars.t, s_spanletvars.tstep);
 	} while (--s_spanletvars.spancount > 0);
 }
 
@@ -355,7 +359,7 @@ void R_DrawSpanletConstant33( void )
 			*s_spanletvars.pdest = vid.alphamap[r_polyblendcolor+SW_ResolveBlendDest(s_spanletvars.pdest)*256];
 		}
 
-		s_spanletvars.izi += s_spanletvars.izistep;
+		SPAN_STEP(s_spanletvars.izi, s_spanletvars.izistep);
 		s_spanletvars.pdest++;
 		s_spanletvars.pz++;
 	} while (--s_spanletvars.spancount > 0);
@@ -385,11 +389,11 @@ void R_DrawSpanlet66( void )
 			}
 		}
 
-		s_spanletvars.izi += s_spanletvars.izistep;
+		SPAN_STEP(s_spanletvars.izi, s_spanletvars.izistep);
 		s_spanletvars.pdest++;
 		s_spanletvars.pz++;
-		s_spanletvars.s += s_spanletvars.sstep;
-		s_spanletvars.t += s_spanletvars.tstep;
+		SPAN_STEP(s_spanletvars.s, s_spanletvars.sstep);
+		SPAN_STEP(s_spanletvars.t, s_spanletvars.tstep);
 	} while (--s_spanletvars.spancount > 0);
 }
 
@@ -475,8 +479,8 @@ void R_DrawSpanlet66Stipple( void )
 		if ( r_polydesc.stipple_parity ^ ( s_spanletvars.u & 1 ) )
 		{
 			izi += s_spanletvars.izistep;
-			s_spanletvars.s += s_spanletvars.sstep;
-			s_spanletvars.t += s_spanletvars.tstep;
+			SPAN_STEP(s_spanletvars.s, s_spanletvars.sstep);
+			SPAN_STEP(s_spanletvars.t, s_spanletvars.tstep);
 
 			pdest++;
 			pz++;
@@ -500,8 +504,8 @@ void R_DrawSpanlet66Stipple( void )
 			}
 			
 			izi             += s_spanletvars.izistep_times_2;
-			s_spanletvars.s += s_spanletvars.sstep;
-			s_spanletvars.t += s_spanletvars.tstep;
+			SPAN_STEP(s_spanletvars.s, s_spanletvars.sstep);
+			SPAN_STEP(s_spanletvars.t, s_spanletvars.tstep);
 			
 			pdest += 2;
 			pz    += 2;
@@ -525,8 +529,8 @@ void R_DrawSpanlet66Stipple( void )
 			}
 			
 			izi             += s_spanletvars.izistep;
-			s_spanletvars.s += s_spanletvars.sstep;
-			s_spanletvars.t += s_spanletvars.tstep;
+			SPAN_STEP(s_spanletvars.s, s_spanletvars.sstep);
+			SPAN_STEP(s_spanletvars.t, s_spanletvars.tstep);
 			
 			pdest++;
 			pz++;

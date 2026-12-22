@@ -41,8 +41,7 @@ void CDAudio_Play(int track, qboolean looping);
 void CDAudio_Stop(void);
 void CDAudio_Update(void);
 
-void CDAudio_Mix(int16_t *buffer, size_t num_frames, float volume);
-void CDAudio_MixF(float *buffer, size_t num_frames, float volume);
+int  CDAudio_Paint(int *acc, int frames, int gain);
 qboolean CDAudio_Playing(void);
 
 #endif

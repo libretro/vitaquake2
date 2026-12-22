@@ -75,6 +75,27 @@ plaque). Such a frame is submitted and not handed over
 (`frame_end(..., false)`), and no backend clears a target before the first
 thing drawn into it: the frontend may still be showing it.
 
+### Sound
+
+`client/snd_*.c`. Effects are resampled once, when a level registers them,
+to 16-bit mono at the output's rate (`snd_sample.c`; one already at that
+rate is played from the file's own memory). A frame is mixed from them,
+and from the streams music and cinematics are decoded into
+(`snd_resample.c`), into one accumulator and written from it into the
+buffer `libretro.c` lends, as 16-bit or float: no buffer is copied to
+another, and nothing is allocated in play - a player model's sounds are
+resolved at registration, not at the first cry.
+
+Nothing steps. A voice's gain moves to where the listener now hears it
+over the frame; a voice that is cut off, replaced or runs out leaves what
+it was putting out to fall away (`S_DeclickAdd`); looping entity sounds
+keep their voice and fade in and out; the loading plaque fades the output.
+Every frame hands over its exact share of the sample rate and advances the
+clock by its exact share of a second, the remainders carried. The 16-bit
+output is rounded with dither, never cut off. `tools/rhitest`'s hosts
+measure the largest step in ten seconds of the test room's tones
+(`audio_check.h`), and `tools/codectest` the resampler, streams and output.
+
 ### Zero-copy
 
 Geometry is written once, into the memory the GPU reads: every backend

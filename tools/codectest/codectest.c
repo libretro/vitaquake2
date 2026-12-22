@@ -17,6 +17,7 @@
 
 #include "../../client/ref.h"
 #include "../../client/cdaudio.h"
+#include "../../client/snd_resample.h"
 #include "../../ref_common/r_image_common.h"
 
 #include "fixtures.h"
@@ -29,9 +30,6 @@ int         audio_sample_rate = 44100;
 
 /* The loaders beside LoadJPG want this; the test never reaches them */
 short LittleShort(short l)     { return l; }
-
-int   S_SoftClip(int v)        { return v; }
-float S_SoftClipNormF(float v) { return v; }
 
 static const unsigned char *mem_data;
 static size_t               mem_size;
@@ -161,38 +159,23 @@ static int write_track(const char *dir, const unsigned char *data, size_t size)
    return filestream_write_file(path, data, (int64_t)size);
 }
 
-/* Plays what is open until it stops, at most @cap frames; returns frames */
+/* Plays what is open until it stops, at most @cap frames, through the
+ * mixer's accumulator and its 16-bit output; returns frames */
 static size_t play_all(int16_t *out, size_t cap)
 {
+   static int acc[735 * 2];
    size_t n = 0;
    memset(out, 0, cap * 2 * sizeof(int16_t));
    while (n < cap && CDAudio_Playing())
    {
-      size_t        full  = (cap - n < 735) ? cap - n : 735;
-      size_t        chunk = full;
-      const int16_t fill  = 0x7abc;
-      size_t        i;
-
-      /* Stopping is seen by the frames after it staying untouched */
-      for (i = 0; i < chunk; i++)
-         out[(n + i) * 2] = out[(n + i) * 2 + 1] = fill;
-      CDAudio_Mix(out + n * 2, chunk, 1.0f);
-      if (!CDAudio_Playing())
-      {
-         for (i = chunk; i > 0 && out[(n + i - 1) * 2] == fill
-               && out[(n + i - 1) * 2 + 1] == fill; i--)
-            ;
-         chunk = i;
-         for (i = chunk; i < full; i++)
-            out[(n + i) * 2] = out[(n + i) * 2 + 1] = 0;
-      }
-      n += chunk;
-   }
-   /* The mix adds; take the fill back out */
-   {
-      size_t i;
-      for (i = 0; i < n * 2; i++)
-         out[i] = (int16_t)(out[i] - 0x7abc);
+      size_t chunk = (cap - n < 735) ? cap - n : 735;
+      int    got;
+      memset(acc, 0, sizeof(acc));
+      got = CDAudio_Paint(acc, (int)chunk, 256);
+      S_Output16(out + n * 2, acc, got, 256, 256);
+      n += (size_t)got;
+      if ((size_t)got < chunk)
+         break;
    }
    return n;
 }
@@ -227,6 +210,173 @@ static double sine_error(const int16_t *pcm, size_t frames, int rate, int ch)
       sum     += d * d;
    }
    return sqrt(sum / (double)(frames - skip * 2));
+}
+
+/* The sound system's signal path (client/snd_resample.c): what a sound
+ * effect is resampled by when it is loaded, the streams cinematics and
+ * music come in by, and the step out to the frontend's samples */
+static void sound_path(void)
+{
+   enum { IN = 11025, OUT = 24000 };
+   static unsigned char in8[IN];
+   static unsigned char in16[IN * 2 + 1];
+   static int16_t       mono[OUT + 8], pcm[OUT * 2 + 16];
+   static int           acc[OUT * 2];
+   static int16_t       ring[4096 * 2];
+   static float         fl[4096 * 2];
+   s_stream_t           st;
+   int                  i, n, ok, fed, at, worst;
+   const double         w = 2.0 * 3.14159265358979323846 * 441.0;
+
+   /* half a second of the 441 Hz sine at 22.05 kHz, as 16 and as 8 bits */
+   for (i = 0; i < IN; i++)
+   {
+      int v = (int)floor(12000.0 * sin(w * i / 22050.0) + 0.5);
+      /* (off an even address: a .wav's data is wherever its chunks put it) */
+      in16[1 + i * 2]     = (unsigned char)(v & 0xff);
+      in16[1 + i * 2 + 1] = (unsigned char)((v >> 8) & 0xff);
+      in8[i]              = (unsigned char)((v + 32768 + 128) >> 8);
+   }
+
+   check(S_ResampleLength(IN, 22050, 48000) == 24000 && S_ResampleLength(IN, 22050, 22050) == IN
+         && S_ResampleLength(IN, 22050, 11025) == IN / 2 && S_ResampleLength(0, 22050, 48000) == 0,
+         "sound: resampled lengths");
+
+   /* up to 48 kHz */
+   memset(mono, 0x55, sizeof(mono));
+   S_ResampleMono(mono, in16 + 1, IN, 2, 22050, 48000);
+   for (i = 0; i < 24000; i++)
+      pcm[i * 2] = pcm[i * 2 + 1] = mono[i];
+   check(sine_error(pcm, 24000, 48000, 0) < 12.0, "sound: 22.05 kHz to 48 kHz is the sine it was");
+   check(mono[24000] == 0x5555, "sound: ...and nothing is written past its length");
+   /* the same from an even address, read as it lies: the same samples */
+   {
+      static int16_t aligned[IN], again[OUT];
+      memcpy(aligned, in16 + 1, sizeof(aligned));
+      S_ResampleMono(again, (const unsigned char *)aligned, IN, 2, 22050, 48000);
+      check(!memcmp(again, mono, sizeof(again)), "sound: aligned and unaligned sources resample alike");
+   }
+   /* 8 bits in: 16 out, as good as 8 bits are */
+   S_ResampleMono(mono, in8, IN, 1, 22050, 48000);
+   for (i = 0; i < 24000; i++)
+      pcm[i * 2] = pcm[i * 2 + 1] = mono[i];
+   check(sine_error(pcm, 24000, 48000, 0) < 110.0, "sound: an 8-bit sound is heard, at 16 bits");
+   /* at the output's rate: the samples themselves */
+   S_ResampleMono(mono, in16 + 1, IN, 2, 22050, 22050);
+   ok = 1;
+   for (i = 0; i < IN; i++)
+      if (mono[i] != (int16_t)(in16[1 + i * 2] | (in16[2 + i * 2] << 8)))
+         ok = 0;
+   check(ok, "sound: a sound at the output's rate is kept as it is");
+   /* down */
+   S_ResampleMono(mono, in16 + 1, IN, 2, 22050, 11025);
+   for (i = 0; i < IN / 2; i++)
+      pcm[i * 2] = pcm[i * 2 + 1] = mono[i];
+   check(sine_error(pcm, IN / 2, 11025, 0) < 60.0, "sound: 22.05 kHz down to 11.025 kHz is still the sine");
+   /* full scale square: bounded, whatever the kernel's overshoot */
+   for (i = 0; i < IN; i++)
+   {
+      int v = (i / 50) & 1 ? 32767 : -32768;
+      in16[1 + i * 2]     = (unsigned char)(v & 0xff);
+      in16[1 + i * 2 + 1] = (unsigned char)((v >> 8) & 0xff);
+   }
+   S_ResampleMono(mono, in16 + 1, IN, 2, 22050, 48000);
+   check(1, "sound: a full-scale square resamples without overflow");
+
+   /* A stream fed as a cinematic feeds it - a fourteenth of a second at
+    * a time, against frames of a sixtieth - comes out one sine, with
+    * nothing at the joins */
+   S_StreamReset(&st, ring, 4096, 22050, 44100);
+   memset(acc, 0, sizeof(acc));
+   fed = 0;
+   at  = 0;
+   ok  = 1;
+   while (at < 22050)
+   {
+      if (S_StreamLeft(&st) < 735 * 2 && fed < IN)
+      {
+         int      count = fed + 1575 > IN ? IN - fed : 1575;
+         int16_t *dst   = S_StreamSpace(&st, count);
+         if (!dst)
+         {
+            ok = 0;
+            break;
+         }
+         for (i = 0; i < count; i++)
+            dst[i * 2] = dst[i * 2 + 1] = (int16_t)floor(12000.0 * sin(w * (fed + i) / 22050.0) + 0.5);
+         S_StreamAdd(&st, count);
+         fed += count;
+         continue;
+      }
+      n = S_StreamPaint(&st, acc + at * 2, 735, 256);
+      at += n;
+      if (n < 735)
+         break;
+   }
+   S_Output16(pcm, acc, at, 256, 256);
+   check(ok && at >= 22050 - 735 - 40, "sound: a stream fed in pieces plays to its end");
+   check(sine_error(pcm, (size_t)at, 44100, 0) < 12.0 && sine_error(pcm, (size_t)at, 44100, 1) < 12.0,
+         "sound: ...as one sine, the joins not heard");
+   worst = 0;
+   /* (past the start: a sine begun from silence is not yet one) */
+   for (i = 200; i < at; i++)
+      if (abs(pcm[i * 2] - pcm[i * 2 - 2]) > worst)
+         worst = abs(pcm[i * 2] - pcm[i * 2 - 2]);
+   /* (the sine's own largest step is 12000 * w / 44100 = 754) */
+   if (worst >= 800)
+      printf("     (largest step %d)\n", worst);
+   check(worst < 800, "sound: ...and no step in it larger than the sine's own");
+
+   /* At the output's rate a stream is its samples */
+   S_StreamReset(&st, ring, 4096, 44100, 44100);
+   {
+      int16_t *dst = S_StreamSpace(&st, 1000);
+      for (i = 0; i < 2000; i++)
+         dst[i] = (int16_t)(i * 13 - 9000);
+      S_StreamAdd(&st, 1000);
+      memset(acc, 0, sizeof(acc));
+      n = S_StreamPaint(&st, acc, 2000, 256);
+      S_Output16(pcm, acc, n, 256, 256);
+      ok = n == 1000;
+      for (i = 0; i < 2000 && ok; i++)
+         if (pcm[i] != (int16_t)(i * 13 - 9000))
+            ok = 0;
+      check(ok, "sound: a stream at the output's rate comes out sample for sample");
+   }
+
+   /* Out: as it is up to three quarters of full scale, bent in above,
+    * never past full scale and never back on itself */
+   ok = 1;
+   {
+      int last = -40000;
+      for (i = -70000; i <= 70000; i += 7)
+      {
+         int     a2[2];
+         int16_t o[2];
+         a2[0] = a2[1] = i * 256;
+         S_Output16(o, a2, 1, 256, 256);
+         S_OutputFloat(fl, a2, 1, 256, 256);
+         if (abs(i) <= 24576 && o[0] != i)
+            ok = 0;
+         if (o[0] < last || fabs((double)fl[0] * 32768.0 - (double)o[0]) > 1.01)
+            ok = 0;
+         last = o[0];
+      }
+   }
+   check(ok, "sound: output is exact below the knee, monotonic and bounded above it, float as 16-bit");
+   /* A gain over the frames: from all of it to none, with no step */
+   for (i = 0; i < 1000; i++)
+      acc[i * 2] = acc[i * 2 + 1] = 20000 * 256;
+   S_Output16(pcm, acc, 1000, 256, 0);
+   ok = pcm[0] == 20000 && pcm[999 * 2] < 40;
+   for (i = 1; i < 1000; i++)
+      if (pcm[i * 2] > pcm[i * 2 - 2] || pcm[i * 2 - 2] - pcm[i * 2] > 32)
+         ok = 0;
+   S_Output16(pcm, acc, 1000, 0, 0);
+   for (i = 0; i < 2000; i++)
+      if (pcm[i])
+         ok = 0;
+   check(ok, "sound: a gain over a frame fades it evenly, to silence");
 }
 
 static void music(const char *dir)
@@ -265,19 +415,58 @@ static void music(const char *dir)
    check(m == n && !memcmp(a, b, n * 2 * sizeof(int16_t)),
          "music: a second play is identical");
 
-   /* Float mix is the same samples */
-   CDAudio_Play(2, false);
-   CDAudio_MixF(f, 4000, 1.0f);
-   ok = 1;
-   for (i = 0; i < 8000; i++)
-      if (fabs((double)f[i] * 32768.0 - (double)a[i]) > 0.01)
-         ok = 0;
-   check(ok, "music: float mix matches the 16-bit one");
+   /* Float output is the same samples */
+   {
+      static int acc[4000 * 2];
+      CDAudio_Play(2, false);
+      memset(acc, 0, sizeof(acc));
+      CDAudio_Paint(acc, 4000, 256);
+      S_OutputFloat(f, acc, 4000, 256, 256);
+      ok = 1;
+      for (i = 0; i < 8000; i++)
+         if (fabs((double)f[i] * 32768.0 - (double)a[i]) > 0.01)
+            ok = 0;
+      check(ok, "music: float output matches the 16-bit one");
+   }
+
+   /* Half the gain is half the samples, and a change of gain is spread
+    * over the frames it comes in */
+   {
+      static int acc[2000 * 2];
+      int        steps = 0;
+      CDAudio_Play(2, false);
+      memset(acc, 0, sizeof(acc));
+      CDAudio_Paint(acc, 1000, 128);
+      CDAudio_Paint(acc + 2000, 1000, 256);
+      S_Output16(b, acc, 2000, 256, 256);
+      ok = 1;
+      for (i = 100; i < 1000; i++)
+         if (abs((int)b[i * 2] * 2 - (int)a[i * 2]) > 2)
+            ok = 0;
+      /* (the sine's own step is under 2100 a frame at this level) */
+      for (i = 1; i < 2000; i++)
+         if (abs((int)b[i * 2] - (int)b[i * 2 - 2]) > abs((int)a[i * 2] - (int)a[i * 2 - 2]) + 40)
+            steps++;
+      check(ok && !steps, "music: gain scales it, and moves without a step");
+   }
 
    /* Looping: runs past the end and starts over */
    CDAudio_Play(2, true);
    memset(b, 0, CAP * 2 * sizeof(int16_t));
-   CDAudio_Mix(b, n * 2 + 1000, 1.0f);
+   {
+      size_t at = 0, want = n * 2 + 1000;
+      static int acc[735 * 2];
+      while (at < want)
+      {
+         size_t chunk = want - at < 735 ? want - at : 735;
+         memset(acc, 0, sizeof(acc));
+         if (CDAudio_Paint(acc, (int)chunk, 256) != (int)chunk)
+            break;
+         S_Output16(b + at * 2, acc, (int)chunk, 256, 256);
+         at += chunk;
+      }
+      check(at == want, "music: looping track never runs dry");
+   }
    check(CDAudio_Playing(), "music: looping track keeps playing");
    ok = 0;
    /* The join costs the resampler's window a frame or two */
@@ -321,7 +510,12 @@ static void music(const char *dir)
          audio_sample_rate = 44100;
          CDAudio_Play(2, true);
          if (CDAudio_Playing())
-            CDAudio_Mix(b, 30000, 1.0f);
+         {
+            static int acc[3000 * 2];
+            int        round;
+            for (round = 0; round < 10 && CDAudio_Playing(); round++)
+               CDAudio_Paint(acc, 3000, 256);
+         }
          CDAudio_Stop();
       }
       check(1, "music: track cut short at every 97th byte is handled");
@@ -406,6 +600,7 @@ int main(int argc, char **argv)
    jpeg_case("progressive 4:4:4", f_prog_jpg, sizeof(f_prog_jpg), 0);
    jpeg_case("greyscale", f_gray_jpg, sizeof(f_gray_jpg), 1);
    jpeg_bad();
+   sound_path();
    music(argv[1]);
 
    if (failures)

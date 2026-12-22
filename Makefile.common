@@ -55,9 +55,10 @@ CLIENT = \
 	$(CORE_DIR)/client/menu.c \
 	$(CORE_DIR)/client/console.c \
 	$(CORE_DIR)/client/keys.c \
-	$(CORE_DIR)/client/snd_dma.c \
-	$(CORE_DIR)/client/snd_mem.c \
+	$(CORE_DIR)/client/snd_main.c \
 	$(CORE_DIR)/client/snd_mix.c \
+	$(CORE_DIR)/client/snd_resample.c \
+	$(CORE_DIR)/client/snd_sample.c \
 	$(CORE_DIR)/client/qmenu.c \
 	$(CORE_DIR)/client/cl_newfx.c
 

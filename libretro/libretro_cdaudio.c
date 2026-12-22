@@ -7,11 +7,13 @@
 #include <string/stdstring.h>
 
 /* rvorbis' s16 read is fixed-point from the inverse MDCT on, so the
- * music path stays int16 end to end (decode, resample and mix). */
+ * music path stays int16 end to end: decoded straight into the stream the
+ * mixer resamples it out of (client/snd_resample.h). */
 #include <formats/rvorbis.h>
 
 #include "../game/q_shared.h"
 #include "../client/cdaudio.h"
+#include "../client/snd_resample.h"
 
 extern char g_music_dir[1024];
 extern bool cdaudio_enabled;
@@ -19,32 +21,19 @@ extern bool cdaudio_enabled;
  * "Sound Samplerate (Hint)" core option); the OGG stream is resampled to it. */
 extern int audio_sample_rate;
 
-/* Shared soft clipper from the SFX mixer (client/snd_mix.c). */
-extern int S_SoftClip(int v);
-extern float S_SoftClipNormF(float v);
-
-/* ------------------------------------------------------------------ */
-/* Streaming decode + 16.16 fixed-point cubic resample state          */
-/* ------------------------------------------------------------------ */
-#define CD_DEC_FRAMES 2048
+/* What is decoded and not yet played, and the resampler's reach back:
+ * a frame of output's worth is decoded at a time */
+#define CD_PAIRS 8192
 
 static rvorbis       *cd_vf      = NULL;
 static void          *cd_file    = NULL;   /* owned ogg bytes */
 static bool           cd_playing = false;
 static bool           cd_loop    = false;
 static bool           cd_mono    = false;
+static bool           cd_ended   = false;  /* decoded to its end */
 
-static int16_t        cd_dec[CD_DEC_FRAMES * 2]; /* decoded, expanded to stereo */
-static int            cd_dec_n   = 0;
-static int            cd_dec_i   = 0;
-
-static uint32_t       cd_step    = 0x10000;      /* src_rate / out_rate, 16.16 */
-static uint32_t       cd_frac    = 0;
-static int16_t        cd_s0[2]   = {0, 0};        /* 4-tap window for cubic resample; */
-static int16_t        cd_s1[2]   = {0, 0};        /* the active segment is cd_s1 -> cd_s2, */
-static int16_t        cd_s2[2]   = {0, 0};        /* with cd_s0 / cd_s3 as the outer taps. */
-static int16_t        cd_s3[2]   = {0, 0};
-static bool           cd_primed  = false;
+static int16_t        cd_buf[CD_PAIRS * 2];
+static s_stream_t     cd_stream;
 
 static void cd_close(void)
 {
@@ -52,123 +41,29 @@ static void cd_close(void)
       rvorbis_close(cd_vf);
    cd_vf      = NULL;
    cd_playing = false;
-   cd_primed  = false;
-   cd_dec_n   = cd_dec_i = 0;
-   cd_frac    = 0;
+   cd_ended   = false;
    if (cd_file)
       free(cd_file);
    cd_file    = NULL;
 }
 
-/* Decode the next block into cd_dec as stereo; returns frames.  The
+/* Decodes up to @pairs into @dst as stereo; returns how many.  The
  * decoder copies channels across and leaves the rest silent, so a mono
  * stream is read as one channel and spread here; of more than two, the
  * first two are taken. */
-static int cd_decode(void)
+static int cd_decode(int16_t *dst, int pairs)
 {
    int frames, k;
 
    if (cd_mono)
    {
-      frames = rvorbis_get_samples_s16_interleaved(cd_vf, 1,
-            cd_dec, CD_DEC_FRAMES);
+      frames = rvorbis_get_samples_s16_interleaved(cd_vf, 1, dst, pairs);
       for (k = frames - 1; k >= 0; k--)
-         cd_dec[k * 2] = cd_dec[k * 2 + 1] = cd_dec[k];
+         dst[k * 2] = dst[k * 2 + 1] = dst[k];
    }
    else
-      frames = rvorbis_get_samples_s16_interleaved(cd_vf, 2,
-            cd_dec, CD_DEC_FRAMES * 2);
+      frames = rvorbis_get_samples_s16_interleaved(cd_vf, 2, dst, pairs * 2);
    return frames;
-}
-
-/* Pull one stereo source frame; returns 0 when the stream ends (no loop). */
-static int cd_pull(int16_t out[2])
-{
-   while (cd_dec_i >= cd_dec_n)
-   {
-      int frames;
-
-      if (!cd_vf)
-         return 0;
-
-      frames = cd_decode();
-      if (frames <= 0 && cd_loop)
-      {
-         rvorbis_seek_start(cd_vf);
-         frames = cd_decode();
-      }
-      if (frames <= 0)
-         return 0;
-
-      cd_dec_n = frames;
-      cd_dec_i = 0;
-   }
-
-   out[0] = cd_dec[cd_dec_i * 2];
-   out[1] = cd_dec[cd_dec_i * 2 + 1];
-   cd_dec_i++;
-   return 1;
-}
-
-/* Catmull-Rom cubic across the 4-tap window (cd_s0..cd_s3) at the current
- * 16.16 fractional position; the active segment is cd_s1 -> cd_s2. This is a
- * higher-order reconstruction than linear interpolation, so upsampling this
- * (full-bandwidth) music source keeps the low/mid band - where the musical
- * energy sits - far more accurate. Integer throughout; result is clamped to
- * int16 since a cubic can overshoot the sample range on sharp transitions. */
-static void cd_interp(int res[2])
-{
-   int     ch;
-   int64_t f = cd_frac;
-
-   for (ch = 0; ch < 2; ch++)
-   {
-      int64_t im1 = cd_s0[ch];
-      int64_t i0  = cd_s1[ch];
-      int64_t i1  = cd_s2[ch];
-      int64_t i2  = cd_s3[ch];
-      int64_t a   = i1 - im1;
-      int64_t b   = 2*im1 - 5*i0 + 4*i1 - i2;
-      int64_t c   = 3*(i0 - i1) + i2 - im1;
-      int64_t inner = b + ((c * f) >> 16);
-      int64_t mid   = a + ((inner * f) >> 16);
-      int64_t outer = (mid * f) >> 16;
-      int     v     = (int)(i0 + (outer >> 1));   /* i0 + 0.5*f*(a+f*(b+f*c)) */
-
-      if (v >  32767) v =  32767;
-      else if (v < -32768) v = -32768;
-      res[ch] = v;
-   }
-}
-
-/* Slide the window forward one source frame, pulling a fresh sample into
- * cd_s3. Returns 0 at end of stream. */
-static int cd_advance(void)
-{
-   cd_s0[0] = cd_s1[0]; cd_s0[1] = cd_s1[1];
-   cd_s1[0] = cd_s2[0]; cd_s1[1] = cd_s2[1];
-   cd_s2[0] = cd_s3[0]; cd_s2[1] = cd_s3[1];
-   return cd_pull(cd_s3);
-}
-
-/* Fill the window to start playback. cd_s0 holds the first sample (nothing
- * precedes the stream start); a stream shorter than the window duplicates the
- * last sample into the trailing tap. Returns 0 if there is nothing to play. */
-static int cd_prime(void)
-{
-   if (!cd_pull(cd_s1))
-      return 0;
-   cd_s0[0] = cd_s1[0]; cd_s0[1] = cd_s1[1];
-   if (!cd_pull(cd_s2))
-      return 0;
-   if (!cd_pull(cd_s3))
-   {
-      cd_s3[0] = cd_s2[0];
-      cd_s3[1] = cd_s2[1];
-   }
-   cd_frac   = 0;
-   cd_primed = true;
-   return 1;
 }
 
 int CDAudio_Init(void)
@@ -191,7 +86,6 @@ void CDAudio_Play(int track, qboolean looping)
    rvorbis_info vi;
    int          err           = 0;
    long         rate;
-   uint64_t     step;
 
    cd_close();
 
@@ -237,16 +131,16 @@ void CDAudio_Play(int track, qboolean looping)
    vi      = rvorbis_get_info(cd_vf);
    cd_mono = (vi.channels == 1);
    rate = (vi.sample_rate > 0) ? (long)vi.sample_rate : audio_sample_rate;
+   /* (more than four times the output's rate is not music) */
+   if (rate > (long)audio_sample_rate * 4)
+   {
+      cd_close();
+      return;
+   }
 
-   /* 16.16 resample step, clamped to keep the interpolation arithmetic sane */
-   step    = ((uint64_t)rate << 16) / audio_sample_rate;
-   cd_step = (step == 0) ? 1u :
-             (step > 0x00400000u ? 0x00400000u : (uint32_t)step);
-
+   S_StreamReset(&cd_stream, cd_buf, CD_PAIRS, (int)rate, audio_sample_rate);
    cd_loop    = (looping != false);
-   cd_frac    = 0;
-   cd_primed  = false;
-   cd_dec_n   = cd_dec_i = 0;
+   cd_ended   = false;
    cd_playing = true;
 }
 
@@ -259,113 +153,53 @@ void CDAudio_Update(void)
 {
 }
 
-void CDAudio_Mix(int16_t *buffer, size_t num_frames, float volume)
+/* Adds @frames of the track to @acc (snd_resample.h's accumulator) at
+ * @gain (0-256); returns how many it had. What they take is decoded now,
+ * into the stream, and no more. */
+int CDAudio_Paint(int *acc, int frames, int gain)
 {
-   size_t n;
-   int    vol;
+   int need, n;
 
-   if (!cd_playing || !buffer || num_frames == 0)
-      return;
+   if (!cd_playing || !acc || frames <= 0)
+      return 0;
 
-   vol = (int)(volume * 256.0f);   /* 8.8 fixed master gain (one scalar) */
-   if (vol <= 0)
-      return;
-
-   if (!cd_primed)
+   need = S_StreamNeed(&cd_stream, frames);
+   while (need > 0 && !cd_ended)
    {
-      if (!cd_prime())
+      int16_t *dst = S_StreamSpace(&cd_stream, need);
+      int      got;
+
+      if (!dst)
+         break;
+      got = cd_decode(dst, need);
+      if (got <= 0 && cd_loop)
       {
-         cd_close();
-         return;
+         rvorbis_seek_start(cd_vf);
+         got = cd_decode(dst, need);
       }
-   }
-
-   for (n = 0; n < num_frames; n++)
-   {
-      int s[2];
-      int l, r;
-
-      cd_interp(s);
-      l = s[0];
-      r = s[1];
-
-      cd_frac += cd_step;
-      while (cd_frac >= 0x10000)
+      if (got <= 0)
       {
-         if (!cd_advance())
+         /* the end: silence behind it for the resampler's reach */
+         cd_ended = true;
+         if (cd_stream.step != 0x10000u)
          {
-            l = (l * vol) >> 8;
-            r = (r * vol) >> 8;
-            buffer[n * 2]     = (int16_t)S_SoftClip((int)buffer[n * 2]     + l);
-            buffer[n * 2 + 1] = (int16_t)S_SoftClip((int)buffer[n * 2 + 1] + r);
-            cd_close();
-            return;
+            dst = S_StreamSpace(&cd_stream, S_STREAM_PAD);
+            if (dst)
+            {
+               memset(dst, 0, S_STREAM_PAD * 2 * sizeof(int16_t));
+               S_StreamAdd(&cd_stream, S_STREAM_PAD);
+            }
          }
-         cd_frac -= 0x10000;
+         break;
       }
-
-      l = (l * vol) >> 8;
-      r = (r * vol) >> 8;
-      buffer[n * 2]     = (int16_t)S_SoftClip((int)buffer[n * 2]     + l);
-      buffer[n * 2 + 1] = (int16_t)S_SoftClip((int)buffer[n * 2 + 1] + r);
-   }
-}
-
-/* Float counterpart of CDAudio_Mix, used when float audio output has been
- * negotiated. Same cubic interpolation via the shared helpers; only the
- * accumulate/clip differs -- the int16 CD samples are normalized to [-1,1]
- * and summed into the float output buffer, then soft-clipped with the same
- * curve. */
-void CDAudio_MixF(float *buffer, size_t num_frames, float volume)
-{
-   size_t n;
-   int    vol;
-
-   if (!cd_playing || !buffer || num_frames == 0)
-      return;
-
-   vol = (int)(volume * 256.0f);   /* 8.8 fixed master gain (one scalar) */
-   if (vol <= 0)
-      return;
-
-   if (!cd_primed)
-   {
-      if (!cd_prime())
-      {
-         cd_close();
-         return;
-      }
+      S_StreamAdd(&cd_stream, got);
+      need -= got;
    }
 
-   for (n = 0; n < num_frames; n++)
-   {
-      int s[2];
-      int l, r;
-
-      cd_interp(s);
-      l = s[0];
-      r = s[1];
-
-      cd_frac += cd_step;
-      while (cd_frac >= 0x10000)
-      {
-         if (!cd_advance())
-         {
-            l = (l * vol) >> 8;
-            r = (r * vol) >> 8;
-            buffer[n * 2]     = S_SoftClipNormF(buffer[n * 2]     + l * (1.0f / 32768.0f));
-            buffer[n * 2 + 1] = S_SoftClipNormF(buffer[n * 2 + 1] + r * (1.0f / 32768.0f));
-            cd_close();
-            return;
-         }
-         cd_frac -= 0x10000;
-      }
-
-      l = (l * vol) >> 8;
-      r = (r * vol) >> 8;
-      buffer[n * 2]     = S_SoftClipNormF(buffer[n * 2]     + l * (1.0f / 32768.0f));
-      buffer[n * 2 + 1] = S_SoftClipNormF(buffer[n * 2 + 1] + r * (1.0f / 32768.0f));
-   }
+   n = S_StreamPaint(&cd_stream, acc, frames, gain);
+   if (n < frames && cd_ended)
+      cd_close();
+   return n;
 }
 
 qboolean CDAudio_Playing(void)
