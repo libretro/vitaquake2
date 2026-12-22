@@ -68,12 +68,107 @@ static void set_image(void *handle, const struct retro_vulkan_image *image, uint
 static uint32_t get_sync_index(void *handle) { (void)handle; return sync_index; }
 static uint32_t get_sync_index_mask(void *handle) { (void)handle; return (1u << SYNC_COUNT) - 1; }
 static void set_command_buffers(void *handle, uint32_t n, const VkCommandBuffer *cmd) { (void)handle; (void)n; (void)cmd; }
-static void wait_sync_index(void *handle) { (void)handle; D(QueueWaitIdle)(queue); }
+/* (nothing, as in RetroArch: its wait is at its own swap) */
+static void wait_sync_index(void *handle) { (void)handle; }
 static void lock_queue(void *handle) { (void)handle; }
 static void unlock_queue(void *handle) { (void)handle; }
 static void set_signal_semaphore(void *handle, VkSemaphore s) { (void)handle; (void)s; }
 
 static struct retro_hw_render_interface_vulkan iface;
+
+/* RHITEST_SKIP=n: the frontend fast-forwarding. It shows one frame in
+ * n + 1 and its sync index stays put over the rest; nothing the core
+ * submits meanwhile runs - a GPU that is behind - until the core waits
+ * for it or the frontend shows a frame. Command buffers begun again
+ * with their last submission still out are counted. */
+#define HELD_MAX 64
+static unsigned skip_frames, skip_count, held_count, owned_count, held_violations, held_most;
+static struct { VkCommandBuffer cmd; VkFence fence; } held[HELD_MAX];
+static struct { VkCommandBuffer cmd; VkCommandPool pool; } owned[HELD_MAX];
+
+static void held_release(void)
+{
+   unsigned i;
+   for (i = 0; i < held_count; i++)
+   {
+      VkSubmitInfo submit;
+      memset(&submit, 0, sizeof(submit));
+      submit.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
+      submit.commandBufferCount = 1;
+      submit.pCommandBuffers = &held[i].cmd;
+      D(QueueSubmit)(queue, 1, &submit, held[i].fence);
+   }
+   held_count = 0;
+}
+static VKAPI_ATTR VkResult VKAPI_CALL h_AllocateCommandBuffers(VkDevice d, const VkCommandBufferAllocateInfo *info, VkCommandBuffer *out)
+{
+   VkResult r = D(AllocateCommandBuffers)(d, info, out);
+   unsigned i;
+   for (i = 0; r == VK_SUCCESS && i < info->commandBufferCount && owned_count < HELD_MAX; i++)
+   {
+      owned[owned_count].cmd = out[i];
+      owned[owned_count++].pool = info->commandPool;
+   }
+   return r;
+}
+static VKAPI_ATTR VkResult VKAPI_CALL h_QueueSubmit(VkQueue q, uint32_t count, const VkSubmitInfo *submits, VkFence fence)
+{
+   uint32_t i, j;
+   if (!skip_frames)
+      return D(QueueSubmit)(q, count, submits, fence);
+   for (i = 0; i < count; i++)
+      for (j = 0; j < submits[i].commandBufferCount && held_count < HELD_MAX; j++)
+      {
+         held[held_count].cmd = submits[i].pCommandBuffers[j];
+         held[held_count++].fence = i + 1 == count && j + 1 == submits[i].commandBufferCount ? fence : VK_NULL_HANDLE;
+      }
+   if (held_count > held_most)
+      held_most = held_count;
+   return VK_SUCCESS;
+}
+static VKAPI_ATTR VkResult VKAPI_CALL h_GetFenceStatus(VkDevice d, VkFence fence)
+{
+   unsigned i;
+   for (i = 0; i < held_count; i++)
+      if (held[i].fence == fence)
+         return VK_NOT_READY;
+   return D(GetFenceStatus)(d, fence);
+}
+static VKAPI_ATTR VkResult VKAPI_CALL h_WaitForFences(VkDevice d, uint32_t count, const VkFence *fences, VkBool32 all, uint64_t timeout)
+{
+   held_release();
+   return D(WaitForFences)(d, count, fences, all, timeout);
+}
+static VKAPI_ATTR VkResult VKAPI_CALL h_DeviceWaitIdle(VkDevice d)
+{
+   held_release();
+   return D(DeviceWaitIdle)(d);
+}
+static VKAPI_ATTR VkResult VKAPI_CALL h_ResetCommandPool(VkDevice d, VkCommandPool pool, VkCommandPoolResetFlags flags)
+{
+   unsigned i, j;
+   for (i = 0; i < held_count; i++)
+      for (j = 0; j < owned_count; j++)
+         if (owned[j].cmd == held[i].cmd && owned[j].pool == pool)
+            held_violations++;
+   return D(ResetCommandPool)(d, pool, flags);
+}
+static VKAPI_ATTR VkResult VKAPI_CALL h_BeginCommandBuffer(VkCommandBuffer cmd, const VkCommandBufferBeginInfo *info)
+{
+   unsigned i;
+   for (i = 0; i < held_count; i++)
+      if (held[i].cmd == cmd)
+         held_violations++;
+   return D(BeginCommandBuffer)(cmd, info);
+}
+static VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL host_gdpa(VkDevice d, const char *name)
+{
+#define H(n) if (!strcmp(name, "vk" #n)) return (PFN_vkVoidFunction)h_##n;
+   H(AllocateCommandBuffers) H(QueueSubmit) H(GetFenceStatus) H(WaitForFences)
+   H(DeviceWaitIdle) H(ResetCommandPool) H(BeginCommandBuffer)
+#undef H
+   return gdpa(d, name);
+}
 
 static bool upscaler_get_request(void *handle, struct retro_hw_upscaler_request *request)
 {
@@ -111,11 +206,15 @@ static void frame_shown(void)
 {
    frame_width = core_width;
    frame_height = core_height;
+   if (skip_frames && ++skip_count % (skip_frames + 1))
+      return;
+   held_release();
    sync_index = (sync_index + 1) % SYNC_COUNT;
 }
 
 static void queue_idle(void)
 {
+   held_release();
    D(QueueWaitIdle)(queue);
 }
 
@@ -322,7 +421,8 @@ int main(int argc, char **argv)
    iface.instance = instance;
    iface.gpu = gpu;
    iface.device = device;
-   iface.get_device_proc_addr = gdpa;
+   iface.get_device_proc_addr = host_gdpa;
+   skip_frames = getenv("RHITEST_SKIP") ? (unsigned)atoi(getenv("RHITEST_SKIP")) : 0;
    iface.get_instance_proc_addr = gipa;
    iface.queue = queue;
    iface.queue_index = family;
@@ -350,6 +450,13 @@ int main(int argc, char **argv)
       if (validation_messages)
       {
          fprintf(stderr, "host_vulkan: %u validation messages\n", validation_messages);
+         fails++;
+      }
+      if (skip_frames)
+         printf("core: %u frames at most recorded ahead of the GPU\n", held_most);
+      if (held_violations)
+      {
+         fprintf(stderr, "host_vulkan: %u command buffers begun again while still on the queue\n", held_violations);
          fails++;
       }
       /* (the process ends with the core's context still up, as a

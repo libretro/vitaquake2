@@ -138,6 +138,12 @@ linux() {
    check "core on Vulkan: asked for by name" env RHITEST_RENDERER=vulkan "$WORK/host_vulkan" "$WORK/core_vkn.rgba" 20 plain "$CORE" "$WORK/console/baseq2/pak0.pak"
    check "core on Vulkan: config lines longer than a command line" "$WORK/host_vulkan" "$WORK/core_long.rgba" 120 plain "$CORE" "$WORK/longline/baseq2/pak0.pak"
    check "core on Vulkan: ...and the room is drawn all the same" same "$WORK/core_vk.rgba" "$WORK/core_long.rgba" 960 544 0.5 0.005
+   # (fast-forward: the frontend skips frames with its sync index where it
+   # was, and the GPU has not run the frame before when the next begins)
+   check "core on Vulkan: frames the frontend skips, the GPU behind" env RHITEST_SKIP=3 "$WORK/host_vulkan" "$WORK/core_skip.rgba" 120 plain "$CORE" "$WORK/data/baseq2/pak0.pak"
+   check "core on Vulkan: ...and the room is drawn all the same" same "$WORK/core_vk.rgba" "$WORK/core_skip.rgba" 960 544 0.5 0.005
+   check "core on Vulkan: more skipped than there is to record with" env RHITEST_SKIP=7 "$WORK/host_vulkan" "$WORK/core_skip7.rgba" 120 plain "$CORE" "$WORK/data/baseq2/pak0.pak"
+   check "core on Vulkan: ...and the room is drawn all the same" same "$WORK/core_vk.rgba" "$WORK/core_skip7.rgba" 960 544 0.5 0.005
    check "games: each mission pack's names are prefixed (header/rename.h)" sh tools/gamesyms/gen.sh check
    MODE=plain; GAMECORE=$CORE; GAMEROOT=$WORK
    games Vulkan "$WORK/host_vulkan"

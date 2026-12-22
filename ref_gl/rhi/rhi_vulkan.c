@@ -2,7 +2,10 @@
  * ref_gl's batches on Vulkan 1.0, through libretro's Vulkan interface.
  *
  * One colour image per sync index is drawn into and handed to the
- * frontend as it is (set_image). Every pipeline is made at context reset;
+ * frontend as it is (set_image). What a frame is recorded with is not the
+ * index's: the frontend can ask for the same index twice with the first
+ * frame still on the GPU (a frame it skips while fast-forwarding), so
+ * that comes from a ring gone by its own fences. Every pipeline is made at context reset;
  * the shaders are SPIR-V kept in shaders/q2_spv.inc.
  *
  * This program is free software; you can redistribute it and/or
@@ -34,15 +37,15 @@
    X(CmdBindIndexBuffer) X(CmdBindPipeline) X(CmdBindVertexBuffers) X(CmdClearAttachments) \
    X(CmdCopyBufferToImage) X(CmdDrawIndexed) X(CmdEndRenderPass) X(CmdPipelineBarrier) \
    X(CmdSetScissor) X(CmdSetViewport) X(CreateBuffer) X(CreateCommandPool) X(CreateDescriptorPool) \
-   X(CreateDescriptorSetLayout) X(CreateFramebuffer) X(CreateGraphicsPipelines) X(CreateImage) \
+   X(CreateDescriptorSetLayout) X(CreateFence) X(CreateFramebuffer) X(CreateGraphicsPipelines) X(CreateImage) \
    X(CreateImageView) X(CreatePipelineCache) X(CreatePipelineLayout) X(CreateRenderPass) \
    X(CreateSampler) X(CreateShaderModule) X(DestroyBuffer) X(DestroyCommandPool) \
-   X(DestroyDescriptorPool) X(DestroyDescriptorSetLayout) X(DestroyFramebuffer) X(DestroyImage) \
+   X(DestroyDescriptorPool) X(DestroyDescriptorSetLayout) X(DestroyFence) X(DestroyFramebuffer) X(DestroyImage) \
    X(DestroyImageView) X(DestroyPipeline) X(DestroyPipelineCache) X(DestroyPipelineLayout) \
    X(DestroyRenderPass) X(DestroySampler) X(DestroyShaderModule) X(DeviceWaitIdle) \
    X(EndCommandBuffer) X(FreeDescriptorSets) X(FreeMemory) X(GetBufferMemoryRequirements) \
-   X(GetImageMemoryRequirements) X(MapMemory) X(QueueSubmit) X(ResetCommandPool) \
-   X(UpdateDescriptorSets)
+   X(GetImageMemoryRequirements) X(GetFenceStatus) X(MapMemory) X(QueueSubmit) X(ResetCommandPool) \
+   X(ResetFences) X(UpdateDescriptorSets) X(WaitForFences)
 
 typedef struct vk_funcs
 {
@@ -87,16 +90,26 @@ typedef struct vk_garbage
    VkDescriptorSet set;
 } vk_garbage;
 
-/* What one sync index owns: nothing here is touched while the frontend
- * or the GPU still has that index's frame */
-typedef struct vk_sync
+/* What one sync index owns: what the frontend is handed, which it may
+ * hold until the index comes round again */
+typedef struct vk_target
 {
-   bool made;
    unsigned width, height;
    bool motion;
    vk_image color, depth, motion_image;
    VkImageView depth_only;
    VkFramebuffer framebuffer;
+   struct retro_vulkan_image handoff;
+} vk_target;
+
+/* What one frame is recorded with: nothing here is touched until the
+ * fence of the frame it last went out with has signalled */
+typedef struct vk_sync
+{
+   bool made;
+   bool pending;
+   unsigned serial;
+   VkFence fence;
    VkCommandPool pool;
    VkCommandBuffer cmd;
    vk_buffer vertices, indices, constants;
@@ -104,7 +117,6 @@ typedef struct vk_sync
    vk_staging *staging;
    vk_garbage *garbage;
    unsigned garbage_count;
-   struct retro_vulkan_image handoff;
 } vk_sync;
 
 static struct
@@ -128,14 +140,17 @@ static struct
    VkDescriptorSet sampler_sets[RHI_SAMPLER_COUNT];
    vk_texture textures[RHI_MAX_TEXTURES];
    vk_sync sync[MAX_SYNC];
+   vk_target targets[MAX_SYNC];
+   unsigned serial, next;
    /* the frame */
    vk_sync *cur;
+   vk_target *target;
    bool pass_open, pass_begun;
    unsigned draws;
    VkPipeline bound_pipeline;
    VkDescriptorSet bound_texture, bound_sampler;
    unsigned bound_constants;
-   /* retired outside a frame: the next frame's index takes them */
+   /* retired outside a frame: the next frame takes them */
    vk_garbage *orphans;
    unsigned orphan_count;
 } vk;
@@ -473,7 +488,7 @@ static bool sampler_make(unsigned s, VkSampler *out)
 
 /* --- a sync index's own --- */
 
-static void sync_targets_free(vk_sync *s)
+static void sync_targets_free(vk_target *s)
 {
    if (s->framebuffer)
       vk.f.DestroyFramebuffer(vk.device, s->framebuffer, NULL);
@@ -487,7 +502,7 @@ static void sync_targets_free(vk_sync *s)
    s->width = s->height = 0;
 }
 
-static bool sync_targets_make(vk_sync *s, unsigned width, unsigned height, bool motion)
+static bool sync_targets_make(vk_target *s, unsigned width, unsigned height, bool motion)
 {
    VkFramebufferCreateInfo fb;
    VkImageViewCreateInfo view;
@@ -556,6 +571,11 @@ static bool sync_make(vk_sync *s)
    VkCommandBufferAllocateInfo alloc;
    VkDescriptorBufferInfo range;
    VkWriteDescriptorSet write;
+   VkFenceCreateInfo fence;
+   memset(&fence, 0, sizeof(fence));
+   fence.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO;
+   if (vk.f.CreateFence(vk.device, &fence, NULL, &s->fence) != VK_SUCCESS)
+      return false;
    memset(&pool, 0, sizeof(pool));
    pool.sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO;
    pool.queueFamilyIndex = vk.iface->queue_index;
@@ -608,7 +628,6 @@ static void sync_free(vk_sync *s)
    if (s->garbage)
       sync_garbage_empty(s);
    free(s->garbage);
-   sync_targets_free(s);
    for (st = s->staging; st; st = next)
    {
       next = st->next;
@@ -620,6 +639,8 @@ static void sync_free(vk_sync *s)
    buffer_free(&s->constants);
    if (s->pool)
       vk.f.DestroyCommandPool(vk.device, s->pool, NULL);
+   if (s->fence)
+      vk.f.DestroyFence(vk.device, s->fence, NULL);
    memset(s, 0, sizeof(*s));
 }
 
@@ -646,11 +667,11 @@ static void pass_ensure(void)
    clear[1].depthStencil.stencil = 1;
    memset(&info, 0, sizeof(info));
    info.sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO;
-   info.renderPass = vk.pass[s->motion ? 1 : 0][vk.pass_begun ? 1 : 0];
-   info.framebuffer = s->framebuffer;
-   info.renderArea.extent.width = s->width;
-   info.renderArea.extent.height = s->height;
-   info.clearValueCount = s->motion ? 3 : 2;
+   info.renderPass = vk.pass[vk.target->motion ? 1 : 0][vk.pass_begun ? 1 : 0];
+   info.framebuffer = vk.target->framebuffer;
+   info.renderArea.extent.width = vk.target->width;
+   info.renderArea.extent.height = vk.target->height;
+   info.clearValueCount = vk.target->motion ? 3 : 2;
    info.pClearValues = clear;
    vk.f.CmdBeginRenderPass(s->cmd, &info, VK_SUBPASS_CONTENTS_INLINE);
    {
@@ -666,27 +687,89 @@ static void pass_ensure(void)
    vk.bound_constants = ~0u;
 }
 
+/* Whether the frame @s last went out with is off the GPU. Never waits. */
+static bool sync_idle(vk_sync *s)
+{
+   if (!s->pending)
+      return true;
+   if (vk.f.GetFenceStatus(vk.device, s->fence) != VK_SUCCESS)
+      return false;
+   vk.f.ResetFences(vk.device, 1, &s->fence);
+   s->pending = false;
+   return true;
+}
+
+/* All of them, waited for: a change of size, a context going away */
+static void sync_wait_all(void)
+{
+   unsigned i;
+   for (i = 0; i < MAX_SYNC; i++)
+   {
+      vk_sync *s = &vk.sync[i];
+      if (!s->made || !s->pending)
+         continue;
+      vk.f.WaitForFences(vk.device, 1, &s->fence, VK_TRUE, UINT64_MAX);
+      vk.f.ResetFences(vk.device, 1, &s->fence);
+      s->pending = false;
+   }
+}
+
+/* One the GPU is done with. The frontend's index says nothing of that:
+ * it stays where it is over every frame the frontend skips. Only with
+ * every one still out is the oldest waited for - a GPU that many frames
+ * behind is what holds the core back, as it has to be. */
+static vk_sync *sync_take(void)
+{
+   unsigned i;
+   vk_sync *oldest = NULL;
+   /* in turn, so what each one holds on to is let go of in turn */
+   for (i = 0; i < MAX_SYNC; i++)
+   {
+      vk_sync *s = &vk.sync[(vk.next + i) % MAX_SYNC];
+      if (!s->made)
+         continue;
+      if (sync_idle(s))
+      {
+         vk.next = (unsigned)(s - vk.sync) + 1;
+         return s;
+      }
+      if (!oldest || (int)(s->serial - oldest->serial) < 0)
+         oldest = s;
+   }
+   if (!oldest)
+      return sync_make(&vk.sync[0]) ? &vk.sync[0] : NULL;
+   if (vk.f.WaitForFences(vk.device, 1, &oldest->fence, VK_TRUE, UINT64_MAX) != VK_SUCCESS)
+      return NULL;
+   vk.f.ResetFences(vk.device, 1, &oldest->fence);
+   oldest->pending = false;
+   return oldest;
+}
+
 static bool vulkan_frame_begin(rhi_frame_t *frame)
 {
    VkCommandBufferBeginInfo begin;
    unsigned index;
    vk_sync *s;
+   vk_target *t;
    if (!vk.iface)
       return false;
-   /* the frontend and the GPU are done with this index's frame */
+   /* the frontend is done with what this index was handed */
    vk.iface->wait_sync_index(vk.iface->handle);
    index = vk.iface->get_sync_index(vk.iface->handle);
    if (index >= MAX_SYNC)
       return false;
-   s = &vk.sync[index];
-   if (!s->made && !sync_make(s))
-      return false;
-   sync_garbage_empty(s);
-   if (s->width != frame->width || s->height != frame->height || s->motion != frame->motion)
+   t = &vk.targets[index];
+   if (t->width != frame->width || t->height != frame->height || t->motion != frame->motion)
    {
-      if (!sync_targets_make(s, frame->width, frame->height, frame->motion))
+      /* a frame drawn into the old ones may still be out */
+      sync_wait_all();
+      if (!sync_targets_make(t, frame->width, frame->height, frame->motion))
          return false;
    }
+   s = sync_take();
+   if (!s)
+      return false;
+   sync_garbage_empty(s);
    {
       vk_staging *st;
       for (st = s->staging; st; st = st->next)
@@ -699,6 +782,7 @@ static bool vulkan_frame_begin(rhi_frame_t *frame)
    if (vk.f.BeginCommandBuffer(s->cmd, &begin) != VK_SUCCESS)
       return false;
    vk.cur = s;
+   vk.target = t;
    while (vk.orphan_count && s->garbage_count < MAX_GARBAGE)
       s->garbage[s->garbage_count++] = vk.orphans[--vk.orphan_count];
    vk.pass_open = vk.pass_begun = false;
@@ -712,6 +796,7 @@ static void vulkan_frame_end(struct retro_hw_upscaler_inputs *inputs)
 {
    VkSubmitInfo submit;
    vk_sync *s = vk.cur;
+   vk_target *t = vk.target;
    if (!s)
       return;
    /* a frame that drew nothing still leaves a cleared picture */
@@ -723,25 +808,27 @@ static void vulkan_frame_end(struct retro_hw_upscaler_inputs *inputs)
    submit.commandBufferCount = 1;
    submit.pCommandBuffers = &s->cmd;
    vk.iface->lock_queue(vk.iface->handle);
-   vk.f.QueueSubmit(vk.iface->queue, 1, &submit, VK_NULL_HANDLE);
+   s->pending = vk.f.QueueSubmit(vk.iface->queue, 1, &submit, s->fence) == VK_SUCCESS;
    vk.iface->unlock_queue(vk.iface->handle);
-   if (inputs && s->motion)
+   s->serial = ++vk.serial;
+   if (inputs && t->motion)
    {
-      inputs->motion_vectors.image = (uint64_t)s->motion_image.image;
-      inputs->motion_vectors.view = (uint64_t)s->motion_image.view;
+      inputs->motion_vectors.image = (uint64_t)t->motion_image.image;
+      inputs->motion_vectors.view = (uint64_t)t->motion_image.view;
       inputs->motion_vectors.format = (unsigned)MOTION_FORMAT;
       inputs->motion_vectors.state = (unsigned)VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-      inputs->motion_vectors.width = s->width;
-      inputs->motion_vectors.height = s->height;
-      inputs->depth.image = (uint64_t)s->depth.image;
-      inputs->depth.view = (uint64_t)s->depth_only;
+      inputs->motion_vectors.width = t->width;
+      inputs->motion_vectors.height = t->height;
+      inputs->depth.image = (uint64_t)t->depth.image;
+      inputs->depth.view = (uint64_t)t->depth_only;
       inputs->depth.format = (unsigned)vk.depth_format;
       inputs->depth.state = (unsigned)VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL;
-      inputs->depth.width = s->width;
-      inputs->depth.height = s->height;
+      inputs->depth.width = t->width;
+      inputs->depth.height = t->height;
    }
-   vk.iface->set_image(vk.iface->handle, &s->handoff, 0, NULL, VK_QUEUE_FAMILY_IGNORED);
+   vk.iface->set_image(vk.iface->handle, &t->handoff, 0, NULL, VK_QUEUE_FAMILY_IGNORED);
    vk.cur = NULL;
+   vk.target = NULL;
 }
 
 /* --- textures --- */
@@ -778,7 +865,7 @@ static void *staging_take(unsigned size, VkBuffer *buffer, VkDeviceSize *offset)
    {
       /* a level's load of textures needs more chunks than a frame of
        * play ever does (the lightmaps a frame's lights change fit the
-       * one each index starts with): made here, kept for this index */
+       * one each starts with): made here, and kept */
       st = staging_make(s, size > STAGING_CHUNK ? size : STAGING_CHUNK);
       if (!st)
          return NULL;
@@ -853,7 +940,7 @@ static void texture_retire(vk_texture *t)
    if (s && s->garbage_count < MAX_GARBAGE)
    {
       /* frames already handed over may still draw with it: freed when
-       * this sync index comes round again */
+       * this frame's fence has signalled */
       s->garbage[s->garbage_count].image = t->image;
       s->garbage[s->garbage_count].set = t->set;
       s->garbage_count++;
@@ -977,8 +1064,8 @@ static void vulkan_clear(unsigned mask, const float *color, const int *rect)
    }
    else
    {
-      area.rect.extent.width = s->width;
-      area.rect.extent.height = s->height;
+      area.rect.extent.width = vk.target->width;
+      area.rect.extent.height = vk.target->height;
    }
    vk.f.CmdClearAttachments(s->cmd, count, att, 1, &area);
 }
@@ -996,7 +1083,7 @@ static void vulkan_draw(const rhi_draw_t *d)
    t = &vk.textures[d->texture];
    if (!t->set)
       t = &vk.textures[RHI_TEX_WHITE];
-   pipeline = vk.pipelines[s->motion ? 1 : 0][d->key & (RHI_KEY_COUNT - 1)];
+   pipeline = vk.pipelines[vk.target->motion ? 1 : 0][d->key & (RHI_KEY_COUNT - 1)];
    if (!t->set || !pipeline || d->scissor[2] <= 0 || d->scissor[3] <= 0)
       return;
    pass_ensure();
@@ -1047,8 +1134,11 @@ static void vulkan_destroy(void)
    }
    vk.f.DeviceWaitIdle(vk.device);
    for (i = 0; i < MAX_SYNC; i++)
+   {
       if (vk.sync[i].made)
          sync_free(&vk.sync[i]);
+      sync_targets_free(&vk.targets[i]);
+   }
    for (i = 0; i < RHI_MAX_TEXTURES; i++)
       image_free(&vk.textures[i].image);
    for (i = 0; i < vk.orphan_count; i++)
@@ -1107,7 +1197,7 @@ static bool vulkan_make(void)
    VkDescriptorSetLayout layouts[3];
    VkPipelineLayoutCreateInfo layout;
    VkPipelineCacheCreateInfo cache;
-   unsigned i, m;
+   unsigned i, m, n;
 
    vk.orphans = (vk_garbage *)calloc(MAX_GARBAGE, sizeof(vk_garbage));
    if (!vk.orphans)
@@ -1189,10 +1279,15 @@ static bool vulkan_make(void)
       for (i = 0; i < RHI_KEY_COUNT; i++)
          if (RHI_KEY_VALID(i) && !pipeline_make(m != 0, i, &vk.pipelines[m][i]))
             return false;
-   /* ...and what each sync index the frontend has will draw with */
+   /* ...and what frames are recorded with: one for each sync index the
+    * frontend has, and one more for a frame begun before the last of
+    * those is back */
    m = vk.iface->get_sync_index_mask(vk.iface->handle);
-   for (i = 0; i < MAX_SYNC; i++)
-      if ((m & (1u << i)) && !sync_make(&vk.sync[i]))
+   for (i = 0, n = 1; i < MAX_SYNC; i++)
+      if (m & (1u << i))
+         n++;
+   for (i = 0; i < n && i < MAX_SYNC; i++)
+      if (!sync_make(&vk.sync[i]))
          return false;
    return true;
 }

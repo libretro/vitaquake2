@@ -46,9 +46,14 @@ software and on Vulkan, and fails on one.
 
 ### Nothing blocks, nothing locks
 
-`retro_run` returns promptly. The renderers take no locks of their own and
-wait only where libretro's render interfaces say a core waits
-(`wait_sync_index`). The Direct3D 11 renderer records its frame on a
+`retro_run` returns promptly. The renderers take no locks of their own.
+The frontend's sync index says when the frontend is done with what it was
+handed, not when the GPU is done with the core's own frame: it stays where
+it is over every frame the frontend skips (fast-forward). So what a frame
+is recorded with - command pool, geometry and constant buffers, staging -
+is taken by its own fence, asked without waiting (`sync_take` in
+`rhi_vulkan.c`), and only with every set still on the GPU is the oldest
+waited for. The Direct3D 11 renderer records its frame on a
 deferred context and holds the frontend's only to play it.
 
 ### Zero-copy
