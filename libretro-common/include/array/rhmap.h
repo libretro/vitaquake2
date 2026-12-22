@@ -114,6 +114,19 @@
 #define RHMAP_CLEAR(b) ((b) ? (memset(RHMAP__HDR(b)->keys, 0, RHMAP_CAP(b) * sizeof(uint32_t)), RHMAP__HDR(b)->len = 0) : 0)
 #define RHMAP_FREE(b) ((b) ? (rhmap__free(RHMAP__HDR(b)), (b) = NULL) : 0)
 #define RHMAP_FIT(b, n) ((!(n) || ((b) && (size_t)(n) * 2 <= RHMAP_MAX(b))) ? 0 : RHMAP__GROW(b, n))
+
+/* Opt a map out of owning its string keys.
+ *
+ * By default every RHMAP_*_STR insert stores a private strdup() of the
+ * key, which costs an allocation per entry on insert and a free() per
+ * entry on teardown. When the caller already owns a copy of the key
+ * that is guaranteed to outlive the map, that second copy is pure
+ * overhead. Call this once on an empty map to make inserts store the
+ * caller's pointer directly and teardown leave it alone.
+ *
+ * Only use this when the key's lifetime provably exceeds the map's,
+ * and remember that RHMAP_DEL_STR no longer frees the key either. */
+#define RHMAP_BORROW_KEYS(b) (RHMAP__FIT1(b), RHMAP__HDR(b)->borrow_keys = 1)
 #define RHMAP_TRYFIT(b, n) (RHMAP_FIT((b), (n)), (!(n) || ((b) && (size_t)(n) * 2 <= RHMAP_MAX(b))))
 
 #define RHMAP_SET(b, key, val) RHMAP_SET_FULL(b, key, NULL, val)
@@ -123,7 +136,7 @@
 #define RHMAP_PTR(b, key)      RHMAP_PTR_FULL(b, key, NULL)
 #define RHMAP_IDX(b, key)      RHMAP_IDX_FULL(b, key, NULL)
 
-#ifdef __GNUC__
+#if defined(__GNUC__) && (__GNUC__ >= 3 || (__GNUC__ == 2 && __GNUC_MINOR__ >= 95))
 #define RHMAP__UNUSED __attribute__((__unused__))
 #else
 #define RHMAP__UNUSED
@@ -137,6 +150,8 @@
 #define RHMAP_SET_FULL(b, key, str, val) (RHMAP__FIT1(b), b[rhmap__idx(RHMAP__HDR(b), (key), (str), 1, 0)] = (val))
 #define RHMAP_GET_FULL(b, key, str) (RHMAP__FIT1(b), b[rhmap__idx(RHMAP__HDR(b), (key), (str), 0, 0)])
 #define RHMAP_HAS_FULL(b, key, str) ((b) ? rhmap__idx(RHMAP__HDR(b), (key), (str), 0, 0) != -1 : 0)
+/* Delete an occupied slot before any intervening map mutation. */
+#define RHMAP_DEL_IDX(b, idx) rhmap__remove_at(RHMAP__HDR(b), (idx), sizeof(*(b)))
 #define RHMAP_DEL_FULL(b, key, str) ((b) ? rhmap__idx(RHMAP__HDR(b), (key), (str), 0, sizeof(*(b))) != -1 : 0)
 #define RHMAP_PTR_FULL(b, key, str) (RHMAP__FIT1(b), &b[rhmap__idx(RHMAP__HDR(b), (key), (str), 1, 0)])
 #define RHMAP_IDX_FULL(b, key, str) ((b) ? rhmap__idx(RHMAP__HDR(b), (key), (str), 0, 0) : -1)
@@ -157,7 +172,7 @@ RHMAP__UNUSED static uint32_t rhmap_hash_string(const char* str)
    return (hash ? hash : 1);
 }
 
-struct rhmap__hdr { size_t len, maxlen; uint32_t *keys; char** key_strs; };
+struct rhmap__hdr { size_t len, maxlen; uint32_t *keys; char** key_strs; int borrow_keys; };
 #define RHMAP__HDR(b) (((struct rhmap__hdr *)&(b)[-1])-1)
 #define RHMAP__GROW(b, n) (*(void**)(&(b)) = rhmap__grow((void*)(b), sizeof(*(b)), (size_t)(n)))
 #define RHMAP__FIT1(b) ((b) && RHMAP_LEN(b) * 2 <= RHMAP_MAX(b) ? 0 : RHMAP__GROW(b, 0))
@@ -177,6 +192,7 @@ RHMAP__UNUSED static void* rhmap__grow(void* old_ptr, size_t elem_size, size_t r
       return old_ptr; /* out of memory */
 
    new_hdr->maxlen = new_max;
+   new_hdr->borrow_keys = (old_hdr ? old_hdr->borrow_keys : 0);
    new_hdr->keys = (uint32_t *)calloc(new_max + 1, sizeof(uint32_t));
    if (!new_hdr->keys)
    {
@@ -239,10 +255,45 @@ static char *rhmap_strdup(const char *s)
         ++count;
     ++count;
     out = (char*)malloc(sizeof(char) * count);
+    /* On allocation failure store no key string rather than crash:
+     * the probe comparison already treats a NULL key_str as a
+     * hash-only match, so lookups degrade instead of faulting. */
+    if (!out)
+        return NULL;
     out[--count] = 0;
     while (--count >= 0)
         out[count] = s[count];
     return out;
+}
+
+/* The caller must supply an occupied slot from the current map. */
+RHMAP__UNUSED static void rhmap__remove_at(struct rhmap__hdr *hdr,
+      size_t hole, size_t size)
+{
+   size_t mask = hdr->maxlen;
+   size_t i;
+   char *values = (char*)(hdr + 1) + size;
+
+   if (!hdr->borrow_keys)
+      free(hdr->key_strs[hole]);
+   hdr->len--;
+
+   /* Shift only entries whose probe path crosses the hole. Masked
+    * distances handle clusters that wrap around the end of the map.
+    * Transfer the key pointer with the value, without duplicating it. */
+   for (i = (hole + 1) & mask; hdr->keys[i]; i = (i + 1) & mask)
+   {
+      size_t home = hdr->keys[i] & mask;
+      if (((hole - home) & mask) >= ((i - home) & mask))
+         continue;
+      hdr->keys[hole]     = hdr->keys[i];
+      hdr->key_strs[hole] = hdr->key_strs[i];
+      /* The strict probe-distance comparison selects distinct slots. */
+      memcpy(values + hole * size, values + i * size, size);
+      hole = i;
+   }
+   hdr->keys[hole]     = 0;
+   hdr->key_strs[hole] = NULL;
 }
 
 RHMAP__UNUSED static ptrdiff_t rhmap__idx(struct rhmap__hdr* hdr, uint32_t key, const char * str, int add, size_t del)
@@ -257,32 +308,32 @@ RHMAP__UNUSED static ptrdiff_t rhmap__idx(struct rhmap__hdr* hdr, uint32_t key, 
       if (hdr->keys[i &= hdr->maxlen] == key && (!hdr->key_strs[i] || !str || !strcmp(hdr->key_strs[i], str)))
       {
          if (del)
-         {
-            hdr->len--;
-            hdr->keys[i] = 0;
-            free(hdr->key_strs[i]);
-            hdr->key_strs[i] = NULL;
-            while ((key = hdr->keys[i = (i + 1) & hdr->maxlen]) != 0)
-            {
-               if ((key = (uint32_t)rhmap__idx(hdr, key, hdr->key_strs[i], 1, 0)) == i) continue;
-               hdr->len--;
-               hdr->keys[i] = 0;
-               free(hdr->key_strs[i]);
-               hdr->key_strs[i] = NULL;
-               memcpy(((char*)(hdr + 1)) + (key + 1) * del,
-                     ((char*)(hdr + 1)) + (i + 1) * del, del);
-            }
-         }
+            rhmap__remove_at(hdr, i, del);
          return (ptrdiff_t)i;
       }
       if (!hdr->keys[i])
       {
          if (add)
          {
+            /* Never claim the table's last empty slot.  Deletion
+             * uses backward-shift (no tombstones), so a completely
+             * full table has no terminator for this probe loop, for
+             * absent-key lookups, or for the deletion fixup walk -
+             * they all spin forever.  Growth keeps the load factor
+             * at or below 50%, so this bound is unreachable unless
+             * RHMAP__GROW failed under OOM and the caller kept
+             * inserting; in that case the insert is dropped (the
+             * slot is returned unclaimed: its key stays 0, len is
+             * unchanged, and a value written through it by the SET
+             * macros is simply never found) rather than corrupting
+             * or hanging. */
+            if (hdr->len >= hdr->maxlen)
+               return (ptrdiff_t)i;
             hdr->len++;
             hdr->keys[i] = key;
             if (str)
-               hdr->key_strs[i] = rhmap_strdup(str);
+               hdr->key_strs[i] = (hdr->borrow_keys
+                     ? (char*)str : rhmap_strdup(str));
             return (ptrdiff_t)i;
          }
          return (ptrdiff_t)-1;
@@ -293,10 +344,9 @@ RHMAP__UNUSED static ptrdiff_t rhmap__idx(struct rhmap__hdr* hdr, uint32_t key, 
 RHMAP__UNUSED static void rhmap__free(struct rhmap__hdr* hdr)
 {
    size_t i;
-   for (i=0;i<hdr->maxlen+1;i++)
-   {
-      free(hdr->key_strs[i]);
-   }
+   if (!hdr->borrow_keys)
+      for (i=0;i<hdr->maxlen+1;i++)
+         free(hdr->key_strs[i]);
    free(hdr->key_strs);
    free(hdr->keys);
    free(hdr);
