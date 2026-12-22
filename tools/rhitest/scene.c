@@ -330,3 +330,10 @@ void scene_draw(int step)
    qglClearColor(1, 0, 0.5f, 0.5f);
    qglDisable(GL_SCISSOR_TEST);
 }
+
+void scene_touch(void)
+{
+   static const unsigned char texel[4] = { 255, 0, 255, 255 };
+   qglBindTexture(GL_TEXTURE_2D, TEX_LIGHTMAP);
+   qglTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, texel);
+}

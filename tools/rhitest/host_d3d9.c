@@ -142,6 +142,20 @@ int main(int argc, char **argv)
       }
       sync_index ^= 1;
    }
+   /* frames of uploads alone, over every sync index: none is a picture,
+    * and the one handed over stands */
+   for (step = 0; step < 3 && !core_mode; step++)
+   {
+      unsigned w, h;
+      rhi_frame_begin(SCENE_WIDTH, SCENE_HEIGHT, 1000.0f / 60.0f);
+      scene_touch();
+      if (rhi_frame_end(&w, &h))
+      {
+         fprintf(stderr, "host_d3d9: a frame of uploads alone was handed over as a picture\n");
+         return 1;
+      }
+      sync_index ^= 1;
+   }
    if (FAILED(IDirect3DTexture9_GetSurfaceLevel(handed, 0, &surface))
          || FAILED(IDirect3DDevice9_CreateOffscreenPlainSurface(device, width, height, D3DFMT_X8R8G8B8,
                D3DPOOL_SYSTEMMEM, &copy, NULL))

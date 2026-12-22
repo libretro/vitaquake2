@@ -73,6 +73,7 @@ static struct
    bool geometry_mapped;
    d3d11_target *cur;
    bool locked;
+   bool cleared;
    unsigned bound_key;
    ID3D11ShaderResourceView *bound_view;
    ID3D11SamplerState *bound_sampler;
@@ -201,12 +202,11 @@ static bool d3d11_frame_begin(rhi_frame_t *frame)
    dx.cur = t;
    /* the frontend has had the context: everything is set again */
    {
-      static const float black[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
       ID3D11ShaderResourceView *none = NULL;
       ID3D11DeviceContext_PSSetShaderResources(dx.context, 0, 1, &none);
       ID3D11DeviceContext_OMSetRenderTargets(dx.context, 1, &t->rtv, dx.dsv);
-      ID3D11DeviceContext_ClearRenderTargetView(dx.context, t->rtv, black);
-      ID3D11DeviceContext_ClearDepthStencilView(dx.context, dx.dsv, D3D11_CLEAR_DEPTH | D3D11_CLEAR_STENCIL, 1.0f, 1);
+      /* (cleared at the first thing drawn: target_clear) */
+      dx.cleared = false;
    }
    ID3D11DeviceContext_IASetInputLayout(dx.context, dx.layout);
    ID3D11DeviceContext_IASetPrimitiveTopology(dx.context, D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
@@ -236,7 +236,7 @@ fail:
    return false;
 }
 
-static void d3d11_frame_end(struct retro_hw_upscaler_inputs *inputs)
+static void d3d11_frame_end(struct retro_hw_upscaler_inputs *inputs, bool picture)
 {
    ID3D11RenderTargetView *none = NULL;
    (void)inputs;
@@ -256,14 +256,17 @@ static void d3d11_frame_end(struct retro_hw_upscaler_inputs *inputs)
       if (SUCCEEDED(hr) && list)
       {
          ID3D11DeviceContext_ExecuteCommandList(dx.immediate, list, FALSE);
-         dx.iface->set_texture(dx.iface->handle, dx.cur->texture);
+         /* (without a picture the frontend keeps the one it has) */
+         if (picture)
+            dx.iface->set_texture(dx.iface->handle, dx.cur->texture);
       }
       dx.iface->unlock_context(dx.iface->handle);
       RELEASE(list);
    }
    else if (dx.v2)
    {
-      dx.iface->set_texture(dx.iface->handle, dx.cur->texture);
+      if (picture)
+         dx.iface->set_texture(dx.iface->handle, dx.cur->texture);
       dx.iface->unlock_context(dx.iface->handle);
       dx.locked = false;
    }
@@ -340,12 +343,25 @@ static void d3d11_texture_sub(unsigned slot, unsigned x, unsigned y, unsigned wi
 
 /* (the state tracker draws a rectangle for a clear of part of the colour:
  * Direct3D 11 clears whole views) */
+/* Before the first thing drawn in a frame: one that draws nothing leaves
+ * its target, which the frontend may still be showing, as it was */
+static void target_clear(void)
+{
+   static const float black[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
+   if (dx.cleared)
+      return;
+   dx.cleared = true;
+   ID3D11DeviceContext_ClearRenderTargetView(dx.context, dx.cur->rtv, black);
+   ID3D11DeviceContext_ClearDepthStencilView(dx.context, dx.dsv, D3D11_CLEAR_DEPTH | D3D11_CLEAR_STENCIL, 1.0f, 1);
+}
+
 static void d3d11_clear(unsigned mask, const float *color, const int *rect)
 {
    UINT flags = 0;
    (void)rect;
    if (!dx.cur)
       return;
+   target_clear();
    if (mask & RHI_CLEAR_COLOR)
       ID3D11DeviceContext_ClearRenderTargetView(dx.context, dx.cur->rtv, color);
    if (mask & RHI_CLEAR_DEPTH)
@@ -364,6 +380,7 @@ static void d3d11_draw(const rhi_draw_t *d)
    D3D11_RECT scissor;
    if (!dx.cur || d->scissor[2] <= 0 || d->scissor[3] <= 0)
       return;
+   target_clear();
    t = &dx.textures[d->texture];
    if (!t->view)
       t = &dx.textures[RHI_TEX_WHITE];

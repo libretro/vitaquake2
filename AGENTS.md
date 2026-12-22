@@ -68,6 +68,13 @@ in `rhi_qgl.c`, and the OpenGL table in `libretro.c`, which turns
 `GL_ContextRestored()`: the renderer's remembered state is not the new
 context's.
 
+### A frame with nothing drawn is not a picture
+
+Textures go up in frames that draw nothing (a level loading behind its
+plaque). Such a frame is submitted and not handed over
+(`frame_end(..., false)`), and no backend clears a target before the first
+thing drawn into it: the frontend may still be showing it.
+
 ### Zero-copy
 
 Geometry is written once, into the memory the GPU reads: every backend

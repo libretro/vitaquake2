@@ -54,6 +54,7 @@ static struct
    IDirect3DSurface9 *saved_target, *saved_depth;
    bool geometry_locked;
    d3d9_target *cur;
+   bool cleared;
    unsigned bound_key, bound_sampler;
    IDirect3DTexture9 *bound_texture;
    bool bound_alpha_test;
@@ -225,7 +226,8 @@ static bool d3d9_frame_begin(rhi_frame_t *frame)
    whole.right = (LONG)frame->width;
    whole.bottom = (LONG)frame->height;
    IDirect3DDevice9_SetScissorRect(dx.device, &whole);
-   IDirect3DDevice9_Clear(dx.device, 0, NULL, D3DCLEAR_TARGET | D3DCLEAR_ZBUFFER | D3DCLEAR_STENCIL, 0, 1.0f, 1);
+   /* (cleared at the first thing drawn: target_clear) */
+   dx.cleared = false;
    dx.cur = t;
    /* (a frame starts the buffers over) */
    geometry_lock(frame, D3DLOCK_DISCARD);
@@ -244,7 +246,7 @@ fail:
    return false;
 }
 
-static void d3d9_frame_end(struct retro_hw_upscaler_inputs *inputs)
+static void d3d9_frame_end(struct retro_hw_upscaler_inputs *inputs, bool picture)
 {
    (void)inputs;
    if (!dx.cur)
@@ -257,7 +259,9 @@ static void d3d9_frame_end(struct retro_hw_upscaler_inputs *inputs)
    IDirect3DDevice9_SetDepthStencilSurface(dx.device, dx.saved_depth);
    RELEASE(dx.saved_target);
    RELEASE(dx.saved_depth);
-   dx.iface->set_texture(dx.iface->handle, dx.cur->texture);
+   /* (without a picture the frontend keeps the one it has) */
+   if (picture)
+      dx.iface->set_texture(dx.iface->handle, dx.cur->texture);
    dx.iface->unlock_context(dx.iface->handle);
    dx.cur = NULL;
 }
@@ -343,6 +347,26 @@ static void d3d9_texture_sub(unsigned slot, unsigned x, unsigned y, unsigned wid
 
 /* --- drawing --- */
 
+/* Before the first thing drawn in a frame: one that draws nothing leaves
+ * its target, which the frontend may still be showing, as it was */
+static void target_clear(void)
+{
+   D3DVIEWPORT9 viewport;
+   if (dx.cleared)
+      return;
+   dx.cleared = true;
+   /* Clear stays inside the viewport and the scissor */
+   viewport.X = viewport.Y = 0;
+   viewport.Width = dx.cur->width;
+   viewport.Height = dx.cur->height;
+   viewport.MinZ = 0.0f;
+   viewport.MaxZ = 1.0f;
+   IDirect3DDevice9_SetViewport(dx.device, &viewport);
+   IDirect3DDevice9_SetRenderState(dx.device, D3DRS_SCISSORTESTENABLE, FALSE);
+   IDirect3DDevice9_Clear(dx.device, 0, NULL, D3DCLEAR_TARGET | D3DCLEAR_ZBUFFER | D3DCLEAR_STENCIL, 0, 1.0f, 1);
+   IDirect3DDevice9_SetRenderState(dx.device, D3DRS_SCISSORTESTENABLE, TRUE);
+}
+
 static void d3d9_clear(unsigned mask, const float *color, const int *rect)
 {
    D3DVIEWPORT9 viewport;
@@ -351,6 +375,7 @@ static void d3d9_clear(unsigned mask, const float *color, const int *rect)
    D3DCOLOR c;
    if (!dx.cur)
       return;
+   target_clear();
    if (mask & RHI_CLEAR_COLOR)   flags |= D3DCLEAR_TARGET;
    if (mask & RHI_CLEAR_DEPTH)   flags |= D3DCLEAR_ZBUFFER;
    if (mask & RHI_CLEAR_STENCIL) flags |= D3DCLEAR_STENCIL;
@@ -392,6 +417,7 @@ static void d3d9_draw(const rhi_draw_t *d)
       t = &dx.textures[RHI_TEX_WHITE];
    if (!t->texture)
       return;
+   target_clear();
    geometry_unlock();
    /* the batch's rows are clip = rows . position; Direct3D 9's vectors
     * are rows, so its matrix is those turned over */

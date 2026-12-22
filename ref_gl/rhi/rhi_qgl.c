@@ -81,6 +81,8 @@ static unsigned virtual_width, virtual_height;
 static unsigned render_width, render_height;
 static float frame_ms;
 static bool frame_open;
+/* something was drawn or cleared in it: it has a picture to hand over */
+static bool frame_drew;
 static bool frame_failed;
 static rhi_frame_t frame;
 static unsigned vertex_count, index_count, batch_count;
@@ -223,6 +225,7 @@ static bool frame_ensure(void)
    batch_open = false;
    state_dirty = true;
    frame_open = true;
+   frame_drew = false;
    if (white_needed)
    {
       static const uint32_t white = 0xffffffffu;
@@ -236,6 +239,7 @@ static void batch_flush(void)
 {
    if (batch_open && batch.index_count)
    {
+      frame_drew = true;
       backend->draw(&batch);
       geometry_lent = false;
       batch_count++;
@@ -641,6 +645,7 @@ static void clear_rectangle(const int *rect)
    idx[5] = vertex_count + 3;
    vertex_count += 4;
    index_count += 6;
+   frame_drew = true;
    backend->draw(&d);
    geometry_lent = false;
    batch_count++;
@@ -657,6 +662,7 @@ static void APIENTRY rhi_Clear(GLbitfield mask)
    if (mask & GL_COLOR_BUFFER_BIT)   m |= RHI_CLEAR_COLOR;
    if (mask & GL_DEPTH_BUFFER_BIT)   m |= RHI_CLEAR_DEPTH;
    if (mask & GL_STENCIL_BUFFER_BIT) m |= RHI_CLEAR_STENCIL;
+   frame_drew = true;
    if (cap_scissor)
    {
       rect_to_target(gl_scissor, rect);
@@ -1118,6 +1124,13 @@ bool rhi_frame_end(unsigned *width, unsigned *height)
       return false;
    batch_flush();
    frame_open = false;
+   if (!frame_drew)
+   {
+      /* textures went up and nothing was drawn (a level loading behind
+       * its plaque): the frontend keeps the picture it has */
+      backend->frame_end(NULL, false);
+      return false;
+   }
    if (upscaling && upscaler)
    {
       memset(&inputs, 0, sizeof(inputs));
@@ -1131,7 +1144,7 @@ bool rhi_frame_end(unsigned *width, unsigned *height)
       inputs.pre_exposure = 1.0f;
       inputs.exposure_scale = 1.0f;
       inputs.frame_time_ms = frame_ms;
-      backend->frame_end(&inputs);
+      backend->frame_end(&inputs, true);
       if (inputs.depth.image && inputs.motion_vectors.image)
          upscaler->set_inputs(upscaler->handle, &inputs);
       upscaler_reset = false;
@@ -1140,7 +1153,7 @@ bool rhi_frame_end(unsigned *width, unsigned *height)
          view_before_valid = false;
    }
    else
-      backend->frame_end(NULL);
+      backend->frame_end(NULL, true);
    *width = render_width;
    *height = render_height;
    return true;

@@ -11,6 +11,10 @@ void scene_load(void);
 /* One frame; @step moves the camera and one object, for motion vectors */
 void scene_draw(int step);
 
+/* A frame's worth of nothing but a texture upload, as a level loading
+ * behind its plaque makes: the picture handed over before has to stand */
+void scene_touch(void);
+
 /* How the camera moves a step, in pixels, for what stands still far away */
 #define SCENE_STEP_YAW 2.0f
 

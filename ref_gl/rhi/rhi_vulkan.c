@@ -792,15 +792,17 @@ static bool vulkan_frame_begin(rhi_frame_t *frame)
    return true;
 }
 
-static void vulkan_frame_end(struct retro_hw_upscaler_inputs *inputs)
+static void vulkan_frame_end(struct retro_hw_upscaler_inputs *inputs, bool picture)
 {
    VkSubmitInfo submit;
    vk_sync *s = vk.cur;
    vk_target *t = vk.target;
    if (!s)
       return;
-   /* a frame that drew nothing still leaves a cleared picture */
-   pass_ensure();
+   /* (a frame with no picture never opened a pass: its target is as
+    * it was) */
+   if (picture)
+      pass_ensure();
    pass_close();
    vk.f.EndCommandBuffer(s->cmd);
    memset(&submit, 0, sizeof(submit));
@@ -826,7 +828,8 @@ static void vulkan_frame_end(struct retro_hw_upscaler_inputs *inputs)
       inputs->depth.width = t->width;
       inputs->depth.height = t->height;
    }
-   vk.iface->set_image(vk.iface->handle, &t->handoff, 0, NULL, VK_QUEUE_FAMILY_IGNORED);
+   if (picture)
+      vk.iface->set_image(vk.iface->handle, &t->handoff, 0, NULL, VK_QUEUE_FAMILY_IGNORED);
    vk.cur = NULL;
    vk.target = NULL;
 }

@@ -126,6 +126,7 @@ static struct
    d3d12_target *target;
    unsigned cur_index;
    unsigned draws;
+   bool cleared;
    ID3D12PipelineState *bound_pipeline;
    int bound_srv;
    unsigned bound_sampler;
@@ -395,8 +396,6 @@ static d3d12_slot *slot_take(void)
 
 static bool d3d12_frame_begin(rhi_frame_t *frame)
 {
-   static const float black[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
-   static const float far_away[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
    ID3D12DescriptorHeap *heaps[2];
    D3D12_VERTEX_BUFFER_VIEW vbv;
    D3D12_INDEX_BUFFER_VIEW ibv;
@@ -460,12 +459,10 @@ static bool d3d12_frame_begin(rhi_frame_t *frame)
    {
       transition(s->cmd, t->motion_image, D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES, HANDOFF_STATE, D3D12_RESOURCE_STATE_RENDER_TARGET);
       transition(s->cmd, t->depth_picture, D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES, HANDOFF_STATE, D3D12_RESOURCE_STATE_RENDER_TARGET);
-      ID3D12GraphicsCommandList_ClearRenderTargetView(s->cmd, rtvs[1], black, 0, NULL);
-      ID3D12GraphicsCommandList_ClearRenderTargetView(s->cmd, rtvs[2], far_away, 0, NULL);
    }
    ID3D12GraphicsCommandList_OMSetRenderTargets(s->cmd, t->motion ? 3 : 1, rtvs, FALSE, &dsv);
-   ID3D12GraphicsCommandList_ClearRenderTargetView(s->cmd, rtvs[0], black, 0, NULL);
-   ID3D12GraphicsCommandList_ClearDepthStencilView(s->cmd, dsv, D3D12_CLEAR_FLAG_DEPTH | D3D12_CLEAR_FLAG_STENCIL, 1.0f, 1, 0, NULL);
+   /* (cleared at the first thing drawn: target_clear) */
+   dx.cleared = false;
 
    heaps[0] = dx.srv_heap;
    heaps[1] = dx.sampler_heap;
@@ -487,7 +484,7 @@ static bool d3d12_frame_begin(rhi_frame_t *frame)
    return true;
 }
 
-static void d3d12_frame_end(struct retro_hw_upscaler_inputs *inputs)
+static void d3d12_frame_end(struct retro_hw_upscaler_inputs *inputs, bool picture)
 {
    d3d12_slot *s = dx.cur;
    d3d12_target *t = dx.target;
@@ -505,7 +502,7 @@ static void d3d12_frame_end(struct retro_hw_upscaler_inputs *inputs)
    ID3D12CommandQueue_ExecuteCommandLists(dx.queue, 1, &list);
    s->fence_value = ++dx.fence_value;
    ID3D12CommandQueue_Signal(dx.queue, dx.fence, s->fence_value);
-   if (inputs && t->motion)
+   if (picture && inputs && t->motion)
    {
       inputs->motion_vectors.image = (uint64_t)(uintptr_t)t->motion_image;
       inputs->motion_vectors.format = (unsigned)MOTION_FORMAT;
@@ -518,7 +515,9 @@ static void d3d12_frame_end(struct retro_hw_upscaler_inputs *inputs)
       inputs->depth.width = t->width;
       inputs->depth.height = t->height;
    }
-   if (dx.v2)
+   if (!picture)
+      ; /* the frontend keeps the one it has */
+   else if (dx.v2)
       dx.iface->set_texture_fenced(dx.iface->handle, t->color, COLOR_FORMAT, dx.fence, s->fence_value);
    else
       dx.iface->set_texture(dx.iface->handle, t->color, COLOR_FORMAT);
@@ -652,6 +651,26 @@ static void d3d12_texture_free(unsigned slot)
 
 /* --- drawing --- */
 
+/* Before the first thing drawn in a frame: one that draws nothing leaves
+ * its targets, which the frontend may still be showing, as they were */
+static void target_clear(void)
+{
+   static const float black[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
+   static const float far_away[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
+   ID3D12GraphicsCommandList *cmd = dx.cur->cmd;
+   if (dx.cleared)
+      return;
+   dx.cleared = true;
+   if (dx.target->motion)
+   {
+      ID3D12GraphicsCommandList_ClearRenderTargetView(cmd, cpu_at(dx.rtv_cpu, dx.rtv_size, dx.cur_index * 3 + 1), black, 0, NULL);
+      ID3D12GraphicsCommandList_ClearRenderTargetView(cmd, cpu_at(dx.rtv_cpu, dx.rtv_size, dx.cur_index * 3 + 2), far_away, 0, NULL);
+   }
+   ID3D12GraphicsCommandList_ClearRenderTargetView(cmd, cpu_at(dx.rtv_cpu, dx.rtv_size, dx.cur_index * 3), black, 0, NULL);
+   ID3D12GraphicsCommandList_ClearDepthStencilView(cmd, cpu_at(dx.dsv_cpu, dx.dsv_size, dx.cur_index),
+         D3D12_CLEAR_FLAG_DEPTH | D3D12_CLEAR_FLAG_STENCIL, 1.0f, 1, 0, NULL);
+}
+
 static void d3d12_clear(unsigned mask, const float *color, const int *rect)
 {
    d3d12_slot *s = dx.cur;
@@ -659,6 +678,7 @@ static void d3d12_clear(unsigned mask, const float *color, const int *rect)
    D3D12_CLEAR_FLAGS flags = (D3D12_CLEAR_FLAGS)0;
    if (!s)
       return;
+   target_clear();
    if (rect)
    {
       r.left = rect[0];
@@ -688,6 +708,7 @@ static void d3d12_draw(const rhi_draw_t *d)
    D3D12_GPU_DESCRIPTOR_HANDLE handle;
    if (!s || dx.draws >= RHI_MAX_BATCHES || d->scissor[2] <= 0 || d->scissor[3] <= 0)
       return;
+   target_clear();
    t = &dx.textures[d->texture];
    if (!t->resource)
       t = &dx.textures[RHI_TEX_WHITE];

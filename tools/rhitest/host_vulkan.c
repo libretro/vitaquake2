@@ -485,6 +485,20 @@ int main(int argc, char **argv)
       }
       sync_index = (sync_index + 1) % SYNC_COUNT;
    }
+   /* frames of uploads alone, over every sync index: none is a picture,
+    * and the one handed over stands */
+   for (step = 0; step < 3; step++)
+   {
+      unsigned w, h;
+      rhi_frame_begin(SCENE_WIDTH, SCENE_HEIGHT, 1000.0f / 60.0f);
+      scene_touch();
+      if (rhi_frame_end(&w, &h))
+      {
+         fprintf(stderr, "host_vulkan: a frame of uploads alone was handed over as a picture\n");
+         return 1;
+      }
+      sync_index = (sync_index + 1) % SYNC_COUNT;
+   }
    D(QueueWaitIdle)(queue);
    picture = (unsigned char *)read_back(last_image.create_info.image, last_image.image_layout, VK_IMAGE_ASPECT_COLOR_BIT, 4);
    f = fopen(argv[1], "wb");

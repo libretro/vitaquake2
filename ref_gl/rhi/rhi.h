@@ -128,10 +128,13 @@ typedef struct rhi_backend
    bool (*reset)(retro_environment_t env, retro_log_printf_t log);
    void (*destroy)(void);
    bool (*frame_begin)(rhi_frame_t *frame);
-   /* Submits and hands the picture (and, with @inputs, the upscaler's
-    * images in inputs->depth and motion_vectors) to the frontend; the
-    * caller then calls retro_video_refresh_t. */
-   void (*frame_end)(struct retro_hw_upscaler_inputs *inputs);
+   /* Submits and, with @picture, hands the picture (and, with @inputs,
+    * the upscaler's images in inputs->depth and motion_vectors) to the
+    * frontend; the caller then calls retro_video_refresh_t. Without
+    * @picture nothing was drawn or cleared - a frame of texture uploads -
+    * and the frontend keeps what it has, which is not touched until
+    * something is drawn: no target is cleared before the first draw. */
+   void (*frame_end)(struct retro_hw_upscaler_inputs *inputs, bool picture);
    /* @pixels: RGBA8, the levels one after another, each half the one
     * before (at least 1) */
    void (*texture_image)(unsigned slot, unsigned width, unsigned height,
