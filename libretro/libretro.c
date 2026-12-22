@@ -1696,6 +1696,40 @@ static void update_audio_samplerate(void)
    audio_sample_rate = chosen;
 }
 
+/* The software renderer's tables stop at 1920x1200, and it cannot
+ * handle aspect ratios below 4/3.  Called wherever software drawing is
+ * settled on, a hardware renderer that could not be had included. */
+static void clamp_software_resolution(void)
+{
+   bool invalid_resolution = false;
+
+   if ((scr_width == 1280) &&
+         (scr_height == 1024))
+   {
+      /* Fall back to nearest 4:3 resolution */
+      scr_width  = 1024;
+      scr_height = 768;
+      invalid_resolution = true;
+   }
+   else if ((scr_width > 1920) ||
+         (scr_height > 1200))
+   {
+      /* Fall back to highest supported resolution */
+      scr_width  = 1920;
+      scr_height = 1200;
+      invalid_resolution = true;
+   }
+
+   if (invalid_resolution)
+   {
+      scr_aspect = (float)scr_width / (float)scr_height;
+      if (log_cb)
+         log_cb(RETRO_LOG_WARN,
+               "Specified resolution unsupported by software renderer - falling back to %i x %i.\n",
+               scr_width, scr_height);
+   }
+}
+
 static void update_variables(bool startup)
 {
    struct retro_variable var;
@@ -1860,34 +1894,8 @@ static void update_variables(bool startup)
          if (pch)
             scr_height = strtoul(pch, NULL, 0);
 
-         /* Software renderer caps out at 1920x1200,
-          * and cannot handle aspect ratios below 4/3 */
          if (!enable_opengl)
-         {
-            bool invalid_resolution = false;
-
-            if ((scr_width == 1280) &&
-                  (scr_height == 1024))
-            {
-               /* Fall back to nearest 4:3 resolution */
-               scr_width  = 1024;
-               scr_height = 768;
-               invalid_resolution = true;
-            }
-            else if ((scr_width > 1920) ||
-                  (scr_height > 1200))
-            {
-               /* Fall back to highest supported resolution */
-               scr_width  = 1920;
-               scr_height = 1200;
-               invalid_resolution = true;
-            }
-
-            if (invalid_resolution && log_cb)
-               log_cb(RETRO_LOG_WARN,
-                     "Specified resolution unsupported by software renderer - falling back to %i x %i.\n",
-                     scr_width, scr_height);
-         }
+            clamp_software_resolution();
 
          scr_aspect = (float)scr_width / (float)scr_height;
 
@@ -2338,6 +2346,7 @@ bool retro_load_game(const struct retro_game_info *info)
             log_cb(RETRO_LOG_INFO, "RGB565 is supported.\n");
       }
       is_soft_render = true;
+      clamp_software_resolution();
    }
    else
    {

@@ -2,7 +2,7 @@
 """make_pak.py OUT_DIR [console]
 
 A stand-in for Quake II's data, enough for the core to start and draw:
-OUT_DIR/baseq2/pak0.pak with a palette (pics/colormap.pcx), console
+OUT_DIR/baseq2/pak0.pak with a palette and colour map (pics/colormap.pcx), console
 characters (pics/conchars.pcx: each character a block of its own shade), a
 map of one room (maps/box.bsp, with its wall texture) and a default.cfg
 that starts that map where the game would start its attract loop - or,
@@ -169,7 +169,10 @@ def main():
         # a colour cube with a grey ramp: index 255 is the transparent one
         palette += [(i & 7) * 36, ((i >> 3) & 7) * 36, ((i >> 6) & 3) * 85]
     files = {}
-    files['pics/colormap.pcx'] = pcx(256, 2, bytes(range(256)) * 2, palette)
+    # (the software renderer reads 64 rows of shades and a 256x256 blend
+    # table out of it as well as the palette: every row maps a colour to
+    # itself)
+    files['pics/colormap.pcx'] = pcx(256, 320, bytes(range(256)) * 320, palette)
     chars = bytearray([255] * (128 * 128))
     for c in range(256):
         cx, cy = (c % 16) * 8, (c // 16) * 8

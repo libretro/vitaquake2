@@ -93,6 +93,11 @@ linux() {
    check "core on Vulkan: drawn for an upscaler" "$WORK/host_vulkan" "$WORK/core_vku.rgba" 120 upscaler "$CORE" "$WORK/data/baseq2/pak0.pak"
    check "core on Vulkan: the console" "$WORK/host_vulkan" "$WORK/console_vk.rgba" 20 plain "$CORE" "$WORK/console/baseq2/pak0.pak"
    check "core on Vulkan: asked for by name" env RHITEST_RENDERER=vulkan "$WORK/host_vulkan" "$WORK/core_vkn.rgba" 20 plain "$CORE" "$WORK/console/baseq2/pak0.pak"
+   # (a frontend with no context to give: the core falls back to software,
+   # which draws no larger than 1920x1200 whatever resolution is set)
+   cc -O1 -Wall -Ilibretro-common/include $T/host_soft.c -o "$WORK/host_soft" -ldl || { fails=$((fails + 1)); return; }
+   check "core in software, no context to be had: the room" "$WORK/host_soft" "$CORE" "$WORK/data/baseq2/pak0.pak" 60 960x544 960 544
+   check "core in software: a resolution above its limit is brought down" "$WORK/host_soft" "$CORE" "$WORK/data/baseq2/pak0.pak" 60 3840x2160 1920 1200
 }
 
 windows() {
@@ -121,7 +126,9 @@ windows() {
    fi
    # (wine wants a runtime directory of the user's; a prefix of the test's own)
    XDG_RUNTIME_DIR=$WORK/run; WINEPREFIX=$WORK/wine; WINEDEBUG=-all
-   export XDG_RUNTIME_DIR WINEPREFIX WINEDEBUG
+   # (no debugger on a crash: a crashed run ends at once, as a failure)
+   WINEDLLOVERRIDES="winedbg.exe=d"
+   export XDG_RUNTIME_DIR WINEPREFIX WINEDEBUG WINEDLLOVERRIDES
    mkdir -p "$XDG_RUNTIME_DIR"; chmod 700 "$XDG_RUNTIME_DIR"
    "$WINE" wineboot -i > /dev/null 2>&1
    w() { exe=$1; out=$2; shift 2; ( cd "$WORK" && timeout 600 "$WINE" "$exe" "Z:$out" "$@" ); }
@@ -142,6 +149,10 @@ windows() {
       [ -f "$WORK/core_gl.rgba" ] && check "core on $1 ($2): ...is the core's OpenGL picture" same "$WORK/core_gl.rgba" "$WORK/core_$1$2.rgba" 960 544 0.5 0.005
    done
    check "core on d3d12: drawn for an upscaler" w host_d3d12.exe "$WORK/core_d3d12u.rgba" 120 upscaler "Z:$WORK/core.dll" "Z:$WORK/data/baseq2/pak0.pak"
+   "$MINGW" -O1 -Wall -Ilibretro-common/include $T/host_soft.c -o "$WORK/host_soft.exe" || { fails=$((fails + 1)); return; }
+   ws() { ( cd "$WORK" && timeout 600 "$WINE" host_soft.exe "Z:$WORK/core.dll" "Z:$WORK/data/baseq2/pak0.pak" "$@" ); }
+   check "core in software, no context to be had: the room" ws 60 960x544 960 544
+   check "core in software: a resolution above its limit is brought down" ws 60 3840x2160 1920 1200
 }
 
 for part in "$@"; do

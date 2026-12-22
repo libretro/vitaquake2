@@ -1,0 +1,160 @@
+/* host_soft: a frontend with no hardware context to give, so the core
+ * has to fall back to its software renderer whatever renderer it was
+ * asked for.
+ *
+ *    host_soft CORE GAME FRAMES RESOLUTION MAX_WIDTH MAX_HEIGHT
+ *
+ * RESOLUTION is the core's resolution option.  Passes when the core
+ * hands over frames with something drawn, no larger than the maximum. */
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <stdarg.h>
+
+#include <libretro.h>
+
+#ifdef _WIN32
+#include <windows.h>
+#define CORE_OPEN(path) ((void *)LoadLibraryA(path))
+#define CORE_SYM(lib, name) ((void *)GetProcAddress((HMODULE)(lib), name))
+#else
+#include <dlfcn.h>
+#define CORE_OPEN(path) dlopen(path, RTLD_NOW)
+#define CORE_SYM(lib, name) dlsym(lib, name)
+#endif
+
+static const char *resolution;
+static unsigned frames, width, height, distinct;
+
+static void RETRO_CALLCONV logger(enum retro_log_level level, const char *fmt, ...)
+{
+   va_list ap;
+   if (level < RETRO_LOG_WARN && !getenv("RHITEST_VERBOSE"))
+      return;
+   va_start(ap, fmt);
+   vfprintf(stderr, fmt, ap);
+   va_end(ap);
+}
+
+static bool RETRO_CALLCONV environment(unsigned cmd, void *data)
+{
+   switch (cmd)
+   {
+      case RETRO_ENVIRONMENT_GET_LOG_INTERFACE:
+         ((struct retro_log_callback *)data)->log = logger;
+         return true;
+      case RETRO_ENVIRONMENT_SET_PIXEL_FORMAT:
+         return true;
+      case RETRO_ENVIRONMENT_GET_VARIABLE:
+      {
+         struct retro_variable *var = (struct retro_variable *)data;
+         var->value = NULL;
+         if (!strcmp(var->key, "vitaquakeii_resolution"))
+            var->value = resolution;
+         return var->value != NULL;
+      }
+      default:
+         /* (SET_HW_RENDER among them: there is no context to have) */
+         break;
+   }
+   return false;
+}
+
+static void RETRO_CALLCONV video(const void *data, unsigned w, unsigned h, size_t pitch)
+{
+   unsigned x, y;
+   if (!data || data == RETRO_HW_FRAME_BUFFER_VALID)
+      return;
+   frames++;
+   width    = w;
+   height   = h;
+   distinct = 0;
+   /* (RGB565) */
+   for (y = 0; y < h; y++)
+   {
+      const unsigned short *row = (const unsigned short *)((const char *)data + y * pitch);
+      for (x = 0; x < w; x++)
+         distinct += row[x] != ((const unsigned short *)data)[0];
+   }
+}
+
+static void RETRO_CALLCONV audio(int16_t left, int16_t right) { (void)left; (void)right; }
+static size_t RETRO_CALLCONV audio_batch(const int16_t *data, size_t count) { (void)data; return count; }
+static void RETRO_CALLCONV input_poll(void) { }
+static int16_t RETRO_CALLCONV input_state(unsigned port, unsigned device, unsigned index, unsigned id)
+{
+   (void)port; (void)device; (void)index; (void)id;
+   return 0;
+}
+
+int main(int argc, char **argv)
+{
+   void *lib;
+   struct retro_game_info info;
+   void (RETRO_CALLCONV *set)(void *);
+   void (RETRO_CALLCONV *run)(void);
+   bool (RETRO_CALLCONV *load)(const struct retro_game_info *);
+   static const char *const setters[] = {
+      "retro_set_environment", "retro_set_video_refresh", "retro_set_audio_sample",
+      "retro_set_audio_sample_batch", "retro_set_input_poll", "retro_set_input_state"
+   };
+   void *callbacks[6];
+   unsigned max_width, max_height;
+   int i, count;
+
+   if (argc != 7)
+   {
+      fprintf(stderr, "usage: host_soft CORE GAME FRAMES RESOLUTION MAX_WIDTH MAX_HEIGHT\n");
+      return 2;
+   }
+   count      = atoi(argv[3]);
+   resolution = argv[4];
+   max_width  = (unsigned)atoi(argv[5]);
+   max_height = (unsigned)atoi(argv[6]);
+   *(void **)&callbacks[0] = (void *)environment;
+   *(void **)&callbacks[1] = (void *)video;
+   *(void **)&callbacks[2] = (void *)audio;
+   *(void **)&callbacks[3] = (void *)audio_batch;
+   *(void **)&callbacks[4] = (void *)input_poll;
+   *(void **)&callbacks[5] = (void *)input_state;
+
+   if (!(lib = CORE_OPEN(argv[1])))
+   {
+      fprintf(stderr, "host_soft: cannot load the core %s\n", argv[1]);
+      return 1;
+   }
+   for (i = 0; i < 6; i++)
+   {
+      *(void **)&set = CORE_SYM(lib, setters[i]);
+      if (!set)
+         return 1;
+      set(callbacks[i]);
+   }
+   *(void **)&run  = CORE_SYM(lib, "retro_init");
+   *(void **)&load = CORE_SYM(lib, "retro_load_game");
+   if (!run || !load)
+      return 1;
+   run();
+   *(void **)&run = CORE_SYM(lib, "retro_run");
+   memset(&info, 0, sizeof(info));
+   info.path = argv[2];
+   if (!run || !load(&info))
+   {
+      fprintf(stderr, "host_soft: the core did not load %s\n", argv[2]);
+      return 1;
+   }
+   for (i = 0; i < count; i++)
+      run();
+   printf("software: %u frames of %ux%u, %u pixels drawn over\n", frames, width, height, distinct);
+   if (!frames || distinct < 1000)
+   {
+      fprintf(stderr, "host_soft: the core's picture is empty\n");
+      return 1;
+   }
+   if (width > max_width || height > max_height)
+   {
+      fprintf(stderr, "host_soft: larger than the software renderer's %ux%u\n", max_width, max_height);
+      return 1;
+   }
+   return 0;
+}
