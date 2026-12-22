@@ -1,0 +1,23 @@
+#ifndef SHADERGEN_H
+#define SHADERGEN_H
+#include <stdarg.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+/* Each writes one shader and returns its size: words for SPIR-V, bytes
+ * for the Direct3D containers. */
+unsigned spirv_vertex(uint32_t *out);
+/* @motion: with the second target, the motion vectors */
+unsigned spirv_fragment(uint32_t *out, int motion);
+unsigned dxbc_vertex(unsigned char *out);
+unsigned dxbc_pixel(unsigned char *out, int motion);
+unsigned dxil_vertex(unsigned char *out);
+unsigned dxil_pixel(unsigned char *out, int motion);
+
+/* The checksum Direct3D keeps in a container's header, over what follows
+ * it: MD5 with its own padding. */
+void dxbc_checksum(const unsigned char *data, unsigned size, unsigned char *digest);
+
+#endif

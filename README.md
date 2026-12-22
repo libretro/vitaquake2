@@ -49,6 +49,25 @@ cinematics play back with audio.
 - X-flip mode: mirrors each level horizontally for an alternative playthrough
   of familiar maps.
 
+### Vulkan, Direct3D 9, Direct3D 11, Direct3D 12 (hardware)
+
+- The same renderer and the same options as OpenGL: the picture is
+  OpenGL's, on the frontend's own Vulkan or Direct3D context. The
+  **Renderer** option's default, `Auto`, uses whichever of these the
+  frontend's video driver is, so the frontend does not have to switch
+  drivers to run the core.
+- No shader is compiled, at build time or when the core runs: the Vulkan
+  renderer's shaders are SPIR-V, Direct3D 11's are DXBC and Direct3D 12's
+  are DXIL (DXBC where the device has no shader model 6.0), all written as
+  bytecode by `tools/shadergen` and embedded in the core. Direct3D 9 draws
+  with the fixed-function pipeline, as the game's own renderer did. Every
+  pipeline is made when the context is, never while a frame is drawn.
+- **Temporal upscalers** (Vulkan and Direct3D 12): where the frontend has
+  one for the core's frames (DLSS, FSR, XeSS through RetroArch), the core
+  renders at the size it asks for with sub-pixel jitter and hands over
+  depth and motion vectors - the camera's motion for the world, and each
+  entity's own.
+
 ### Software
 
 - The classic 8-bit palettized Quake II rasterizer with RGB565 output.
@@ -126,8 +145,10 @@ architecture of the engine); online/LAN multiplayer is not available.
 
 Builds for Windows, Linux, macOS, iOS/tvOS, Android, Emscripten (web),
 PlayStation Vita, Nintendo Switch, Wii U, 3DS, PS3, GCW-Zero, webOS, QNX,
-Rockchip boards and other libretro targets. Hardware OpenGL support is
-enabled per-platform; software rendering is available everywhere.
+Rockchip boards and other libretro targets. The hardware renderers are
+enabled per-platform (Vulkan on Windows, Linux, macOS and Android; Direct3D
+9, 11 and 12 on Windows; OpenGL on Windows, Linux and Switch); software
+rendering is available everywhere.
 
 
 ## Building
@@ -141,6 +162,12 @@ make basegame=zaero      # Zaero core
 
 Cross builds follow the usual libretro conventions, e.g.
 `make platform=vita`, `make platform=libnx`.
+
+The build needs no shader compiler and no Vulkan or Direct3D SDK beyond the
+platform's own headers (the Vulkan headers are in `deps/`).
+
+`sh tools/rhitest/run.sh` tests the hardware renderers against OpenGL's
+picture, off screen: see the top of that file for what it needs.
 
 
 ## Credits and license

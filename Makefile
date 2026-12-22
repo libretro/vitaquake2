@@ -1,6 +1,10 @@
 STATIC_LINKING := 0
 AR             := ar
 HAVE_OPENGL    := 0
+HAVE_VULKAN    := 0
+HAVE_D3D9      := 0
+HAVE_D3D11     := 0
+HAVE_D3D12     := 0
 
 ifneq ($(V),1)
    Q := @
@@ -65,6 +69,7 @@ ifneq (,$(findstring unix,$(platform)))
    TARGET := $(TARGET_NAME)_libretro.$(EXT)
    fpic := -fPIC
    HAVE_OPENGL = 1
+   HAVE_VULKAN = 1
 	GL_LIB := -lGL
    SHARED := -shared -Wl,--version-script=$(CORE_DIR)/link.T -Wl,--no-undefined
 else ifeq ($(platform), linux-portable)
@@ -91,6 +96,7 @@ else ifneq (,$(findstring osx,$(platform)))
    fpic := -fPIC
    #HAVE_OPENGL = 1
    #GL_LIB := -framework OpenGL
+   HAVE_VULKAN = 1
    SHARED := -dynamiclib
 
    # PowerPC macOS is big-endian
@@ -274,8 +280,13 @@ else
    CC ?= gcc
    TARGET := $(TARGET_NAME)_libretro.dll
    HAVE_OPENGL = 1
+   HAVE_VULKAN = 1
+   HAVE_D3D9 = 1
+   HAVE_D3D11 = 1
+   HAVE_D3D12 = 1
    SHARED := -shared -static-libgcc -static-libstdc++ -s -Wl,--version-script=$(CORE_DIR)/link.T -Wl,--no-undefined
-   GL_LIB = -lopengl32
+   # (dxguid: the interface ids the Direct3D 12 renderer names)
+   GL_LIB = -lopengl32 -ldxguid
 endif
 
 ifeq ($(GLES), 1)
@@ -308,9 +319,7 @@ OBJECTS := $(SOURCES_C:.c=.o)
 CFLAGS   += -Wall -D__LIBRETRO__ $(fpic) -DOSTYPE=\"$(OSTYPE)\" -DARCH=\"$(ARCH)\" -fsigned-char
 CXXFLAGS += -Wall -D__LIBRETRO__ $(fpic) -fpermissive
 
-ifeq ($(HAVE_OPENGL),1)
-CFLAGS   += -DHAVE_OPENGL
-endif
+CFLAGS   += $(RENDERER_FLAGS)
 
 ifeq ($(basegame),xatrix)
 CFLAGS   += -DXATRIX

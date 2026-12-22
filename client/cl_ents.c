@@ -1068,6 +1068,7 @@ void CL_AddPacketEntities (frame_t *frame)
 //pmm
 
 		// add to refresh list
+		ent.key = s1->number + 1;
 		V_AddEntity (&ent);
 
 		// color shells generate a seperate entity for the main model
@@ -1353,6 +1354,8 @@ void CL_AddViewWeapon (player_state_t *ps, player_state_t *ops)
 	gun.flags = RF_MINLIGHT | RF_DEPTHHACK | RF_WEAPONMODEL;
 	gun.backlerp = 1.0 - cl.lerpfrac;
 	VectorCopy (gun.origin, gun.oldorigin);	// don't lerp at all
+	/* (after every packet entity's key) */
+	gun.key = MAX_EDICTS + 2;
 	V_AddEntity (&gun);
 }
 

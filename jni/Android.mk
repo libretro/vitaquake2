@@ -1,9 +1,13 @@
 LOCAL_PATH   := $(call my-dir)
 CORE_DIR     := $(LOCAL_PATH)/..
 
+# ref_gl on Vulkan (ref_gl/rhi)
+HAVE_VULKAN  := 1
+
 include $(LOCAL_PATH)/../Makefile.common
 
 COREFLAGS := -DINLINE=inline -DHAVE_STDINT_H -DHAVE_INTTYPES_H -D__LIBRETRO__ -DLIBRETRO -DHAVE_STB_VORBIS -fPIC
+COREFLAGS += $(RENDERER_FLAGS)
 
 ifeq ($(basegame),xatrix)
 COREFLAGS += -DXATRIX

@@ -1,0 +1,84 @@
+# AGENTS.md
+
+Instructions for anyone, human or agent, changing this core. Read the
+section that covers the code you touch before touching it.
+
+## The hardware renderers (ref_gl, ref_gl/rhi)
+
+`ref_gl` is the one hardware renderer. It draws through the `qgl` function
+table: OpenGL's own functions, or `ref_gl/rhi/rhi_qgl.c`'s, which keep the
+fixed-function state `ref_gl` sets and hand indexed triangle batches to a
+backend (`rhi_vulkan.c`, `rhi_d3d9.c`, `rhi_d3d11.c`, `rhi_d3d12.c`). A
+change to what is drawn goes in `ref_gl` and reaches all five; a backend
+only draws batches (`rhi.h`).
+
+### Nothing compiles on the draw path
+
+A game never waits for a shader. After the context is made, no shader
+module, pipeline, pipeline state or state object is created inside
+`retro_run`: every one a frame can ask for is made at context reset
+(`RHI_KEY_COUNT` keys, with and without motion vectors). A draw that needs
+state the key does not hold gets it as a constant of the batch or as
+dynamic state, not as another pipeline made on first use.
+
+### Shaders are bytecode, and generated
+
+There is no GLSL and no HLSL, and no shader compiler at build time or at
+run time (no glslang, SPIRV-Cross, `D3DCompile`): `tools/shadergen` writes
+the SPIR-V, DXBC and DXIL themselves into `ref_gl/rhi/shaders/*.inc`. The
+includes are never edited: change the generator, run `shadergen update
+ref_gl/rhi/shaders`, and commit both. The three languages compute the same
+thing (the top of `tools/shadergen/shadergen.c` says what); a change to
+one is a change to all three.
+
+### No allocations during play
+
+What a frame needs is made at context reset or at a level's load and
+reused: per-index vertex, index and constant buffers at their bound
+(`RHI_MAX_*`), a staging chunk for the lightmaps a frame's lights change.
+A full buffer drops nothing silently into a reallocation: the bound is the
+engine's own.
+
+### Nothing blocks, nothing locks
+
+`retro_run` returns promptly. The renderers take no locks of their own and
+wait only where libretro's render interfaces say a core waits
+(`wait_sync_index`). The Direct3D 11 renderer records its frame on a
+deferred context and holds the frontend's only to play it.
+
+### Zero-copy
+
+Geometry is written once, into the memory the GPU reads where the API maps
+it (Vulkan, Direct3D 12). Shader bytecode is handed to the driver in place.
+
+## C89
+
+New files are C89 that MSVC compiles: declarations at the top of a block,
+`/* */` comments, no designated initializers, compound literals or VLAs.
+`ref_gl/rhi` and `tools/` build with `-std=c89 -pedantic`.
+
+## No abort, exit or stderr
+
+New core code reports through the frontend's log callback and carries on.
+
+## libretro-common
+
+`libretro-common/` holds only what the core builds and includes, as plain
+copies of RetroArch's `libretro-common/` (not the standalone repository).
+Nothing in it is edited here. (`glsm` is no longer upstream and stays as it
+is.)
+
+## Tests
+
+`sh tools/rhitest/run.sh` must pass before a change to `ref_gl`, `ref_gl/rhi`,
+`tools/shadergen` or the renderer code in `libretro/libretro.c` is
+delivered; CI runs it (`.github/workflows/renderers.yml`). It draws one
+scene with OpenGL itself and with every other renderer and compares the
+pictures, checks the upscaler's motion vectors, and runs the whole core on
+a generated stand-in for the game's data on every renderer. A fix for a
+regression adds the case that failed to it.
+
+Build every shape a change can reach, not only the one at hand: Linux,
+Windows 64- and 32-bit (mingw-w64), a build without OpenGL
+(`make HAVE_OPENGL=0 GL_LIB=`), one without the new renderers
+(`make HAVE_VULKAN=0`) and one with neither.

@@ -1,0 +1,52 @@
+name: Renderers
+
+# The hardware renderers (ref_gl/rhi) against OpenGL's picture, off screen:
+# Vulkan on lavapipe under the validation layer, Direct3D 9, 11 and 12
+# under wine, and the committed shader bytecode against its generator.
+# tools/rhitest/run.sh is the test; this builds what it runs.
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  renderers:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libgl-dev libosmesa6-dev mesa-vulkan-drivers libvulkan1 vulkan-validationlayers \
+            spirv-tools vkd3d-compiler mingw-w64 wine wine64 xvfb python3
+      - name: Core, Linux
+        run: make -j$(nproc)
+      - name: Core, Windows 64-bit
+        run: |
+          mkdir -p out && cp vitaquake2_libretro.so out/
+          make clean
+          make -j$(nproc) platform=win CC=x86_64-w64-mingw32-gcc
+          cp vitaquake2_libretro.dll out/
+      - name: Core, the other shapes build
+        run: |
+          make clean && make -j$(nproc) platform=win CC=i686-w64-mingw32-gcc
+          make clean && make -j$(nproc) HAVE_OPENGL=0 GL_LIB=
+          make clean && make -j$(nproc) HAVE_VULKAN=0
+          make clean && make -j$(nproc) HAVE_OPENGL=0 HAVE_VULKAN=0 GL_LIB=
+          make clean
+      - name: New code is C89
+        run: |
+          C89="-std=c89 -ansi -pedantic -Werror=pedantic -Werror=declaration-after-statement -Wno-long-long -Wno-variadic-macros -Wall -D__LIBRETRO__ -Ilibretro-common/include -Ideps/vulkan-headers/include"
+          gcc $C89 -DHAVE_VULKAN -DHAVE_RHI -DHAVE_REF_GL -c ref_gl/rhi/rhi_qgl.c -o /dev/null
+          gcc $C89 -DHAVE_VULKAN -c ref_gl/rhi/rhi_vulkan.c -o /dev/null
+          for api in D3D9 D3D11 D3D12; do
+            x86_64-w64-mingw32-gcc -std=c89 -ansi -Werror=declaration-after-statement -Wall -Werror -D__LIBRETRO__ \
+              -Ilibretro-common/include -DHAVE_$api -c ref_gl/rhi/rhi_$(echo $api | tr A-Z a-z).c -o /dev/null
+          done
+      - name: Renderer tests
+        env:
+          VK_DRIVER_FILES: /usr/share/vulkan/icd.d/lvp_icd.json
+          CORE_SO: ${{ github.workspace }}/out/vitaquake2_libretro.so
+          CORE_DLL: ${{ github.workspace }}/out/vitaquake2_libretro.dll
+        run: sh tools/rhitest/run.sh

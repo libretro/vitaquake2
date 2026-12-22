@@ -1,0 +1,198 @@
+#!/usr/bin/env python3
+"""make_pak.py OUT_DIR [console]
+
+A stand-in for Quake II's data, enough for the core to start and draw:
+OUT_DIR/baseq2/pak0.pak with a palette (pics/colormap.pcx), console
+characters (pics/conchars.pcx: each character a block of its own shade), a
+map of one room (maps/box.bsp, with its wall texture) and a default.cfg
+that starts that map where the game would start its attract loop - or,
+with "console", brings the console up instead. Nothing of the game's own
+is in it: every byte is made here."""
+import os
+import struct
+import sys
+
+
+def pcx(width, height, pixels, palette):
+    """8-bit run-length PCX with a 256-colour palette."""
+    header = struct.pack('<BBBBHHHHHH', 10, 5, 1, 8, 0, 0, width - 1, height - 1, 72, 72)
+    header += bytes(48) + bytes([0, 1]) + struct.pack('<HH', width, 1) + bytes(58)
+    body = bytearray()
+    for y in range(height):
+        row = pixels[y * width:(y + 1) * width]
+        x = 0
+        while x < width:
+            run = 1
+            while x + run < width and run < 63 and row[x + run] == row[x]:
+                run += 1
+            if run > 1 or row[x] >= 0xc0:
+                body.append(0xc0 | run)
+            body.append(row[x])
+            x += run
+    return header + bytes(body) + bytes([12]) + bytes(palette)
+
+
+def wal(name, size, texel):
+    """A wall texture: 8-bit, four mip levels."""
+    data = bytearray()
+    offsets = []
+    for level in range(4):
+        n = size >> level
+        offsets.append(100 + len(data))
+        data += bytes(texel(x << level, y << level) for y in range(n) for x in range(n))
+    return (name.encode().ljust(32, b'\0') + struct.pack('<II4I', size, size, *offsets)
+            + bytes(32) + struct.pack('<iii', 0, 0, 0) + bytes(data))
+
+
+def box_map():
+    """maps/box.bsp: a room of six walls, 256 units a side and 128 high,
+    with a player start in it. One empty leaf, a solid one behind each wall
+    with the wall's brush, lightmaps that shade from corner to corner."""
+    lo, hi = (-128.0, -128.0, -64.0), (128.0, 128.0, 64.0)
+    planes = []
+
+    def plane(normal, dist):
+        axis = [i for i in range(3) if normal[i] == 1.0]
+        planes.append(struct.pack('<4fi', normal[0], normal[1], normal[2], dist, axis[0] if axis else 3))
+        return len(planes) - 1
+
+    vertices, edges, surfedges, faces, texinfos = [], [(0, 0)], [], [], []
+    nodes, leafs, brushes, brushsides, leafbrushes, lighting = [], [], [], [], [], bytearray()
+    # leaf 0: the solid leaf every map starts with; leaf 1: the room
+    leafs.append(struct.pack('<ihh6h4H', 1, -1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0))
+    leafs.append(None)
+    for axis in range(3):
+        for side in range(2):
+            # the wall's plane, its normal along +axis; the room is behind it
+            # for the high wall and in front of it for the low one
+            dist = hi[axis] if side else lo[axis]
+            normal = [0.0, 0.0, 0.0]
+            normal[axis] = 1.0
+            wall_plane = plane(normal, dist)
+            u, v = [a for a in range(3) if a != axis]
+            corners = []
+            for cu, cv in ((0, 0), (1, 0), (1, 1), (0, 1)):
+                c = [0.0, 0.0, 0.0]
+                c[axis] = dist
+                c[u] = hi[u] if cu else lo[u]
+                c[v] = hi[v] if cv else lo[v]
+                corners.append(tuple(c))
+            # wound clockwise as seen from inside the room
+            inward = -1.0 if side else 1.0
+            a_ = [corners[1][i] - corners[0][i] for i in range(3)]
+            b_ = [corners[2][i] - corners[1][i] for i in range(3)]
+            cross = [a_[1] * b_[2] - a_[2] * b_[1], a_[2] * b_[0] - a_[0] * b_[2], a_[0] * b_[1] - a_[1] * b_[0]]
+            if cross[axis] * inward > 0:
+                corners.reverse()
+            first = len(vertices)
+            vertices += corners
+            first_edge = len(surfedges)
+            for i in range(4):
+                edges.append((first + i, first + (i + 1) % 4))
+                surfedges.append(len(edges) - 1)
+            svec = [0.0, 0.0, 0.0, 128.0]
+            tvec = [0.0, 0.0, 0.0, 128.0]
+            svec[u] = 1.0
+            tvec[v] = 1.0
+            texinfos.append(struct.pack('<8fii32si', *(svec + tvec), 0, 0, b'rhitest/wall', -1))
+            # a lightmap sample every 16 units, 17 a side at most
+            su = int(hi[u] - lo[u]) // 16 + 1
+            sv = int(hi[v] - lo[v]) // 16 + 1
+            light_at = len(lighting)
+            for y in range(sv):
+                for x in range(su):
+                    lighting += bytes([60 + x * 11, 60 + y * 11, 90 + axis * 60])
+            faces.append(struct.pack('<Hhihh4Bi', wall_plane, side, first_edge, 4, len(texinfos) - 1,
+                                     0, 255, 255, 255, light_at))
+            # the solid behind the wall, with a brush 16 thick
+            out = 1.0 if side else -1.0
+            first_side = len(brushsides)
+            for a in range(3):
+                for s2 in range(2):
+                    n = [0.0, 0.0, 0.0]
+                    n[a] = 1.0 if s2 else -1.0
+                    if a == axis:
+                        d = (dist + 16.0 * out if (s2 == side) else dist) * n[a]
+                    else:
+                        d = (hi[a] + 16.0 if s2 else lo[a] - 16.0) * n[a]
+                    brushsides.append(struct.pack('<Hh', plane(n, d), len(texinfos) - 1))
+            brushes.append(struct.pack('<iii', first_side, 6, 1))
+            leafbrushes.append(len(brushes) - 1)
+            leafs.append(struct.pack('<ihh6h4H', 1, -1, 0, -4096, -4096, -4096, 4096, 4096, 4096,
+                                     0, 0, len(leafbrushes) - 1, 1))
+            # the wall's node: the solid on one side, the next wall's node
+            # (or the room) on the other
+            index = len(nodes)
+            solid = -(len(leafs) - 1 + 1)
+            inside = index + 1 if index < 5 else -(1 + 1)
+            children = (solid, inside) if side else (inside, solid)
+            nodes.append(struct.pack('<iii6hHH', wall_plane, children[0], children[1],
+                                     -4096, -4096, -4096, 4096, 4096, 4096, len(faces) - 1, 1))
+    leafs[1] = struct.pack('<ihh6h4H', 0, 0, 1, -128, -128, -64, 128, 128, 64, 0, 6, 0, 0)
+    entities = (b'{\n"classname" "worldspawn"\n}\n'
+                b'{\n"classname" "info_player_start"\n"origin" "-64 0 -40"\n"angle" "20"\n}\n\0')
+    lumps = [
+        entities,
+        b''.join(planes),
+        b''.join(struct.pack('<3f', *v) for v in vertices),
+        struct.pack('<iii', 1, 12, 13) + b'\x01\x01',
+        b''.join(nodes),
+        b''.join(texinfos),
+        b''.join(faces),
+        bytes(lighting),
+        b''.join(leafs),
+        b''.join(struct.pack('<H', i) for i in range(6)),
+        b''.join(struct.pack('<H', i) for i in leafbrushes),
+        b''.join(struct.pack('<HH', *e) for e in edges),
+        b''.join(struct.pack('<i', e) for e in surfedges),
+        struct.pack('<9fiii', -144, -144, -80, 144, 144, 80, 0, 0, 0, 0, 0, 6),
+        b''.join(brushes),
+        b''.join(brushsides),
+        b'',
+        struct.pack('<iiii', 0, 0, 0, 0),
+        struct.pack('<ii', 0, 0),
+    ]
+    header = b'IBSP' + struct.pack('<i', 38)
+    at = 8 + 19 * 8
+    body = bytearray()
+    for lump in lumps:
+        header += struct.pack('<ii', at + len(body), len(lump))
+        body += lump + bytes(-len(lump) % 4)
+    return header + bytes(body)
+
+
+def main():
+    out = os.path.join(sys.argv[1], 'baseq2')
+    os.makedirs(out, exist_ok=True)
+    palette = []
+    for i in range(256):
+        # a colour cube with a grey ramp: index 255 is the transparent one
+        palette += [(i & 7) * 36, ((i >> 3) & 7) * 36, ((i >> 6) & 3) * 85]
+    files = {}
+    files['pics/colormap.pcx'] = pcx(256, 2, bytes(range(256)) * 2, palette)
+    chars = bytearray([255] * (128 * 128))
+    for c in range(256):
+        cx, cy = (c % 16) * 8, (c // 16) * 8
+        if c == 32:
+            continue
+        for y in range(1, 7):
+            for x in range(1, 7):
+                chars[(cy + y) * 128 + cx + x] = 0x3f if (x + y + c) & 1 else (c % 200) + 16
+    files['pics/conchars.pcx'] = pcx(128, 128, bytes(chars), palette)
+    files['textures/rhitest/wall.wal'] = wal('rhitest/wall', 64, lambda x, y: 0x12 if ((x ^ y) & 16) else 0x2d + (x >> 3 & 3))
+    files['maps/box.bsp'] = box_map()
+    # (the game runs "d1" once it is up: its attract loop. Here the room,
+    # or with "console" as the second argument only the console)
+    start = b'toggleconsole' if len(sys.argv) > 2 and sys.argv[2] == 'console' else b'map box'
+    files['default.cfg'] = b'alias d1 "' + start + b'"\n'
+    directory = bytearray()
+    data = bytearray()
+    for name, content in files.items():
+        directory += name.encode().ljust(56, b'\0') + struct.pack('<ii', 12 + len(data), len(content))
+        data += content
+    with open(os.path.join(out, 'pak0.pak'), 'wb') as f:
+        f.write(b'PACK' + struct.pack('<ii', 12 + len(data), len(directory)) + data + directory)
+
+
+if __name__ == '__main__':
+    main()

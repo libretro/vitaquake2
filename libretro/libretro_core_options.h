@@ -79,8 +79,8 @@ struct retro_core_option_v2_definition option_defs_us[] = {
          { "1024x768",   NULL },
          { "1280x720",   NULL },
          { "1280x800",   NULL },
-#ifdef HAVE_OPENGL
-         { "1280x1024",  "1280x1024 (OpenGL Only)" },
+#ifdef HAVE_REF_GL
+         { "1280x1024",  "1280x1024 (Hardware Only)" },
 #endif
          { "1360x768",   NULL },
          { "1366x768",   NULL },
@@ -89,15 +89,15 @@ struct retro_core_option_v2_definition option_defs_us[] = {
          { "1680x1050",  NULL },
          { "1920x1080",  NULL },
          { "1920x1200",  NULL },
-#ifdef HAVE_OPENGL
-         { "2560x1080",  "2560x1080 (OpenGL Only)" },
-         { "2560x1440",  "2560x1440 (OpenGL Only)" },
-         { "2560x1600",  "2560x1600 (OpenGL Only)" },
-         { "3440x1440",  "3440x1440 (OpenGL Only)" },
-         { "3840x2160",  "3840x2160 (OpenGL Only)" },
-         { "5120x2880",  "5120x2880 (OpenGL Only)" },
-         { "7680x4320",  "7680x4320 (OpenGL Only)" },
-         { "15360x8640", "15360x8640 (OpenGL Only)" },
+#ifdef HAVE_REF_GL
+         { "2560x1080",  "2560x1080 (Hardware Only)" },
+         { "2560x1440",  "2560x1440 (Hardware Only)" },
+         { "2560x1600",  "2560x1600 (Hardware Only)" },
+         { "3440x1440",  "3440x1440 (Hardware Only)" },
+         { "3840x2160",  "3840x2160 (Hardware Only)" },
+         { "5120x2880",  "5120x2880 (Hardware Only)" },
+         { "7680x4320",  "7680x4320 (Hardware Only)" },
+         { "15360x8640", "15360x8640 (Hardware Only)" },
 #endif
          { NULL, NULL },
       },
@@ -158,26 +158,41 @@ struct retro_core_option_v2_definition option_defs_us[] = {
       "auto"
 #endif
    },
-#ifdef HAVE_OPENGL
+#ifdef HAVE_REF_GL
    {
       "vitaquakeii_renderer",
       "Renderer (Restart)",
       NULL,
-      "Choose between fast hardware-accelerated (OpenGL) rendering or the slower software-based renderer.",
+      "Hardware-accelerated rendering, or the slower software renderer. 'Auto' uses the frontend's own video driver.",
       NULL,
       NULL,
       {
+         { "auto",     "Auto" },
+#ifdef HAVE_OPENGL
          { "opengl",   "OpenGL" },
+#endif
+#ifdef HAVE_VULKAN
+         { "vulkan",   "Vulkan" },
+#endif
+#ifdef HAVE_D3D11
+         { "d3d11",    "Direct3D 11" },
+#endif
+#ifdef HAVE_D3D12
+         { "d3d12",    "Direct3D 12" },
+#endif
+#ifdef HAVE_D3D9
+         { "d3d9",     "Direct3D 9" },
+#endif
          { "software", "Software" },
          { NULL, NULL },
       },
-      "opengl"
+      "auto"
    },
    {
       "vitaquakeii_sw_truecolor_sky",
       "[Software] Truecolor Sky",
       NULL,
-      "Composite a high-colour RGB565 sky over the paletted frame when truecolor env/*.tga skybox textures are present. Has no effect on the OpenGL renderer or on skies that ship only as 8-bit PCX.",
+      "Composite a high-colour RGB565 sky over the paletted frame when truecolor env/*.tga skybox textures are present. Has no effect on the hardware renderers or on skies that ship only as 8-bit PCX.",
       NULL,
       NULL,
       {
@@ -191,7 +206,7 @@ struct retro_core_option_v2_definition option_defs_us[] = {
       "vitaquakeii_sw_colored_lighting",
       "[Software] Colored Lighting",
       NULL,
-      "Use the map's 24-bit RGB lightmaps to tint the paletted software renderer, snapping each lit texel to the nearest palette entry via an inverse-palette lookup. Has no effect on the OpenGL renderer. When disabled, lighting collapses to the original monochrome intensity.",
+      "Use the map's 24-bit RGB lightmaps to tint the paletted software renderer, snapping each lit texel to the nearest palette entry via an inverse-palette lookup. Has no effect on the hardware renderers. When disabled, lighting collapses to the original monochrome intensity.",
       NULL,
       NULL,
       {
@@ -205,7 +220,7 @@ struct retro_core_option_v2_definition option_defs_us[] = {
       "vitaquakeii_gl_modulate",
       "[GL] Brightness (Restart)",
       NULL,
-      "Set the overall brightness of in-game environments. (Only supported by the OpenGL renderer)",
+      "Set the overall brightness of in-game environments. (Hardware renderers only)",
       NULL,
       NULL,
       {
@@ -238,7 +253,7 @@ struct retro_core_option_v2_definition option_defs_us[] = {
       "vitaquakeii_gl_texture_filtering",
       "[GL] Texture Filtering",
       NULL,
-      "Set hardware-based filtering method for in-game textures. 'Nearest' is sharp, 'Linear' is smooth. 'HQ' versions improve mipmap handling, reducing 'shimmer' in floor/ceiling textures. (Only supported by the OpenGL renderer)",
+      "Set hardware-based filtering method for in-game textures. 'Nearest' is sharp, 'Linear' is smooth. 'HQ' versions improve mipmap handling, reducing 'shimmer' in floor/ceiling textures. (Hardware renderers only)",
       NULL,
       NULL,
       {
@@ -254,7 +269,7 @@ struct retro_core_option_v2_definition option_defs_us[] = {
       "vitaquakeii_gl_shadows",
       "[GL] Dynamic Shadows",
       NULL,
-      "Enable the casting of dynamic shadows from in-game objects. (Only supported by the OpenGL renderer)",
+      "Enable the casting of dynamic shadows from in-game objects. (Hardware renderers only)",
       NULL,
       NULL,
       {
@@ -268,7 +283,7 @@ struct retro_core_option_v2_definition option_defs_us[] = {
       "vitaquakeii_gl_xflip",
       "[GL] Mirror Mode",
       NULL,
-      "Mirror each level by flipping the X coordinate of the display, providing an alternative experience for veteran players. (Only supported by the OpenGL renderer)",
+      "Mirror each level by flipping the X coordinate of the display, providing an alternative experience for veteran players. (Hardware renderers only)",
       NULL,
       NULL,
       {
@@ -282,7 +297,7 @@ struct retro_core_option_v2_definition option_defs_us[] = {
       "vitaquakeii_gl_hud_scale",
       "[GL] HUD Scale Factor",
       NULL,
-      "Adjust the scale of on-screen HUD icons/text and in-game menus. A value of '1.00' will draw elements at the size expected when running the original game at a native resolution of 320x240. A value of '0.00' will draw elements with 1:1 (pixel perfect) scaling. (Only supported by the OpenGL renderer)",
+      "Adjust the scale of on-screen HUD icons/text and in-game menus. A value of '1.00' will draw elements at the size expected when running the original game at a native resolution of 320x240. A value of '0.00' will draw elements with 1:1 (pixel perfect) scaling. (Hardware renderers only)",
       NULL,
       NULL,
       {

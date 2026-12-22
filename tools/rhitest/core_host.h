@@ -1,0 +1,190 @@
+/* Running the core itself, as a frontend does: what the hosts share. The
+ * host defines CORE_CONTEXT (the RETRO_HW_CONTEXT_ it gives), core_log
+ * (its retro_log_printf_t) and core_frame_shown() (called for every
+ * frame handed over), then includes this. */
+#ifndef RHITEST_CORE_HOST_H
+#define RHITEST_CORE_HOST_H
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <libretro.h>
+
+#ifdef _WIN32
+#include <windows.h>
+#define CORE_OPEN(path) ((void *)LoadLibraryA(path))
+#define CORE_SYM(lib, name) ((void *)GetProcAddress((HMODULE)(lib), name))
+#else
+#include <dlfcn.h>
+#define CORE_OPEN(path) dlopen(path, RTLD_NOW | RTLD_LOCAL)
+#define CORE_SYM(lib, name) dlsym(lib, name)
+#endif
+
+static struct retro_hw_render_callback core_hw;
+static unsigned core_frames;
+static unsigned core_width, core_height;
+static char core_dir[1024];
+
+/* what a core asks beside the render interface */
+static bool core_environment(unsigned cmd, void *data)
+{
+   switch (cmd)
+   {
+      case RETRO_ENVIRONMENT_GET_LOG_INTERFACE:
+         ((struct retro_log_callback *)data)->log = core_log;
+         return true;
+      case RETRO_ENVIRONMENT_SET_PIXEL_FORMAT:
+      case RETRO_ENVIRONMENT_SET_INPUT_DESCRIPTORS:
+      case RETRO_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY:
+         return true;
+      case RETRO_ENVIRONMENT_GET_CAN_DUPE:
+         *(bool *)data = true;
+         return true;
+      case RETRO_ENVIRONMENT_GET_SYSTEM_DIRECTORY:
+      case RETRO_ENVIRONMENT_GET_SAVE_DIRECTORY:
+         *(const char **)data = core_dir;
+         return true;
+      case RETRO_ENVIRONMENT_GET_PREFERRED_HW_RENDER:
+         *(unsigned *)data = CORE_CONTEXT;
+         return true;
+      case RETRO_ENVIRONMENT_SET_HW_RENDER:
+      {
+         struct retro_hw_render_callback *cb = (struct retro_hw_render_callback *)data;
+         if (cb->context_type != CORE_CONTEXT)
+            return false;
+         core_hw = *cb;
+         return true;
+      }
+      case RETRO_ENVIRONMENT_GET_VARIABLE:
+      {
+         struct retro_variable *var = (struct retro_variable *)data;
+         var->value = NULL;
+         /* (RHITEST_RENDERER: the renderer option, "auto" without it) */
+         if (!strcmp(var->key, "vitaquakeii_renderer"))
+            var->value = getenv("RHITEST_RENDERER") ? getenv("RHITEST_RENDERER") : "auto";
+         return var->value != NULL;
+      }
+      default:
+         break;
+   }
+   return false;
+}
+
+static void RETRO_CALLCONV core_video(const void *data, unsigned width, unsigned height, size_t pitch)
+{
+   (void)pitch;
+   if (data == RETRO_HW_FRAME_BUFFER_VALID)
+   {
+      core_frames++;
+      core_width = width;
+      core_height = height;
+      core_frame_shown();
+   }
+}
+static void RETRO_CALLCONV core_audio(int16_t l, int16_t r) { (void)l; (void)r; }
+static size_t RETRO_CALLCONV core_audio_batch(const int16_t *d, size_t frames) { (void)d; return frames; }
+static void RETRO_CALLCONV core_poll(void) { }
+static int16_t RETRO_CALLCONV core_input(unsigned port, unsigned device, unsigned index, unsigned id)
+{
+   (void)port; (void)device; (void)index; (void)id;
+   return 0;
+}
+
+/* Runs @core on @game for @frames frames with @environment; in the
+ * middle the context is lost and made again, as when the frontend's video
+ * driver starts over (@idle: called first, when everything submitted has
+ * to have run). Returns 0 when the core ran. */
+static int core_run(const char *who, const char *core, const char *game, int frames,
+      retro_environment_t environment, void (*idle)(void))
+{
+   void *lib = CORE_OPEN(core);
+   struct retro_game_info info;
+   void (RETRO_CALLCONV *set_environment)(retro_environment_t);
+   void (RETRO_CALLCONV *set_video)(retro_video_refresh_t);
+   void (RETRO_CALLCONV *set_audio)(retro_audio_sample_t);
+   void (RETRO_CALLCONV *set_audio_batch)(retro_audio_sample_batch_t);
+   void (RETRO_CALLCONV *set_poll)(retro_input_poll_t);
+   void (RETRO_CALLCONV *set_input)(retro_input_state_t);
+   void (RETRO_CALLCONV *init)(void);
+   bool (RETRO_CALLCONV *load)(const struct retro_game_info *);
+   void (RETRO_CALLCONV *run)(void);
+   int i;
+   if (!lib)
+   {
+      fprintf(stderr, "%s: cannot load the core %s\n", who, core);
+      return 1;
+   }
+#define CORE_GET(var, name) \
+   *(void **)&var = CORE_SYM(lib, name); \
+   if (!var) { fprintf(stderr, "%s: the core has no %s\n", who, name); return 1; }
+   CORE_GET(set_environment, "retro_set_environment")
+   CORE_GET(set_video, "retro_set_video_refresh")
+   CORE_GET(set_audio, "retro_set_audio_sample")
+   CORE_GET(set_audio_batch, "retro_set_audio_sample_batch")
+   CORE_GET(set_poll, "retro_set_input_poll")
+   CORE_GET(set_input, "retro_set_input_state")
+   CORE_GET(init, "retro_init")
+   CORE_GET(load, "retro_load_game")
+   CORE_GET(run, "retro_run")
+#undef CORE_GET
+   set_environment(environment);
+   set_video(core_video);
+   set_audio(core_audio);
+   set_audio_batch(core_audio_batch);
+   set_poll(core_poll);
+   set_input(core_input);
+   init();
+   memset(&info, 0, sizeof(info));
+   info.path = game;
+   if (!load(&info))
+   {
+      fprintf(stderr, "%s: the core did not load %s\n", who, game);
+      return 1;
+   }
+   if (!core_hw.context_reset)
+   {
+      fprintf(stderr, "%s: the core asked for no context of this host's\n", who);
+      return 1;
+   }
+   core_hw.context_reset();
+   for (i = 0; i < frames; i++)
+   {
+      if (i == frames / 2 && frames >= 8)
+      {
+         idle();
+         core_hw.context_destroy();
+         core_hw.context_reset();
+      }
+      run();
+   }
+   idle();
+   if (!core_frames)
+   {
+      fprintf(stderr, "%s: the core handed over no frame\n", who);
+      return 1;
+   }
+   return 0;
+}
+
+/* Whether the core's picture has something in it; writes it to @path */
+static int core_picture_check(const char *who, const char *path, const unsigned char *rgba)
+{
+   unsigned distinct = 0, i;
+   FILE *f = fopen(path, "wb");
+   if (f)
+   {
+      fwrite(rgba, 1, (size_t)core_width * core_height * 4, f);
+      fclose(f);
+   }
+   for (i = 0; i < core_width * core_height; i++)
+      distinct += memcmp(rgba + i * 4, rgba, 3) != 0;
+   printf("core: %u frames of %ux%u, %u pixels drawn over\n", core_frames, core_width, core_height, distinct);
+   if (distinct < 1000)
+   {
+      fprintf(stderr, "%s: the core's picture is empty\n", who);
+      return 1;
+   }
+   return 0;
+}
+
+#endif

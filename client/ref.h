@@ -74,6 +74,13 @@ typedef struct entity_s
 	struct image_s	*skin;			// NULL for inline skin
 	int		flags;
 
+	/*
+	** tells one entity from the others from frame to frame, for the
+	** motion vectors a renderer draws: the entity's number + 1, 0 for
+	** what has none (effects, beams)
+	*/
+	int		key;
+
 } entity_t;
 
 #define ENTITY_FLAGS  68

@@ -1312,3 +1312,35 @@ void GL_EndBuildingLightmaps (void)
 	LM_UploadBlock( false );
 }
 
+/*
+=======================
+GL_RestoreLightmaps
+
+The lightmap textures again, after the context that held them went: the
+loaded map's surfaces placed as they were when it was loaded (in the same
+order, so where each landed stands) and lit again.
+=======================
+*/
+void GL_RestoreLightmaps (void)
+{
+	lightstyle_t	*lightstyles = r_newrefdef.lightstyles;
+	int				framecount = r_refgl_framecount;
+	msurface_t		*surf;
+	int				i;
+
+	if (!r_worldmodel || !r_worldmodel->surfaces)
+		return;
+
+	currentmodel = r_worldmodel;
+	GL_BeginBuildingLightmaps (r_worldmodel);
+	for (i = 0, surf = r_worldmodel->surfaces; i < r_worldmodel->numsurfaces; i++, surf++)
+	{
+		if ( surf->texinfo && !(surf->texinfo->flags & (SURF_SKY|SURF_TRANS33|SURF_TRANS66|SURF_WARP) ) )
+			GL_CreateSurfaceLightmap (surf);
+	}
+	GL_EndBuildingLightmaps ();
+
+	r_newrefdef.lightstyles = lightstyles;
+	r_refgl_framecount = framecount;
+}
+

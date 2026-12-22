@@ -263,7 +263,7 @@ void R_UninitTurb(void)
 
 void R_ImageList_f( void );
 
-#ifdef HAVE_OPENGL
+#ifdef HAVE_REF_GL
 extern cvar_t *gl_xflip;
 #else
 cvar_t *gl_xflip;

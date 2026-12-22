@@ -1,0 +1,159 @@
+#!/bin/sh
+# The hardware renderers' tests (ref_gl/rhi): the shaders are what the
+# generator writes, and every renderer draws what OpenGL draws.
+#
+#   sh tools/rhitest/run.sh [shaders] [linux] [windows]     (all three by default)
+#
+# shaders  tools/shadergen builds, its output is the committed one
+#          (ref_gl/rhi/shaders/*.inc), and the validators that are there
+#          take it: spirv-val, vkd3d-compiler (DXBC), dxv (DXIL; DXV=path).
+# linux    a scene drawn through the qgl table as ref_gl draws, by OpenGL
+#          itself (Mesa, off screen) and by the Vulkan renderer (any Vulkan
+#          driver; lavapipe will do), under the validation layer when it
+#          is installed: the pictures compared, and with an upscaler asking
+#          for frames the motion vectors checked. Then the core itself
+#          (CORE_SO, ./vitaquake2_libretro.so) on a stand-in for the game's
+#          data, on OpenGL and on Vulkan: the same picture again.
+# windows  the same scene by Direct3D 9, 11 and 12 and the core's Windows
+#          build (CORE_DLL, ./vitaquake2_libretro.dll) on each, under wine
+#          (mingw-w64 builds the hosts).
+#
+# Needs: cc, python3, libOSMesa, libvulkan and a driver; for windows,
+# x86_64-w64-mingw32-gcc, wine (wine64) and an X display or Xvfb.
+# KEEP=1 keeps the pictures, in $TMPDIR/rhitest.<pid>.
+set -u
+cd "$(dirname "$0")/../.."
+ROOT=$(pwd)
+WORK=${TMPDIR:-/tmp}/rhitest.$$
+mkdir -p "$WORK"
+trap '[ -n "${XVFB_PID:-}" ] && kill $XVFB_PID 2>/dev/null; [ -n "${KEEP:-}" ] || rm -rf "$WORK"' EXIT
+[ $# -gt 0 ] || set -- shaders linux windows
+fails=0
+T=tools/rhitest
+INC="-Ilibretro-common/include -Ideps/vulkan-headers/include"
+
+check() { # check NAME COMMAND...: one line a test
+   name=$1; shift
+   if "$@" > "$WORK/out.txt" 2>&1; then
+      echo "ok    $name$(sed -n 's/^\(compare\|motion\|core\|depth\):/ -/p' "$WORK/out.txt" | tr '\n' ' ')"
+   else
+      echo "FAIL  $name"
+      sed 's/^/      /' "$WORK/out.txt" | tail -12
+      fails=$((fails + 1))
+   fi
+}
+
+same() { python3 $T/compare.py "$@"; }
+
+shaders() {
+   cc -std=c89 -pedantic -Wall -Wextra -Werror -Wno-long-long -Itools/shadergen tools/shadergen/shadergen.c \
+      tools/shadergen/spirv_gen.c tools/shadergen/dxbc_gen.c tools/shadergen/dxil_gen.c -o "$WORK/shadergen" || { fails=$((fails + 1)); return; }
+   check "shaders: the committed bytecode is the generator's" "$WORK/shadergen" check ref_gl/rhi/shaders
+   mkdir -p "$WORK/blobs"
+   "$WORK/shadergen" dump "$WORK/blobs"
+   if command -v spirv-val > /dev/null; then
+      for f in "$WORK"/blobs/*.spv; do check "shaders: spirv-val $(basename "$f")" spirv-val --target-env vulkan1.0 "$f"; done
+   fi
+   if command -v vkd3d-compiler > /dev/null; then
+      for f in "$WORK"/blobs/*.dxbc; do check "shaders: vkd3d reads $(basename "$f")" vkd3d-compiler -x dxbc-tpf -b spirv-binary "$f" -o "$f.spv"; done
+   fi
+   if [ -n "${DXV:-}" ]; then
+      for f in "$WORK"/blobs/*.dxil; do check "shaders: dxv $(basename "$f")" "$DXV" "$f"; done
+   fi
+}
+
+references() { # OpenGL's pictures of the scene, and of the core
+   [ -x "$WORK/host_gl" ] && return 0
+   cc -O1 -Wall -DSCENE_REAL_GL -D__LIBRETRO__ $INC $T/host_gl.c $T/scene.c $T/qgl_defs.c -o "$WORK/host_gl" -lOSMesa -lm -ldl || return 1
+   for step in 0 2 3; do "$WORK/host_gl" "$WORK/gl$step.rgba" $step || return 1; done
+   python3 $T/make_pak.py "$WORK/data" && python3 $T/make_pak.py "$WORK/console" console
+}
+
+linux() {
+   CORE=${CORE_SO:-$ROOT/vitaquake2_libretro.so}
+   references || { echo "FAIL  linux: OpenGL's pictures could not be made (libOSMesa?)"; fails=$((fails + 1)); return; }
+   cc -O1 -Wall -D__LIBRETRO__ -DHAVE_VULKAN $INC $T/host_vulkan.c $T/scene.c $T/qgl_defs.c ref_gl/rhi/rhi_qgl.c \
+      ref_gl/rhi/rhi_vulkan.c -o "$WORK/host_vulkan" -ldl -lm || { fails=$((fails + 1)); return; }
+   # (the layer's manifest: validation where it is installed)
+   if ls /usr/share/vulkan/explicit_layer.d/VkLayer_khronos_validation.json > /dev/null 2>&1; then
+      RHITEST_VALIDATE=1; export RHITEST_VALIDATE
+   fi
+   check "vulkan: scene" "$WORK/host_vulkan" "$WORK/vk0.rgba" 1
+   check "vulkan: scene is OpenGL's" same "$WORK/gl0.rgba" "$WORK/vk0.rgba" 320 240 0.5 0.005
+   check "vulkan: scene, 4 frames over the sync indices" "$WORK/host_vulkan" "$WORK/vk3.rgba" 4
+   check "vulkan: ...is OpenGL's" same "$WORK/gl3.rgba" "$WORK/vk3.rgba" 320 240
+   check "vulkan: scene for an upscaler, motion vectors" "$WORK/host_vulkan" "$WORK/vk2u.rgba" 3 upscaler
+   check "vulkan: ...is OpenGL's but for the jitter" same "$WORK/gl2.rgba" "$WORK/vk2u.rgba" 320 240 3 0.06
+   if [ ! -f "$CORE" ]; then
+      echo "FAIL  linux: no core at $CORE (make, or CORE_SO=)"; fails=$((fails + 1)); return
+   fi
+   check "core on OpenGL: the room" env RHITEST_RENDERER=opengl "$WORK/host_gl" "$WORK/core_gl.rgba" 120 "$CORE" "$WORK/data/baseq2/pak0.pak"
+   check "core on Vulkan: the room, a context lost on the way" "$WORK/host_vulkan" "$WORK/core_vk.rgba" 120 plain "$CORE" "$WORK/data/baseq2/pak0.pak"
+   check "core on Vulkan: ...is the core's OpenGL picture" same "$WORK/core_gl.rgba" "$WORK/core_vk.rgba" 960 544 0.5 0.005
+   check "core on Vulkan: drawn for an upscaler" "$WORK/host_vulkan" "$WORK/core_vku.rgba" 120 upscaler "$CORE" "$WORK/data/baseq2/pak0.pak"
+   check "core on Vulkan: the console" "$WORK/host_vulkan" "$WORK/console_vk.rgba" 20 plain "$CORE" "$WORK/console/baseq2/pak0.pak"
+   check "core on Vulkan: asked for by name" env RHITEST_RENDERER=vulkan "$WORK/host_vulkan" "$WORK/core_vkn.rgba" 20 plain "$CORE" "$WORK/console/baseq2/pak0.pak"
+}
+
+windows() {
+   DLL=${CORE_DLL:-$ROOT/vitaquake2_libretro.dll}
+   MINGW=${CC_WIN:-x86_64-w64-mingw32-gcc}
+   # (the 64-bit loader itself where the distribution has it off the path:
+   # its "wine" wrapper wants the 32-bit one installed as well)
+   if [ -z "${WINE:-}" ]; then
+      if [ -x /usr/lib/wine/wine64 ]; then WINE=/usr/lib/wine/wine64
+      else WINE=$(command -v wine64 || command -v wine || echo wine); fi
+   fi
+   if ! command -v "$MINGW" > /dev/null || ! [ -x "$WINE" ]; then
+      echo "FAIL  windows: needs $MINGW and wine"; fails=$((fails + 1)); return
+   fi
+   references || { echo "FAIL  windows: OpenGL's pictures could not be made (libOSMesa?)"; fails=$((fails + 1)); return; }
+   for api in d3d9 d3d11 d3d12; do
+      libs="-l$api"; [ $api = d3d9 ] || libs="$libs -ldxguid"
+      "$MINGW" -O1 -Wall -D__LIBRETRO__ -DHAVE_$(echo $api | tr a-z A-Z) -Ilibretro-common/include $T/host_$api.c $T/scene.c \
+         $T/qgl_defs.c ref_gl/rhi/rhi_qgl.c ref_gl/rhi/rhi_$api.c -o "$WORK/host_$api.exe" $libs || { fails=$((fails + 1)); return; }
+   done
+   if [ -z "${DISPLAY:-}" ]; then
+      Xvfb :93 -screen 0 800x600x24 > /dev/null 2>&1 &
+      XVFB_PID=$!
+      DISPLAY=:93; export DISPLAY
+      sleep 2
+   fi
+   # (wine wants a runtime directory of the user's; a prefix of the test's own)
+   XDG_RUNTIME_DIR=$WORK/run; WINEPREFIX=$WORK/wine; WINEDEBUG=-all
+   export XDG_RUNTIME_DIR WINEPREFIX WINEDEBUG
+   mkdir -p "$XDG_RUNTIME_DIR"; chmod 700 "$XDG_RUNTIME_DIR"
+   "$WINE" wineboot -i > /dev/null 2>&1
+   w() { exe=$1; out=$2; shift 2; ( cd "$WORK" && timeout 600 "$WINE" "$exe" "Z:$out" "$@" ); }
+   for run in "d3d9 1 -" "d3d11 1 v2" "d3d11 1 v1" "d3d12 1 v2" "d3d12 1 v1"; do
+      set -- $run
+      check "$1 ($3): scene" w host_$1.exe "$WORK/$1$3.rgba" $2 $3
+      check "$1 ($3): scene is OpenGL's" same "$WORK/gl0.rgba" "$WORK/$1$3.rgba" 320 240 0.5 0.005
+   done
+   check "d3d12: scene for an upscaler, motion vectors, depth" w host_d3d12.exe "$WORK/d3d12u.rgba" 3 upscaler
+   check "d3d12: ...is OpenGL's but for the jitter" same "$WORK/gl2.rgba" "$WORK/d3d12u.rgba" 320 240 3 0.06
+   if [ ! -f "$DLL" ]; then
+      echo "FAIL  windows: no core at $DLL (make platform=win, or CORE_DLL=)"; fails=$((fails + 1)); return
+   fi
+   cp "$DLL" "$WORK/core.dll"
+   for run in "d3d9 -" "d3d11 v2" "d3d11 v1" "d3d12 v2" "d3d12 v1"; do
+      set -- $run
+      check "core on $1 ($2): the room, a context lost on the way" w host_$1.exe "$WORK/core_$1$2.rgba" 120 $2 "Z:$WORK/core.dll" "Z:$WORK/data/baseq2/pak0.pak"
+      [ -f "$WORK/core_gl.rgba" ] && check "core on $1 ($2): ...is the core's OpenGL picture" same "$WORK/core_gl.rgba" "$WORK/core_$1$2.rgba" 960 544 0.5 0.005
+   done
+   check "core on d3d12: drawn for an upscaler" w host_d3d12.exe "$WORK/core_d3d12u.rgba" 120 upscaler "Z:$WORK/core.dll" "Z:$WORK/data/baseq2/pak0.pak"
+}
+
+for part in "$@"; do
+   case $part in
+      shaders) shaders ;;
+      linux) linux ;;
+      windows) windows ;;
+      *) echo "usage: run.sh [shaders] [linux] [windows]"; exit 2 ;;
+   esac
+done
+if [ $fails -ne 0 ]; then
+   echo "rhitest: $fails failed"
+   exit 1
+fi
+echo "rhitest: all passed"

@@ -21,8 +21,10 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 
 #include <stdio.h>
 
-#ifdef __LIBRETRO__
+#if defined(__LIBRETRO__) && defined(HAVE_OPENGL)
 #include <glsym/rglgen_private_headers.h>
+#elif defined(__LIBRETRO__)
+#include "rhi/rhi_gl.h"
 #else
 #include <GL/gl.h>
 #endif
@@ -104,6 +106,10 @@ typedef enum
 } rserr_t;
 
 #include "gl_model.h"
+
+#ifdef HAVE_RHI
+#include "rhi/rhi.h"
+#endif
 
 void GL_BeginRendering (int *x, int *y, int *width, int *height);
 void GL_EndRendering (void);

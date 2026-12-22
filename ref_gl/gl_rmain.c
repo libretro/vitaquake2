@@ -321,6 +321,10 @@ void R_DrawEntitiesOnList (void)
 		if (currententity->flags & RF_TRANSLUCENT)
 			continue;	/* solid */
 
+#ifdef HAVE_RHI
+		rhi_entity( (currententity->flags & RF_BEAM) ? 0 : currententity->key );
+#endif
+
 		if ( currententity->flags & RF_BEAM )
 		{
 			R_DrawBeam( currententity );
@@ -353,12 +357,19 @@ void R_DrawEntitiesOnList (void)
 
 	/* draw transparent entities
 	 * we could sort these if it ever becomes a problem... */
+#ifdef HAVE_RHI
+	rhi_entity( 0 );
+#endif
 	qglDepthMask (GL_FALSE);		/* no z writes */
 	for (i=0 ; i<r_newrefdef.num_entities ; i++)
 	{
 		currententity = &r_newrefdef.entities[i];
 		if (!(currententity->flags & RF_TRANSLUCENT))
 			continue;	/* solid */
+
+#ifdef HAVE_RHI
+		rhi_entity( (currententity->flags & RF_BEAM) ? 0 : currententity->key );
+#endif
 
 		if ( currententity->flags & RF_BEAM )
 		{
@@ -391,6 +402,9 @@ void R_DrawEntitiesOnList (void)
 		}
 	}
 	qglDepthMask (GL_TRUE);		/* back to writing */
+#ifdef HAVE_RHI
+	rhi_entity( 0 );
+#endif
 
 }
 
@@ -779,6 +793,11 @@ void R_RenderView (refdef_t *fd)
 	R_SetFrustum ();
 
 	R_SetupGL ();
+
+#ifdef HAVE_RHI
+	/* the view the frame's motion vectors are measured in */
+	rhi_view( r_world_matrix, !( r_newrefdef.rdflags & RDF_NOWORLDMODEL ) );
+#endif
 
 	R_MarkLeaves ();	/* done here so we know if we're in water */
 

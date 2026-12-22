@@ -132,6 +132,48 @@ REFCOMMON = \
 	$(CORE_DIR)/ref_common/r_alias_common.c \
 	$(CORE_DIR)/ref_common/r_image_common.c
 
+# ref_gl on Vulkan and Direct3D 9, 11 and 12 (ref_gl/rhi): each file is
+# empty without its HAVE_ define
+REFRHI = \
+	$(CORE_DIR)/ref_gl/rhi/rhi_qgl.c \
+	$(CORE_DIR)/ref_gl/rhi/rhi_vulkan.c \
+	$(CORE_DIR)/ref_gl/rhi/rhi_d3d9.c \
+	$(CORE_DIR)/ref_gl/rhi/rhi_d3d11.c \
+	$(CORE_DIR)/ref_gl/rhi/rhi_d3d12.c
+
+# What the renderers a platform has define. HAVE_REF_GL: ref_gl is built,
+# for OpenGL or for one of the others (HAVE_RHI).
+RENDERER_FLAGS :=
+HAVE_RHI := 0
+ifeq ($(HAVE_VULKAN),1)
+	RENDERER_FLAGS += -DHAVE_VULKAN
+	INCFLAGS += -I$(CORE_DIR)/deps/vulkan-headers/include
+	HAVE_RHI := 1
+endif
+ifeq ($(HAVE_D3D9),1)
+	RENDERER_FLAGS += -DHAVE_D3D9
+	HAVE_RHI := 1
+endif
+ifeq ($(HAVE_D3D11),1)
+	RENDERER_FLAGS += -DHAVE_D3D11
+	HAVE_RHI := 1
+endif
+ifeq ($(HAVE_D3D12),1)
+	RENDERER_FLAGS += -DHAVE_D3D12
+	HAVE_RHI := 1
+endif
+HAVE_REF_GL := $(HAVE_RHI)
+ifeq ($(HAVE_OPENGL),1)
+	RENDERER_FLAGS += -DHAVE_OPENGL
+	HAVE_REF_GL := 1
+endif
+ifeq ($(HAVE_RHI),1)
+	RENDERER_FLAGS += -DHAVE_RHI
+endif
+ifeq ($(HAVE_REF_GL),1)
+	RENDERER_FLAGS += -DHAVE_REF_GL
+endif
+
 BASEQ2_DIRS = \
 	game game/savegame game/player game/monster/berserker game/monster/boss2 game/monster/boss3 game/monster/brain \
 	game/monster/chick game/monster/flipper game/monster/float game/monster/flyer game/monster/gladiator game/monster/gunner \
@@ -164,8 +206,13 @@ ZAERO := $(foreach dir,$(ZAERO_DIRS), $(wildcard $(CORE_DIR)/$(dir)/*.c))
 
 SOURCES_C += $(CLIENT) $(QCOMMON) $(SERVER) $(SYSTEM) $(REFSOFT) $(REFCOMMON)
 
-ifeq ($(HAVE_OPENGL),1)
+ifeq ($(HAVE_REF_GL),1)
 	SOURCES_C += $(REFGL)
+endif
+ifeq ($(HAVE_RHI),1)
+	SOURCES_C += $(REFRHI)
+endif
+ifeq ($(HAVE_OPENGL),1)
 	SOURCES_C += \
 		$(LIBRETRO_COMM_DIR)/glsym/rglgen.c \
 		$(LIBRETRO_COMM_DIR)/glsym/glsym_gl.c \

@@ -38,10 +38,16 @@
 #include "../client/qmenu.h"
 #include "../client/cdaudio.h"
 
-#ifdef HAVE_OPENGL
+#ifdef HAVE_REF_GL
 #include "../ref_gl/gl_local.h"
+#endif
 
+#ifdef HAVE_OPENGL
 #include <glsm/glsm.h>
+#endif
+
+#ifdef HAVE_RHI
+#include "../ref_gl/rhi/rhi.h"
 #endif
 
 static bool first_boot = true;
@@ -72,11 +78,20 @@ static bool sw_have_presented = false;
 bool cdaudio_enabled = true;
 
 float libretro_hud_scale = 0.5f;
-#ifdef HAVE_OPENGL
+#ifdef HAVE_REF_GL
 extern cvar_t *gl_shadows;
 static bool libretro_shared_context = false;
+/* A hardware renderer (ref_gl) draws, on OpenGL or through hw_backend */
 static bool enable_opengl = true;
 float libretro_gl_modulate = 4.0f;
+/* The vitaquakeii_renderer option as read at startup */
+static char renderer_option[16] = "auto";
+#ifdef HAVE_RHI
+/* ref_gl on Vulkan or Direct3D (ref_gl/rhi); NULL while it draws with
+ * OpenGL itself, or the software renderer does */
+static const rhi_backend_t *hw_backend = NULL;
+static struct retro_hw_render_callback rhi_hw_render;
+#endif
 #else
 static const bool enable_opengl = false;
 #endif
@@ -102,7 +117,7 @@ float *gVertexBuffer;
 float *gColorBuffer;
 float *gTexCoordBuffer;
 
-#ifdef HAVE_OPENGL
+#ifdef HAVE_REF_GL
 void ( APIENTRY * qglBlendFunc )(GLenum sfactor, GLenum dfactor);
 void ( APIENTRY * qglTexImage2D )(GLenum target, GLint level, GLint internalformat, GLsizei width, GLsizei height, GLint border, GLenum format, GLenum type, const GLvoid *pixels);
 void ( APIENTRY * qglTexParameteri )(GLenum target, GLenum pname, GLint param);
@@ -162,7 +177,9 @@ char g_music_dir[1024] = {0};
 
 #ifdef HAVE_OPENGL
 extern struct retro_hw_render_callback hw_render;
+#endif
 
+#ifdef HAVE_REF_GL
 #define MAX_INDICES 4096
 uint16_t* indices = NULL;
 
@@ -559,7 +576,7 @@ static void set_input_binds(void)
 
 static bool context_needs_reinit = true;
 
-#ifdef HAVE_OPENGL
+#ifdef HAVE_REF_GL
 void GL_DrawPolygon(GLenum prim, int num)
 {
    qglDrawElements(prim, num, GL_UNSIGNED_SHORT, indices);
@@ -581,6 +598,7 @@ void glVertexAttribPointerMapped(int id, void* ptr)
    }
 }
 
+#ifdef HAVE_OPENGL
 static bool initialize_gl()
 {
    funcs[0].ptr  = qglTexImage2D         = (void (*)(GLenum,  GLint,  GLint,  GLsizei,  GLsizei,  GLint,  GLenum,  GLenum,  const GLvoid *))hw_render.get_proc_address ("glTexImage2D");
@@ -637,6 +655,7 @@ static bool initialize_gl()
 
    return true;
 }
+#endif
 
 int GLimp_Init( void *hinstance, void *wndproc )
 {
@@ -698,16 +717,37 @@ void GLimp_DeinitGL (void)
 
 static void context_destroy(void) 
 {
+#ifdef HAVE_RHI
+   if (hw_backend)
+      rhi_context_destroy();
+#endif
    context_needs_reinit = true;
 }
 
 extern void restore_textures(void);
+extern void GL_RestoreLightmaps(void);
 bool first_reset = true;
 
 static void context_reset(void)
 {
    if (!context_needs_reinit)
       return;
+#ifdef HAVE_RHI
+   if (hw_backend)
+   {
+      if (!rhi_context_reset(environ_cb, log_cb))
+         return;
+      /* (the textures went with the context) */
+      if (!first_reset)
+      {
+         restore_textures();
+         GL_RestoreLightmaps();
+      }
+      first_reset = false;
+      context_needs_reinit = false;
+      return;
+   }
+#endif
 #ifdef HAVE_OPENGL
    glsm_ctl(GLSM_CTL_STATE_CONTEXT_RESET, NULL);
 
@@ -718,7 +758,10 @@ static void context_reset(void)
    if (!is_soft_render) {
       initialize_gl();
       if (!first_reset)
+      {
          restore_textures();
+         GL_RestoreLightmaps();
+      }
       first_reset = false;
    }
 #endif
@@ -764,6 +807,64 @@ void destroy_opengl(void)
    }
 
    libretro_shared_context = false;
+}
+#endif
+
+#ifdef HAVE_RHI
+/* ref_gl on @backend: asks the frontend for its context */
+static bool initialize_rhi(const rhi_backend_t *backend)
+{
+   memset(&rhi_hw_render, 0, sizeof(rhi_hw_render));
+   backend->setup(&rhi_hw_render, environ_cb);
+   rhi_hw_render.context_reset   = context_reset;
+   rhi_hw_render.context_destroy = context_destroy;
+   if (!environ_cb(RETRO_ENVIRONMENT_SET_HW_RENDER, &rhi_hw_render))
+      return false;
+   if (backend->caps & RHI_CAP_UPSCALER)
+   {
+      /* The frontend makes a context for its temporal upscaler only for
+       * a core that asked before the context is made; the interface
+       * itself comes at context reset */
+      const struct retro_hw_render_upscaler_interface *upscaler = NULL;
+      environ_cb(RETRO_ENVIRONMENT_GET_HW_RENDER_UPSCALER_INTERFACE, (void*)&upscaler);
+   }
+   hw_backend = backend;
+   rhi_install(backend);
+   return true;
+}
+#endif
+
+#ifdef HAVE_REF_GL
+/* The hardware renderer the option asks for, else one the frontend
+ * takes: "auto" is the one of the frontend's own video driver */
+static bool initialize_hw_renderer(void)
+{
+#ifdef HAVE_RHI
+   static const char *const names[] = { "vulkan", "d3d11", "d3d12", "d3d9" };
+   const rhi_backend_t *wanted = rhi_backend_find(renderer_option);
+   unsigned i;
+   if (!strcmp(renderer_option, "auto"))
+   {
+      unsigned preferred = RETRO_HW_CONTEXT_NONE;
+      if (environ_cb(RETRO_ENVIRONMENT_GET_PREFERRED_HW_RENDER, &preferred))
+         wanted = rhi_backend_for_context(preferred);
+   }
+   if (wanted && initialize_rhi(wanted))
+      return true;
+#endif
+#ifdef HAVE_OPENGL
+   if (initialize_opengl())
+      return true;
+#endif
+#ifdef HAVE_RHI
+   for (i = 0; i < sizeof(names) / sizeof(names[0]); i++)
+   {
+      const rhi_backend_t *backend = rhi_backend_find(names[i]);
+      if (backend && backend != wanted && initialize_rhi(backend))
+         return true;
+   }
+#endif
+   return false;
 }
 #endif
 
@@ -1695,11 +1796,14 @@ static void update_variables(bool startup)
          (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value
           && !strcmp(var.value, "disabled")) ? 0 : 1;
 
-#ifdef HAVE_OPENGL
+#ifdef HAVE_REF_GL
       var.key = "vitaquakeii_renderer";
       var.value = NULL;
 
-      enable_opengl = !environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) || strcmp(var.value, "software") != 0;
+      enable_opengl = !environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) || !var.value
+            || strcmp(var.value, "software") != 0;
+      if (var.value)
+         snprintf(renderer_option, sizeof(renderer_option), "%s", var.value);
 
       var.key = "vitaquakeii_gl_modulate";
       var.value = NULL;
@@ -1826,7 +1930,7 @@ static void update_variables(bool startup)
    /* We need Qcommon_Init to be executed to be able to set Cvars */
    if (!startup)
    {
-#ifdef HAVE_OPENGL
+#ifdef HAVE_REF_GL
       float libretro_hud_scale_prev;
 #endif
       var.key = "vitaquakeii_rumble";
@@ -1882,7 +1986,7 @@ static void update_variables(bool startup)
             Cvar_SetValue( "sw_texfilt", 0);
       }
 
-#ifdef HAVE_OPENGL
+#ifdef HAVE_REF_GL
       var.key = "vitaquakeii_gl_texture_filtering";
       var.value = NULL;
 
@@ -1951,7 +2055,7 @@ static void update_variables(bool startup)
             Cvar_SetValue( "crosshair", 1 );
       }
 
-#ifdef HAVE_OPENGL
+#ifdef HAVE_REF_GL
       var.key = "vitaquakeii_gl_shadows";
       var.value = NULL;
 
@@ -2016,7 +2120,7 @@ void retro_deinit(void)
    if (!shutdown_core)
       CL_Quit_f();
 
-#ifdef HAVE_OPENGL
+#ifdef HAVE_REF_GL
    GLimp_DeinitGL();
 #endif
 
@@ -2213,8 +2317,8 @@ bool retro_load_game(const struct retro_game_info *info)
    }
 
    if (!enable_opengl
-#ifdef HAVE_OPENGL
-         || !initialize_opengl()
+#ifdef HAVE_REF_GL
+         || !initialize_hw_renderer()
 #endif
       )
    {
@@ -2238,7 +2342,14 @@ bool retro_load_game(const struct retro_game_info *info)
    else
    {
       if (log_cb)
-         log_cb(RETRO_LOG_INFO, "vitaQuakeII: using OpenGL renderer.\n");
+      {
+#ifdef HAVE_RHI
+         if (hw_backend)
+            log_cb(RETRO_LOG_INFO, "vitaQuakeII: using the %s renderer.\n", hw_backend->name);
+         else
+#endif
+            log_cb(RETRO_LOG_INFO, "vitaQuakeII: using OpenGL renderer.\n");
+      }
    }
 
    sprintf(path_lower, "%s", info->path);
@@ -2431,6 +2542,19 @@ static void retro_run_video(void)
    }
    else
    {
+#ifdef HAVE_RHI
+      if (hw_backend)
+      {
+         /* the size drawn at: the option's, or what the frontend's
+          * upscaler asked for */
+         unsigned width, height;
+         if (rhi_frame_end(&width, &height))
+            video_cb(RETRO_HW_FRAME_BUFFER_VALID, width, height, 0);
+         else
+            video_cb(NULL, scr_width, scr_height, 0);
+         return;
+      }
+#endif
 #ifdef HAVE_OPENGL
       if (!libretro_shared_context)
          glsm_ctl(GLSM_CTL_STATE_UNBIND, NULL);
@@ -2442,8 +2566,16 @@ static void retro_run_video(void)
 void retro_run(void)
 {
    bool updated = false;
+#ifdef HAVE_RHI
+   if (hw_backend)
+      rhi_frame_begin(scr_width, scr_height, 1000.0f / (float)framerate);
+#endif
 #ifdef HAVE_OPENGL
-   if (!is_soft_render)
+   if (!is_soft_render
+#ifdef HAVE_RHI
+         && !hw_backend
+#endif
+      )
    {
       if (!libretro_shared_context)
          glsm_ctl(GLSM_CTL_STATE_BIND, NULL);
@@ -2756,13 +2888,49 @@ void SNDDMA_BeginPainting(void)
 /* vid.c */
 
 #define REF_SOFTWARE 0
-#define REF_OPENGL   1
+
+/* The vitaquakeii_renderer option's values this build has, in the order
+ * the video menu's driver list shows them */
+static const char *renderer_values[] =
+{
+   "software",
+#ifdef HAVE_REF_GL
+   "auto",
+#endif
+#ifdef HAVE_OPENGL
+   "opengl",
+#endif
+#ifdef HAVE_VULKAN
+   "vulkan",
+#endif
+#ifdef HAVE_D3D11
+   "d3d11",
+#endif
+#ifdef HAVE_D3D12
+   "d3d12",
+#endif
+#ifdef HAVE_D3D9
+   "d3d9",
+#endif
+   0
+};
+
+#ifdef HAVE_REF_GL
+static int renderer_value_index(const char *value)
+{
+   int i;
+   for (i = 0; renderer_values[i]; i++)
+      if (!strcmp(renderer_values[i], value))
+         return i;
+   return -1;
+}
+#endif
 
 cvar_t *vid_ref;
 
 extern cvar_t *gl_picmip;
 cvar_t *gl_mode;
-#ifdef HAVE_OPENGL
+#ifdef HAVE_REF_GL
 extern cvar_t *gl_driver;
 #endif
 
@@ -2905,11 +3073,11 @@ qboolean VID_GetModeInfo( int *width, int *height, int mode )
  * next core load, as it does when the option is changed directly). */
 static void DriverCallback( void *unused )
 {
-#ifdef HAVE_OPENGL
+#ifdef HAVE_REF_GL
    struct retro_variable var;
 
    var.key   = "vitaquakeii_renderer";
-   var.value = (s_ref_list.curvalue == REF_SOFTWARE) ? "software" : "opengl";
+   var.value = renderer_values[s_ref_list.curvalue];
 
    environ_cb(RETRO_ENVIRONMENT_SET_VARIABLE, &var);
 #endif
@@ -2944,7 +3112,7 @@ static void ContrastCallback( void *s )
 
 static void ApplyChanges( void *unused )
 {
-#ifdef HAVE_OPENGL
+#ifdef HAVE_REF_GL
    if (enable_opengl)
    {
       Cvar_Set( "vid_ref", "gl" );
@@ -2984,7 +3152,7 @@ void    VID_Init (void)
    _ri.Vid_MenuInit = VID_MenuInit;
 
    if (is_soft_render) re = SWR_GetRefAPI(_ri);
-#ifdef HAVE_OPENGL
+#ifdef HAVE_REF_GL
    else re = GetRefAPI(_ri);
 #endif
    if (re.api_version != API_VERSION)
@@ -3009,18 +3177,7 @@ void    VID_CheckChanges (void)
 
 void    VID_MenuInit (void)
 {
-   static const char *refs[] =
-   {
-#ifdef HAVE_OPENGL
-      "software",
-      "opengl",
-#else
-      "software",
-#endif
-      0
-   };
-
-#ifdef HAVE_OPENGL
+#ifdef HAVE_REF_GL
    if ( !gl_driver )
       gl_driver = Cvar_Get( "gl_driver", "opengl32", 0 );
 #endif
@@ -3037,18 +3194,20 @@ void    VID_MenuInit (void)
     * frontend, so the menu and the core option always agree (rather than
     * always showing OpenGL). Fall back to the live renderer state if the
     * option can't be read. */
-#ifdef HAVE_OPENGL
+#ifdef HAVE_REF_GL
    {
       struct retro_variable var;
 
       var.key   = "vitaquakeii_renderer";
       var.value = NULL;
 
+      int index = -1;
+
       if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
-         s_ref_list.curvalue = (strcmp(var.value, "software") == 0)
-            ? REF_SOFTWARE : REF_OPENGL;
-      else
-         s_ref_list.curvalue = enable_opengl ? REF_OPENGL : REF_SOFTWARE;
+         index = renderer_value_index(var.value);
+      if (index < 0)
+         index = enable_opengl ? renderer_value_index(renderer_option) : REF_SOFTWARE;
+      s_ref_list.curvalue = index < 0 ? REF_SOFTWARE : index;
    }
 #else
    s_ref_list.curvalue = REF_SOFTWARE;
@@ -3061,7 +3220,7 @@ void    VID_MenuInit (void)
    s_ref_list.generic.x = 0;
    s_ref_list.generic.y = 0;
    s_ref_list.generic.callback = DriverCallback;
-   s_ref_list.itemnames = refs;
+   s_ref_list.itemnames = renderer_values;
 
    /* gamma, applied live (see GammaCallback). 5..13 maps to vid_gamma
     * 1.3 (darkest) .. 0.5 (brightest), the same sense as stock Quake II. */
@@ -3182,7 +3341,7 @@ const char *VID_MenuKey( int k)
    return sound;
 }
 
-#ifdef HAVE_OPENGL
+#ifdef HAVE_REF_GL
 int GLimp_SetMode( int *pwidth, int *pheight, int mode )
 {
    /* Resolution (scr_width, scr_height) is set directly
