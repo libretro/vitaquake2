@@ -133,7 +133,7 @@ references() { # OpenGL's pictures of the scene, and of the core
    python3 $T/make_pak.py "$WORK/door" door || return 1
    python3 $T/make_pak.py "$WORK/heavy" heavy || return 1
    for film in cin cincut cinheader; do python3 $T/make_pak.py "$WORK/$film" $film || return 1; done
-   for link in linkhost linkjoin linkjoin1 linkidle linkmenu menustart hub; do python3 $T/make_pak.py "$WORK/$link" $link || return 1; done
+   for link in linkhost linkjoin linkjoin1 linkjoin2 linkidle linkmenu menustart hub; do python3 $T/make_pak.py "$WORK/$link" $link || return 1; done
    for game in $GAMES; do
       [ $game = baseq2 ] && continue
       mkdir -p "$WORK/data/$game" "$WORK/save/$game"
@@ -322,6 +322,7 @@ linux() {
    # (a console's place on the bus is not who it is: a third one that only
    # has its menu up leaves, host and joiner both move, the game goes on)
    check "link: a bystander's console goes, the two in the game move on the bus and play on" "$WORK/host_link" "$WORK/link_a.so" "$WORK/link_b.so" "$WORK/linkhost/baseq2/pak0.pak" "$WORK/linkjoin1/baseq2/pak0.pak" bystander "$WORK/link_c.so" "$WORK/linkidle/baseq2/pak0.pak"
+   check "link: a game of three, both joiners in it" "$WORK/host_link" "$WORK/link_a.so" "$WORK/link_b.so" "$WORK/linkhost/baseq2/pak0.pak" "$WORK/linkjoin/baseq2/pak0.pak" three "$WORK/link_c.so" "$WORK/linkjoin2/baseq2/pak0.pak"
    check "core: a menu opened with no level up is drawn" "$WORK/host_soft" "$CORE" "$WORK/menustart/baseq2/pak0.pak" 60 960x544 960 544
    check "link: the multiplayer and join menus without a link bus" "$WORK/host_soft" "$CORE" "$WORK/linkmenu/baseq2/pak0.pak" 180 960x544 960 544
    check "core: two runs are the same sample for sample, pixel for pixel" same_run env RHITEST_AUDIO=900 "$WORK/host_soft" "$CORE" "$WORK/data/baseq2/pak0.pak" 300 960x544 960 544
@@ -415,6 +416,8 @@ windows() {
    check "link: garbage on the bus is survived, and the game goes on" wlink garbage
    wlink3() { ( cd "$WORK" && timeout 600 "$WINE" host_link.exe "Z:$WORK/link_a.dll" "Z:$WORK/link_b.dll" "Z:$WORK/linkhost/baseq2/pak0.pak" "Z:$WORK/linkjoin1/baseq2/pak0.pak" bystander "Z:$WORK/link_c.dll" "Z:$WORK/linkidle/baseq2/pak0.pak" ); }
    check "link: a bystander's console goes, the two in the game move on the bus and play on" wlink3
+   wlinkthree() { ( cd "$WORK" && timeout 600 "$WINE" host_link.exe "Z:$WORK/link_a.dll" "Z:$WORK/link_b.dll" "Z:$WORK/linkhost/baseq2/pak0.pak" "Z:$WORK/linkjoin/baseq2/pak0.pak" three "Z:$WORK/link_c.dll" "Z:$WORK/linkjoin2/baseq2/pak0.pak" ); }
+   check "link: a game of three, both joiners in it" wlinkthree
    check "core's film: its sound is whole" wfilm cin 200 300
    check "core's film: one cut short ends and the room follows" wfilm cincut 300 900
 }

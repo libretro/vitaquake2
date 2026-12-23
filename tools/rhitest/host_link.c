@@ -17,6 +17,9 @@
  *              multiplayer menu up ("linkidle"; GAME_B is "linkjoin1").
  *              It is unloaded mid-game: host and joiner each move a
  *              place down the bus, and the game goes on
+ *    three CORE_C GAME_C
+ *              a third console joins the game too ("linkjoin2"): the
+ *              host has two clients, and each reads what it says
  *
  * The bus here is the part of the interface two consoles of equal frame
  * rate need. A console whose advance cannot be granted yet is parked and
@@ -714,9 +717,10 @@ int main(int argc, char **argv)
    const char *mode;
    unsigned i, total;
    bool three = argc == 8 && !strcmp(argv[5], "bystander");
-   if (argc != 6 && !three)
+   bool third = argc == 8 && !strcmp(argv[5], "three");
+   if (argc != 6 && !three && !third)
    {
-      fprintf(stderr, "usage: host_link CORE_A CORE_B GAME_A GAME_B play|hostgone|joingone|garbage|bystander [CORE_C GAME_C]\n");
+      fprintf(stderr, "usage: host_link CORE_A CORE_B GAME_A GAME_B play|hostgone|joingone|garbage|bystander|three [CORE_C GAME_C]\n");
       return 2;
    }
    mode = argv[5];
@@ -738,7 +742,16 @@ int main(int argc, char **argv)
       fprintf(stderr, "host_link: a console did not load\n");
       return 1;
    }
-   total = !strcmp(mode, "play") ? 150 : (!strcmp(mode, "garbage") || three) ? 330 : 240;
+   if (third)
+   {
+      c = &consoles[2];
+      if (!console_load(c, 2, argv[6], argv[7]))
+      {
+         fprintf(stderr, "host_link: a console did not load\n");
+         return 1;
+      }
+   }
+   total = !strcmp(mode, "play") ? 150 : (!strcmp(mode, "garbage") || three || third) ? 330 : 240;
    for (i = 0; i < total; i++)
    {
       if (three && i == 225)
@@ -781,6 +794,15 @@ int main(int argc, char **argv)
       expect(!a->left && !b->left, "the game ended when a console that was not in it left the bus");
       expect(b->again_host >= 1 && a->statuses >= 2 && a->heard_ago <= 200,
             "the game did not go on when host and joiner moved on the bus");
+   }
+   if (third)
+   {
+      printf("link: the third console heard after %lu frames\n", c->audio_first / 735);
+      expect(c->audio_first != ~0ul && c->found >= 1, "the third console did not join the game");
+      expect(a->entered >= 2 && b->entered >= 2 && c->entered >= 1, "the host does not have two clients in the game");
+      expect(b->again_host >= 1 && c->again_host >= 1, "the two joiners did not both read what the host said");
+      expect(a->runs == total && b->runs == total && c->runs == total, "a console stopped");
+      expect(!a->left && !b->left && !c->left, "a game of three ended");
    }
    if (!strcmp(mode, "hostgone"))
       expect(b->runs == total && b->left >= 1 && a->runs == 150, "the joiner did not go on when the host was gone");

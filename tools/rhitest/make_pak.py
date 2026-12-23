@@ -451,6 +451,8 @@ def main():
              # (...with a third console on the bus before the host's, its
              # multiplayer menu up and nothing more)
              'linkjoin1': b'set name joinman;menu_joinserver;w10;w10;connect link:1',
+             # (...and one that joins the same game a little after)
+             'linkjoin2': b'set name thirdman;menu_joinserver;w10;w10;w10;w10;connect link:0',
              'linkidle': b'set name idleman;menu_multiplayer',
              # (the multiplayer menu over the room, which says what the
              # link bus has, and then the menu of games to join)
