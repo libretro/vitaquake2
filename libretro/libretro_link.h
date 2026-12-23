@@ -8,10 +8,18 @@
 #include <libretro.h>
 
 /* The port's protocol id: this core defines its payloads. A message is
- * four bytes - 'Q', '2', the socket it is for (0 a client's, 1 a
- * server's), 0 - and then one Quake II datagram (protocol 34) of at most
- * LINK_MAX_PACKET bytes. Anything else is ignored. */
-#define LINK_PROTOCOL   "quake2-net"
+ * eight bytes - 'Q', '2', the socket it is for (0 a client's, 1 a
+ * server's), 0, and the tag of the connection it belongs to, low byte
+ * first (0: none, a connectionless packet) - and then one Quake II
+ * datagram (protocol 34) of at most LINK_MAX_PACKET bytes. Anything else
+ * is ignored.
+ *
+ * A console's index on the bus is its place among the consoles there, and
+ * changes when another comes or goes. So only what is asked and answered
+ * within a frame or two - a challenge, a status - goes to an index. A
+ * connection's packets go to every console with the connection's tag, and
+ * the two ends know them by it wherever they now sit. */
+#define LINK_PROTOCOL   "quake2-net2"
 #define LINK_MAX_PACKET 1400
 
 /* A frame is LINK_SPAN ticks of the port's clock whatever the frame rate
@@ -47,10 +55,13 @@ int Link_Step(void);
 void Link_FrameEnd(void);
 
 /* @to: an index on the bus, or -1 for every other console. @sock: the
- * socket the datagram is for at the other end. */
-void Link_Send(int sock, int to, const void *data, int len);
+ * socket the datagram is for at the other end. @tag: its connection's, or
+ * 0. */
+void Link_Send(int sock, int to, unsigned tag, const void *data, int len);
 /* The next datagram for @sock, at most @max bytes of it. */
-int Link_Recv(int sock, int *from, void *data, int max, int *len);
+int Link_Recv(int sock, int *from, unsigned *tag, void *data, int max, int *len);
+/* This console's index on the bus as it stands, -1 off it */
+int Link_Index(void);
 
 /* Datagrams sent and taken, to tell a connection that talks from one
  * that waits */

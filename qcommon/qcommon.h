@@ -577,6 +577,7 @@ typedef struct
 
 	netadr_t	remote_address;
 	int			qport;				// qport value to write when transmitting
+	unsigned	tag;				/* across the link: the connection's (libretro_link.h), else 0 */
 
 // sequencing variables
 	int			incoming_sequence;
@@ -816,6 +817,9 @@ void SV_Init (void);
 void SV_Shutdown (char *finalmsg, qboolean reconnect);
 void SV_Frame (int msec);
 void SV_LocalConnect (void);
+extern unsigned net_link_tag_out, net_link_tag_in;
+qboolean NET_IsLinkAdr (netadr_t a);
+int NET_LinkChallenge (void);
 /* the link bus (libretro/libretro_link.h): a connection across it being
  * made, a turn of one, and consoles gone from it with @consoles left */
 qboolean SV_LinkConnecting (void);

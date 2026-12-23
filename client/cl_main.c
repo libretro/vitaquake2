@@ -885,6 +885,7 @@ void CL_ConnectionlessPacket (void)
 			return;
 		}
 		Netchan_Setup (NS_CLIENT, &cls.netchan, net_from, cls.quakePort);
+		cls.netchan.tag = NET_IsLinkAdr (net_from) ? (unsigned)cls.challenge : 0;
 		MSG_WriteChar (&cls.netchan.message, clc_stringcmd);
 		MSG_WriteString (&cls.netchan.message, "new");
 		cls.state = ca_connected;
@@ -993,7 +994,15 @@ void CL_ReadPackets (void)
 		//
 		// packet from server
 		//
-		if (!NET_CompareAdr (net_from, cls.netchan.remote_address))
+		if (cls.netchan.tag || NET_IsLinkAdr (net_from))
+		{
+			/* across the link the server is known by the connection's
+			 * tag, wherever its console now sits on the bus */
+			if (!cls.netchan.tag || net_link_tag_in != cls.netchan.tag)
+				continue;
+			cls.netchan.remote_address = net_from;
+		}
+		else if (!NET_CompareAdr (net_from, cls.netchan.remote_address))
 		{
 			Com_DPrintf ("%s:sequenced packet without connection\n"
 				,NET_AdrToString(net_from));
@@ -1813,23 +1822,42 @@ void CL_LinkTurn (void)
 ==================
 CL_LinkLost
 
-Consoles have left the link bus, @consoles are on it still: a game on
-one that is gone is over.
+Called every frame a link port is attached, with the consoles left on the
+bus after some went (@consoles) or -1 when none did. Which went is not
+told: a server that is still there is heard from within frames, by the
+connection's tag, and a game whose server is not heard from for half a
+second after is over. One still being asked for may be asked at a place
+that is another console's now: it is asked for again from the menu.
 ==================
 */
 void CL_LinkLost (int consoles)
 {
+	static int	lost_at;
 	netadr_t	adr;
 
-	if (dedicated->value || Com_ServerState () || cls.state < ca_connecting)
-		return;
-	if (!NET_StringToAdr (cls.servername, &adr) || adr.type != NA_IP)
-		return;
-	if (consoles < 2 || adr.ip[3] >= consoles)
+	if (dedicated->value || Com_ServerState () || cls.state < ca_connecting
+			|| !NET_StringToAdr (cls.servername, &adr) || !NET_IsLinkAdr (adr))
 	{
-		Com_Printf ("The other console left the link.\n");
-		Cbuf_AddText ("disconnect\n");
+		lost_at = 0;
+		return;
 	}
+	if (consoles >= 0)
+		lost_at = curtime ? curtime : 1;
+	if (!lost_at)
+		return;
+	if (consoles != 0 && consoles != 1 && cls.state != ca_connecting)
+	{
+		if (curtime - lost_at < 500)
+			return;
+		if (cls.netchan.last_received >= lost_at)
+		{
+			lost_at = 0;
+			return;
+		}
+	}
+	lost_at = 0;
+	Com_Printf ("The other console left the link.\n");
+	Cbuf_AddText ("disconnect\n");
 }
 
 //============================================================================

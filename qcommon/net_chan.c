@@ -267,7 +267,9 @@ void Netchan_Transmit (netchan_t *chan, int length, byte *data)
 		Com_Printf ("Netchan_Transmit: dumped unreliable\n");
 
 // send the datagram
+	net_link_tag_out = chan->tag;
 	NET_SendPacket (chan->sock, send.cursize, send.data, chan->remote_address);
+	net_link_tag_out = 0;
 
 	if (showpackets->value)
 	{

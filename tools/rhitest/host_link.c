@@ -12,6 +12,11 @@
  *    hostgone  ...then the host's console is unloaded: the other runs on
  *    joingone  ...then the joiner's is
  *    garbage   ...with messages on the bus that are no game's
+ *    bystander CORE_C GAME_C
+ *              a third console, first on the bus, with only its
+ *              multiplayer menu up ("linkidle"; GAME_B is "linkjoin1").
+ *              It is unloaded mid-game: host and joiner each move a
+ *              place down the bus, and the game goes on
  *
  * The bus here is the part of the interface two consoles of equal frame
  * rate need. A console whose advance cannot be granted yet is parked and
@@ -56,7 +61,7 @@ static void thread_start(void *(*fn)(void *), void *arg)
 }
 #endif
 
-#define CONSOLES 2
+#define CONSOLES 3
 #define SPAN     1024      /* a frame, in instants: the core's LINK_SPAN */
 #define MESSAGES 1024
 
@@ -650,7 +655,7 @@ static void garbage(bool sequenced)
    static unsigned char buf[RETRO_LINK_MAX_PAYLOAD];
    if (!seed)
       seed = getenv("RHITEST_SEED") ? (unsigned)atoi(getenv("RHITEST_SEED")) | 1 : 12345;
-   for (i = 0; i < CONSOLES; i++)
+   for (i = 0; i < 2; i++)
    {
       console_t *c = &consoles[i];
       if (!c->joined || bus_index(c) < 0)
@@ -663,7 +668,7 @@ static void garbage(bool sequenced)
             seed = seed * 1103515245u + 12345u;
             buf[n] = (unsigned char)(seed >> 16);
          }
-         len = (k == 0) ? 0 : (k == 1) ? sizeof(buf) : (k == 2) ? 3 : 4 + (seed >> 8) % 1400;
+         len = (k == 0) ? 0 : (k == 1) ? sizeof(buf) : (k == 2) ? 3 : 8 + (seed >> 8) % 1400;
          if (k >= 3)
          {
             buf[0] = 'Q';
@@ -672,17 +677,23 @@ static void garbage(bool sequenced)
             buf[3] = 0;
             if (k == 4 && !sequenced)
                buf[2] = 9;
+            /* (bytes 4 to 7: a connection's tag, noise here unless the
+             * packet says it is connectionless) */
             if (k >= 5 && k < 7)
-               memset(buf + 4, 0xff, 4);     /* connectionless, and nonsense */
+            {
+               memset(buf + 4, 0, 4);
+               memset(buf + 8, 0xff, 4);     /* connectionless, and nonsense */
+            }
             if (k == 7 && !sequenced)
             {
-               memset(buf + 4, 0xff, 4);
-               strcpy((char *)buf + 8, "connect 34 1 2 \"\\name\\x\"");
+               memset(buf + 4, 0, 4);
+               memset(buf + 8, 0xff, 4);
+               strcpy((char *)buf + 12, "connect 34 1 2 \"\\name\\x\"");
             }
             if (k == 6)
-               len = 4 + 1400;
+               len = 8 + 1400;
          }
-         bus_post(c, frame * SPAN + 1 + k, (unsigned)bus_index(&consoles[i ^ 1]), buf, len);
+         bus_post(c, frame * SPAN + 1 + k, (unsigned)bus_index(&consoles[i ? 0 : 1]), buf, len);
          c->garbage_in++;
       }
    }
@@ -699,24 +710,42 @@ static void expect(bool ok, const char *what)
 
 int main(int argc, char **argv)
 {
-   console_t *a = &consoles[0], *b = &consoles[1];
+   console_t *a = &consoles[0], *b = &consoles[1], *c = NULL;
    const char *mode;
    unsigned i, total;
-   if (argc != 6)
+   bool three = argc == 8 && !strcmp(argv[5], "bystander");
+   if (argc != 6 && !three)
    {
-      fprintf(stderr, "usage: host_link CORE_A CORE_B GAME_A GAME_B play|hostgone|joingone|garbage\n");
+      fprintf(stderr, "usage: host_link CORE_A CORE_B GAME_A GAME_B play|hostgone|joingone|garbage|bystander [CORE_C GAME_C]\n");
       return 2;
    }
    mode = argv[5];
    baton_make(&main_baton);
-   if (!console_load(a, 0, argv[1], argv[3]) || !console_load(b, 1, argv[2], argv[4]))
+   if (three)
+   {
+      /* (the bystander first on the bus: when it goes, the others move) */
+      c = &consoles[0];
+      a = &consoles[1];
+      b = &consoles[2];
+      if (!console_load(c, 0, argv[6], argv[7]))
+      {
+         fprintf(stderr, "host_link: a console did not load\n");
+         return 1;
+      }
+   }
+   if (!console_load(a, (int)(a - consoles), argv[1], argv[3]) || !console_load(b, (int)(b - consoles), argv[2], argv[4]))
    {
       fprintf(stderr, "host_link: a console did not load\n");
       return 1;
    }
-   total = !strcmp(mode, "play") ? 150 : !strcmp(mode, "garbage") ? 330 : 240;
+   total = !strcmp(mode, "play") ? 150 : (!strcmp(mode, "garbage") || three) ? 330 : 240;
    for (i = 0; i < total; i++)
    {
+      if (three && i == 225)
+      {
+         expect(c->joined && bus_index(a) == 1 && bus_index(b) == 2, "the bystander was not on the bus with the game");
+         console_unload(c);
+      }
       if (!strcmp(mode, "garbage") && ((i >= 130 && i < 220) || i >= 280))
          garbage(i >= 280);
       if (i == 150 && !strcmp(mode, "hostgone"))
@@ -743,6 +772,16 @@ int main(int argc, char **argv)
    expect(a->statuses >= 1 && (strcmp(mode, "play") || a->heard_ago <= 200), "the host did not hear from the joiner");
    for (i = 0; i < CONSOLES; i++)
       expect(consoles[i].audio_frames == (unsigned long)consoles[i].runs * 735, "a console's frames were not whole");
+   if (three)
+   {
+      /* (said and asked again at frame 255 or so, with host and joiner
+       * each a place down the bus from where the game was joined) */
+      expect(bus_index(a) == 0 && bus_index(b) == 1, "the bus did not close up behind the bystander");
+      expect(a->runs == total && b->runs == total, "a console stopped");
+      expect(!a->left && !b->left, "the game ended when a console that was not in it left the bus");
+      expect(b->again_host >= 1 && a->statuses >= 2 && a->heard_ago <= 200,
+            "the game did not go on when host and joiner moved on the bus");
+   }
    if (!strcmp(mode, "hostgone"))
       expect(b->runs == total && b->left >= 1 && a->runs == 150, "the joiner did not go on when the host was gone");
    if (!strcmp(mode, "joingone"))

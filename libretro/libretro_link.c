@@ -12,13 +12,14 @@
 
 #include "libretro_link.h"
 
-#define LINK_HEADER 4
+#define LINK_HEADER 8
 #define LINK_QUEUE  32   /* a power of two */
 
 typedef struct
 {
    unsigned short len;
    unsigned char from;
+   unsigned tag;
    unsigned char data[LINK_MAX_PACKET];
 } link_packet_t;
 
@@ -167,6 +168,8 @@ static void link_drain(void)
       p = &q->packets[q->put++ & (LINK_QUEUE - 1)];
       p->len = (unsigned short)(len - LINK_HEADER);
       p->from = (unsigned char)from;
+      p->tag = (unsigned)link_buf[4] | ((unsigned)link_buf[5] << 8)
+         | ((unsigned)link_buf[6] << 16) | ((unsigned)link_buf[7] << 24);
       memcpy(p->data, link_buf + LINK_HEADER, len - LINK_HEADER);
       if (p->len >= 4 && p->data[0] == 0xff && p->data[1] == 0xff
             && p->data[2] == 0xff && p->data[3] == 0xff)
@@ -237,7 +240,12 @@ void Link_FrameEnd(void)
    link_in_frame = 0;
 }
 
-void Link_Send(int sock, int to, const void *data, int len)
+int Link_Index(void)
+{
+   return link_port ? link_index : -1;
+}
+
+void Link_Send(int sock, int to, unsigned tag, const void *data, int len)
 {
    if (!link_in_frame || len < 0 || len > LINK_MAX_PACKET || to > 254 || (sock & ~1))
       return;
@@ -245,13 +253,17 @@ void Link_Send(int sock, int to, const void *data, int len)
    link_buf[1] = '2';
    link_buf[2] = (unsigned char)sock;
    link_buf[3] = 0;
+   link_buf[4] = (unsigned char)tag;
+   link_buf[5] = (unsigned char)(tag >> 8);
+   link_buf[6] = (unsigned char)(tag >> 16);
+   link_buf[7] = (unsigned char)(tag >> 24);
    memcpy(link_buf + LINK_HEADER, data, (size_t)len);
    link_if.send_msg(link_port, link_tick, to < 0 ? RETRO_LINK_BROADCAST : (unsigned)to,
          link_buf, (size_t)len + LINK_HEADER);
    link_traffic++;
 }
 
-int Link_Recv(int sock, int *from, void *data, int max, int *len)
+int Link_Recv(int sock, int *from, unsigned *tag, void *data, int max, int *len)
 {
    link_queue_t *q = &link_queues[sock & 1];
    while (q->get != q->put)
@@ -262,6 +274,7 @@ int Link_Recv(int sock, int *from, void *data, int max, int *len)
       memcpy(data, p->data, p->len);
       *len = p->len;
       *from = p->from;
+      *tag = p->tag;
       link_traffic++;
       return 1;
    }

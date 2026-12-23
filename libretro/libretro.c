@@ -1025,6 +1025,37 @@ static void Link_Turn (void)
    CL_LinkTurn ();
 }
 
+/* The tag of the connection a packet out belongs to (set around
+ * NET_SendPacket by the netchan) and of the one the last packet in came
+ * with: libretro_link.h has why. */
+unsigned	net_link_tag_out;
+unsigned	net_link_tag_in;
+
+qboolean NET_IsLinkAdr (netadr_t a)
+{
+   return a.type == NA_IP && a.ip[0] == LINK_NET;
+}
+
+/* A number no other console's server gives out, as good as: from when it
+ * is asked for, where this console sits, how many were asked for and who
+ * plays here. Nothing here is random - two consoles started alike run
+ * alike - but no two are in one place at one time. Never 0. */
+int NET_LinkChallenge (void)
+{
+   static unsigned	given;
+   const char		*name = Cvar_VariableString ("name");
+   unsigned			h = 2166136261u;
+
+   h = (h ^ (unsigned)curtime) * 16777619u;
+   h = (h ^ (unsigned)(Link_Index () + 1)) * 16777619u;
+   h = (h ^ ++given) * 16777619u;
+   while (*name)
+      h = (h ^ (unsigned char)*name++) * 16777619u;
+   h ^= h >> 15;
+   h &= 0x7fffffff;
+   return h ? (int)h : 1;
+}
+
 /* For the menu: LINK_* of libretro_link.h */
 int NET_LinkState (unsigned *consoles)
 {
@@ -1164,9 +1195,10 @@ void NET_SendPacket (netsrc_t sock, int length, void *data, netadr_t to)
    }
    /* (a client's packets are for servers, a server's for clients) */
    if ( to.type == NA_BROADCAST )
-      Link_Send (sock ^ 1, -1, data, length);
+      Link_Send (sock ^ 1, -1, 0, data, length);
    else if ( to.type == NA_IP && to.ip[0] == LINK_NET )
-      Link_Send (sock ^ 1, to.ip[3], data, length);
+      /* (a connection's packet finds its other end by its tag) */
+      Link_Send (sock ^ 1, net_link_tag_out ? -1 : to.ip[3], net_link_tag_out, data, length);
 }
 
 /* As the sockets of a network were: the link port is attached while a
@@ -1189,7 +1221,8 @@ qboolean	NET_GetPacket (netsrc_t sock, netadr_t *net_from, sizebuf_t *net_messag
    if (NET_GetLoopPacket (sock, net_from, net_message))
       return true;
 
-   if (Link_Recv (sock, &from, net_message->data, net_message->maxsize, &len))
+   net_link_tag_in = 0;
+   if (Link_Recv (sock, &from, &net_link_tag_in, net_message->data, net_message->maxsize, &len))
    {
       memset (net_from, 0, sizeof(*net_from));
       net_from->type = NA_IP;
@@ -2887,11 +2920,8 @@ void retro_run(void)
       if (Link_FrameBegin (framerate, CL_LinkConnecting () || SV_LinkConnecting () || Link_Courting ()))
       {
          int lost = Link_Lost ();
-         if (lost >= 0)
-         {
-            SV_LinkLost (lost);
-            CL_LinkLost (lost);
-         }
+         SV_LinkLost (lost);
+         CL_LinkLost (lost);
          Qcommon_Frame ((int)msec);
          if (!shutdown_core)
          {

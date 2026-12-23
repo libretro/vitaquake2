@@ -2567,9 +2567,14 @@ void JoinServer_MenuDraw(void)
 	 * every second, and at once when a console comes onto the link, the
 	 * list kept */
 	NET_LinkState (&consoles);
-	if (curtime - joinserver_asked >= 1000 || consoles != consoles_seen)
+	if (consoles != consoles_seen)
 	{
+		/* (who sits where on the bus has changed: the list is made anew) */
 		consoles_seen = consoles;
+		SearchLocalGames();
+	}
+	else if (curtime - joinserver_asked >= 1000)
+	{
 		CL_PingServers_f();
 		joinserver_asked = curtime;
 	}

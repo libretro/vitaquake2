@@ -248,7 +248,9 @@ void SVC_GetChallenge (void)
 	if (i == MAX_CHALLENGES)
 	{
 		// overwrite the oldest
-		svs.challenges[oldest].challenge = rand() & 0x7fff;
+		/* (across the link the challenge is the connection's tag: one no
+		 * other server on the bus gives) */
+		svs.challenges[oldest].challenge = NET_IsLinkAdr (net_from) ? NET_LinkChallenge () : (rand() & 0x7fff);
 		svs.challenges[oldest].adr = net_from;
 		svs.challenges[oldest].time = curtime;
 		i = oldest;
@@ -402,6 +404,7 @@ gotnewcl:
 	Netchan_OutOfBandPrint (NS_SERVER, adr, "client_connect");
 
 	Netchan_Setup (NS_SERVER, &newcl->netchan , adr, qport);
+	newcl->netchan.tag = NET_IsLinkAdr (adr) ? (unsigned)challenge : 0;
 
 	newcl->state = cs_connected;
 	
@@ -617,6 +620,19 @@ void SV_ReadPackets (void)
 		MSG_ReadLong (&net_message);		// sequence number
 		qport = MSG_ReadShort (&net_message) & 0xffff;
 
+		if (NET_IsLinkAdr (net_from))
+		{
+			/* across the link a client is known by its connection's tag,
+			 * not by where its console sits on the bus, which changes as
+			 * others come and go: it is followed to where it is now */
+			for (i=0, cl=svs.clients ; i<maxclients->value ; i++,cl++)
+				if (cl->state != cs_free && net_link_tag_in && cl->netchan.tag == net_link_tag_in)
+					break;
+			if (i == maxclients->value)
+				continue;
+			cl->netchan.remote_address = net_from;
+		}
+
 		// check for packets from connected clients
 		for (i=0, cl=svs.clients ; i<maxclients->value ; i++,cl++)
 		{
@@ -804,27 +820,40 @@ qboolean SV_LinkConnecting (void)
 ==================
 SV_LinkLost
 
-Consoles have left the link bus, @consoles are on it still: a client
-whose console is no longer there is dropped now, not when it times out.
+Called every frame a link port is attached, with the consoles left on the
+bus after some went (@consoles) or -1 when none did. Which console went
+is not told, and those left may sit elsewhere on the bus now: a client
+that is still there is heard from within frames, by its tag, and one
+that is not heard from for half a second after is dropped - not after
+the timeout's two minutes.
 ==================
 */
 void SV_LinkLost (int consoles)
 {
+	static int	lost_at;
 	int			i;
 	client_t	*c;
 
 	if (!svs.initialized)
+	{
+		lost_at = 0;
+		return;
+	}
+	if (consoles >= 0)
+		lost_at = curtime ? curtime : 1;
+	if (!lost_at || (consoles != 0 && consoles != 1 && curtime - lost_at < 500))
 		return;
 	for (i=0, c = svs.clients ; i<maxclients->value; i++, c++)
 	{
-		if (c->state < cs_connected || c->netchan.remote_address.type != NA_IP)
+		if (c->state < cs_connected || !c->netchan.tag)
 			continue;
-		if (consoles < 2 || c->netchan.remote_address.ip[3] >= consoles)
+		if (consoles == 0 || consoles == 1 || c->netchan.last_received < lost_at)
 		{
 			SV_BroadcastPrintf (PRINT_HIGH, "%s left the link\n", c->name);
 			SV_DropClient (c);
 		}
 	}
+	lost_at = 0;
 }
 
 void SV_Frame (int msec)

@@ -157,11 +157,21 @@ second one beside the loopback in `libretro.c`'s `NET_*`: a console on
 the bus is the address `link:<its index>`, and a Quake II datagram is a
 message.
 
-- The port's protocol id is `quake2-net`, and this core defines it: four
-  bytes - `'Q'`, `'2'`, the socket the datagram is for (0 a client's, 1 a
-  server's), 0 - then one datagram of protocol 34, at most 1400 bytes.
-  A change to that takes a new id. The port is on a shared medium: every
-  console of the session with the id is on one bus, with no cabling.
+- The port's protocol id is `quake2-net2`, and this core defines it:
+  eight bytes - `'Q'`, `'2'`, the socket the datagram is for (0 a
+  client's, 1 a server's), 0, the connection's tag - then one datagram of
+  protocol 34, at most 1400 bytes. A change to that takes a new id. The
+  port is on a shared medium: every console of the session with the id is
+  on one bus, with no cabling.
+- A console's index on the bus is its place among the consoles there and
+  changes when another comes or goes, so an index is never who a console
+  is. Only what is asked and answered within a frame or two (a challenge,
+  a status) goes to an index. A connection's packets go to every console,
+  with the connection's tag - the challenge its server gave, which no
+  other server on the bus gives (`NET_LinkChallenge`) - and each end
+  takes the packets with its tag and follows the other to where it now
+  sits (`SV_ReadPackets`, `CL_ReadPackets`). Never match a link peer by
+  its address.
 - A frame is 1024 ticks of the port's clock, whose rate is 1024 times the
   frame rate. `retro_run` advances the port before it runs anything, to
   the frame's end with a promise of the same tick, takes what landed
@@ -181,15 +191,18 @@ message.
 - Every byte from the bus is another program's. A message is checked for
   length and header before a byte of it is used and dropped otherwise;
   what the game's own parsers then make of a datagram is theirs to
-  bound, as for any packet. A console that leaves the bus is seen at
-  once (`SV_LinkLost`, `CL_LinkLost`), not when it times out.
+  bound, as for any packet. When consoles leave the bus, which ones is
+  not told: an end whose other end is not heard from for half a second
+  after is dropped (`SV_LinkLost`, `CL_LinkLost`), at once when no other
+  console is left, and not when it times out.
 - Nothing here reads a clock, takes a lock or allocates. An advance the
   bus cannot grant yet returns when the other consoles have run: that is
   the frontend's scheduling, and the core never waits on its own.
-- `tools/rhitest/host_link.c` is a frontend with two consoles and the
-  part of the bus two consoles of one frame rate need;
-  `tools/rhitest/run.sh` plays a game on it, takes a console away and
-  puts garbage on the bus. The core has no save states, so the link
+- `tools/rhitest/host_link.c` is a frontend with up to three consoles
+  and the part of the bus consoles of one frame rate need;
+  `tools/rhitest/run.sh` plays a game on it, takes a console away, takes
+  away a third that was not in the game so the two that are move on the
+  bus, and puts garbage on the bus. The core has no save states, so the link
   driver keeps none.
 
 ## C89
