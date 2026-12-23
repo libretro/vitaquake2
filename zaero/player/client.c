@@ -1154,7 +1154,15 @@ void PutClientInServer (edict_t *ent)
 	memset (client, 0, sizeof(*client));
 	client->pers = saved;
 	if (client->pers.health <= 0)
+	{
+		/* (...which wipes the name with the rest: a player dead at a
+		 * change of level keeps who they are) */
+		char		info[MAX_INFO_STRING];
+
+		memcpy (info, saved.userinfo, sizeof(info));
 		InitClientPersistant(client);
+		ClientUserinfoChanged (ent, info);
+	}
 	else if (Q_stricmp(level.mapname, "zboss") == 0)
 	{
 		char		userinfo[MAX_INFO_STRING];

@@ -1697,6 +1697,9 @@ PutClientInServer(edict_t *ent)
 	if (client->pers.health <= 0)
 	{
 		InitClientPersistant(client);
+		/* (...which has wiped the name with the rest: a player dead at
+		 * a change of level keeps who they are) */
+		ClientUserinfoChanged(ent, userinfo);
 	}
 
 	client->resp = resp;

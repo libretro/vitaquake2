@@ -12,6 +12,8 @@
  *    hostgone  ...then the host's console is unloaded: the other runs on
  *    joingone  ...then the joiner's is
  *    garbage   ...with messages on the bus that are no game's
+ *    coop      GAME_A is "linkcoop": a cooperative game, which the host
+ *              takes to another level with the joiner in it
  *    bystander CORE_C GAME_C
  *              a third console, first on the bus, with only its
  *              multiplayer menu up ("linkidle"; GAME_B is "linkjoin1").
@@ -93,7 +95,7 @@ typedef struct console
    /* what it did */
    unsigned runs;
    unsigned long audio_frames, audio_first;
-   unsigned entered, said_host, again_host, left, found, garbage_in;
+   unsigned entered, said_host, again_host, left, found, garbage_in, nameless;
    /* the host's "status": how long ago, in ms, the joiner was heard from */
    unsigned statuses;
    int status_next, heard_ago;
@@ -418,6 +420,8 @@ static void RETRO_CALLCONV logger(enum retro_log_level level, const char *fmt, .
    if (c)
    {
       c->entered    += count_in(text, "entered the game");
+      /* (a player with no name: the line begins with the space after it) */
+      c->nameless   += !strncmp(text, " entered the game", 17) || !strncmp(text, ": ", 2);
       c->said_host  += count_in(text, "hello-host");
       c->again_host += count_in(text, "again-host");
       c->left       += count_in(text, "left the link");
@@ -720,7 +724,7 @@ int main(int argc, char **argv)
    bool third = argc == 8 && !strcmp(argv[5], "three");
    if (argc != 6 && !three && !third)
    {
-      fprintf(stderr, "usage: host_link CORE_A CORE_B GAME_A GAME_B play|hostgone|joingone|garbage|bystander|three [CORE_C GAME_C]\n");
+      fprintf(stderr, "usage: host_link CORE_A CORE_B GAME_A GAME_B play|hostgone|joingone|garbage|coop|bystander|three [CORE_C GAME_C]\n");
       return 2;
    }
    mode = argv[5];
@@ -752,6 +756,8 @@ int main(int argc, char **argv)
       }
    }
    total = !strcmp(mode, "play") ? 150 : (!strcmp(mode, "garbage") || three || third) ? 330 : 240;
+   if (!strcmp(mode, "coop"))
+      total = 560;
    for (i = 0; i < total; i++)
    {
       if (three && i == 225)
@@ -803,6 +809,16 @@ int main(int argc, char **argv)
       expect(b->again_host >= 1 && c->again_host >= 1, "the two joiners did not both read what the host said");
       expect(a->runs == total && b->runs == total && c->runs == total, "a console stopped");
       expect(!a->left && !b->left && !c->left, "a game of three ended");
+   }
+   if (!strcmp(mode, "coop"))
+   {
+      /* (GAME_A is "linkcoop": the host changes level at frame 200 or so,
+       * and says and asks again 300 frames on) */
+      printf("link: the joiner entered %u times, read the host %u and %u times\n", b->entered, b->said_host, b->again_host);
+      expect(b->again_host >= 1 && a->statuses >= 2 && a->heard_ago <= 200, "the joiner was not in the game after the change of level");
+      expect(b->entered >= 3 && !b->nameless, "a player was not in the new level by name");
+      expect(a->runs == total && b->runs == total, "a console stopped");
+      expect(!a->left && !b->left, "the game ended at the change of level");
    }
    if (!strcmp(mode, "hostgone"))
       expect(b->runs == total && b->left >= 1 && a->runs == 150, "the joiner did not go on when the host was gone");

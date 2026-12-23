@@ -257,7 +257,11 @@ void SV_Begin_f (void)
 	if (svs.realtime < sv.time)
 		svs.realtime = sv.time;
 
-	Cbuf_InsertFromDefer ();
+	/* (what the console had still to run when the level was asked for is
+	 * run when its own client is in - behind a "wait" there, that client's
+	 * own way in would wait too if another's "begin" brought it back) */
+	if (dedicated->value || NET_IsLocalAddress (sv_client->netchan.remote_address))
+		Cbuf_InsertFromDefer ();
 }
 
 //=============================================================================

@@ -396,8 +396,8 @@ def main():
     files['textures/rhitest/wall.wal'] = wal('rhitest/wall', 64, lambda x, y: 0x12 if ((x ^ y) & 16) else 0x2d + (x >> 3 & 3))
     files['textures/rhitest/door.wal'] = wal('rhitest/door', 64, lambda x, y: 0xc7)
     files['maps/box.bsp'] = box_map(sys.argv[2] if len(sys.argv) > 2 else '')
-    if len(sys.argv) > 2 and sys.argv[2] in ('hub', 'attract'):
-        files['maps/box2.bsp'] = files['maps/box.bsp']
+    # (a second level, the same room: a unit has more than one)
+    files['maps/box2.bsp'] = files['maps/box.bsp']
     # what the room's entities and the view weapon are drawn from
     skin = pcx(32, 32, bytes((0x1c if (x // 8 + y // 8) & 1 else 0xe0) for y in range(32) for x in range(32)), palette)
     for model in ('objects/barrels', 'objects/dmspot', 'weapons/v_blast'):
@@ -451,6 +451,9 @@ def main():
              # (...with a third console on the bus before the host's, its
              # multiplayer menu up and nothing more)
              'linkjoin1': b'set name joinman;menu_joinserver;w10;w10;connect link:1',
+             # (a cooperative game hosted across the link, and taken to
+             # the unit's other level with the joiner in it)
+             'linkcoop': b'set name hostman;set hostname rhitest;set deathmatch 0;set coop 1;set maxclients 4;map box;l2;w10;gamemap box2;l3',
              # (...and one that joins the same game a little after)
              'linkjoin2': b'set name thirdman;menu_joinserver;w10;w10;w10;w10;connect link:0',
              'linkidle': b'set name idleman;menu_multiplayer',

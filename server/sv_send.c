@@ -562,7 +562,7 @@ void SV_SendClientMessages (void)
 		else
 		{
 	// just update reliable	if needed
-			if (c->netchan.message.cursize || c->netchan.ack_due || curtime - c->netchan.last_sent > 1000 )
+			if (Netchan_NeedReliable (&c->netchan) || c->netchan.ack_due || curtime - c->netchan.last_sent > 1000 )
 				Netchan_Transmit (&c->netchan, 0, NULL);
 		}
 	}

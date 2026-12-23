@@ -655,7 +655,7 @@ void SV_GameMap_f (void)
 	char		*map;
 	int			i;
 	client_t	*cl;
-	qboolean	*savedInuse;
+	qboolean	savedInuse[MAX_CLIENTS];
 	char  *savedir = g_save_dir;
 
 	if (g_save_dir[0] == '\0')
@@ -685,7 +685,6 @@ void SV_GameMap_f (void)
 			// clear all the client inuse flags before saving so that
 			// when the level is re-entered, the clients will spawn
 			// at spawn points instead of occupying body shells
-			savedInuse = malloc(maxclients->value * sizeof(qboolean));
 			for (i=0,cl=svs.clients ; i<maxclients->value; i++,cl++)
 			{
 				savedInuse[i] = cl->edict->inuse;
@@ -697,7 +696,6 @@ void SV_GameMap_f (void)
 			// we must restore these for clients to transfer over correctly
 			for (i=0,cl=svs.clients ; i<maxclients->value; i++,cl++)
 				cl->edict->inuse = savedInuse[i];
-			free (savedInuse);
 		}
 	}
 

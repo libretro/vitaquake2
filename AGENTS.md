@@ -247,6 +247,12 @@ message.
   than one, the Multiplayer menu opened, a `connect` - and detached by
   `NET_Config(false)`: a game of one is not on the bus and pays nothing
   for it. Without the interface every call is a test of one flag.
+- A packet goes out when there is something in it that can go: a
+  reliable message to send or send again (`Netchan_NeedReliable`), an
+  acknowledgement owed, or the second's keep-alive. A message waiting
+  behind one not yet acknowledged is no reason for a packet a turn - at
+  64 turns a frame those fill the other end's queue and push out the one
+  packet that mattered.
 - Every byte from the bus is another program's. A message is checked for
   length and header before a byte of it is used and dropped otherwise;
   what the game's own parsers then make of a datagram is theirs to
@@ -260,6 +266,7 @@ message.
 - `tools/rhitest/host_link.c` is a frontend with up to three consoles
   and the part of the bus consoles of one frame rate need;
   `tools/rhitest/run.sh` plays a game on it, plays one of three, takes a
+  cooperative game to another level with the joiner in it, takes a
   console away, takes
   away a third that was not in the game so the two that are move on the
   bus, and puts garbage on the bus. The core has no save states, so the link
