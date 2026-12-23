@@ -112,6 +112,7 @@ references() { # OpenGL's pictures of the scene, and of the core
    python3 $T/make_pak.py "$WORK/save" save || return 1
    python3 $T/make_pak.py "$WORK/longline" longline || return 1
    python3 $T/make_pak.py "$WORK/door" door || return 1
+   python3 $T/make_pak.py "$WORK/heavy" heavy || return 1
    for film in cin cincut cinheader; do python3 $T/make_pak.py "$WORK/$film" $film || return 1; done
    for game in $GAMES; do
       [ $game = baseq2 ] && continue
@@ -184,6 +185,10 @@ linux() {
    # (a GPU that stops for a third of a second: the frames it has no room
    # for are run and heard, not waited for)
    check "core on Vulkan: a level is in play within a twentieth of a second" env RHITEST_AUDIO=900 RHITEST_LOAD=50 "$WORK/host_vulkan" "$WORK/core_load.rgba" 120 plain "$CORE" "$WORK/data/baseq2/pak0.pak"
+   # (a level that names three hundred textures and a hundred and twenty
+   # sounds, as one of the game's does: in play as soon, and the same room)
+   check "core on Vulkan: a level of hundreds of textures and sounds is in play as soon" env RHITEST_AUDIO=900 RHITEST_LOAD=50 "$WORK/host_vulkan" "$WORK/core_heavy.rgba" 120 plain "$CORE" "$WORK/heavy/baseq2/pak0.pak"
+   check "core on Vulkan: ...and is the same room" same "$WORK/core_vk.rgba" "$WORK/core_heavy.rgba" 960 544 0.5 0.005
    check "core on Vulkan: the GPU stalled, no frame of play waits for it" env RHITEST_STALL=150:170 RHITEST_AUDIO=900 "$WORK/host_vulkan" "$WORK/core_stall.rgba" 240 plain "$CORE" "$WORK/data/baseq2/pak0.pak"
    check "core on Vulkan: more skipped than there is to record with" env RHITEST_SKIP=7 "$WORK/host_vulkan" "$WORK/core_skip7.rgba" 120 plain "$CORE" "$WORK/data/baseq2/pak0.pak"
    check "core on Vulkan: ...and the room is drawn all the same" same "$WORK/core_vk.rgba" "$WORK/core_skip7.rgba" 960 544 0.5 0.005
@@ -227,6 +232,7 @@ linux() {
    film "...and gives way to the room without a click" cin 600 900
    film "one cut short ends and the room follows" cincut 300 900
    film "one with a header that lies is not played" cinheader 300 900
+   check "core in software: a level of hundreds of textures and sounds is in play as soon" env RHITEST_AUDIO=900 RHITEST_LOAD=50 "$WORK/host_soft" "$CORE" "$WORK/heavy/baseq2/pak0.pak" 60 960x544 960 544
    check "core: reads no clock" no_clock
    check "core: prints nothing itself and ends nothing" no_stdio
    check "core: two runs are the same sample for sample, pixel for pixel" same_run env RHITEST_AUDIO=900 "$WORK/host_soft" "$CORE" "$WORK/data/baseq2/pak0.pak" 300 960x544 960 544
@@ -296,6 +302,7 @@ windows() {
    check "core on d3d11: frames it is told are skipped are not drawn" whint host_d3d11.exe "$WORK/core_d3d11hint.rgba" 120 v2 "Z:$WORK/core.dll" "Z:$WORK/data/baseq2/pak0.pak"
    check "core on d3d11: ...and the room is drawn all the same" same "$WORK/core_d3d11v2.rgba" "$WORK/core_d3d11hint.rgba" 960 544 0.5 0.005
    check "core on d3d12: drawn for an upscaler" w host_d3d12.exe "$WORK/core_d3d12u.rgba" 120 upscaler "Z:$WORK/core.dll" "Z:$WORK/data/baseq2/pak0.pak"
+   check "core on d3d11: a level of hundreds of textures and sounds" w host_d3d11.exe "$WORK/core_heavy11.rgba" 60 v2 "Z:$WORK/core.dll" "Z:$WORK/heavy/baseq2/pak0.pak"
    check "core on d3d11: config lines longer than a command line" w host_d3d11.exe "$WORK/core_long11.rgba" 120 v2 "Z:$WORK/core.dll" "Z:$WORK/longline/baseq2/pak0.pak"
    MODE=v2; GAMECORE="Z:$WORK/core.dll"; GAMEROOT="Z:$WORK"
    games d3d11 w host_d3d11.exe

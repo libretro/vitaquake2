@@ -282,44 +282,84 @@ unsigned		blocklights[1024*3];	/* RGB-wide: mono path uses the first size entrie
 byte	palmap2[64][64][64];
 extern unsigned	d_refsoft_8to24table[256];
 
-static int SWR_BestColor (int r, int g, int b)
-{
-	int		i, bestdist, bestcolor, dist, dr, dg, db;
-	byte	*pal;
-
-	bestdist = 0x7fffffff;
-	bestcolor = 0;
-	for (i=0 ; i<255 ; i++)
-	{
-		pal = (byte *)&d_refsoft_8to24table[i];
-		dr = r - pal[0];
-		dg = g - pal[1];
-		db = b - pal[2];
-		dist = dr*dr + dg*dg + db*db;
-		if (dist < bestdist)
-		{
-			bestdist = dist;
-			bestcolor = i;
-			if (!dist)
-				break;
-		}
-	}
-	return bestcolor;
-}
-
+/* The palette's colour nearest each of 64 x 64 x 64: the lowest index of
+ * the nearest, 255 left out. The palette is walked outward from the
+ * cell's blue, in order of blue, and no further than a colour can still
+ * be nearer by its blue alone - a few dozen colours a cell where every
+ * one was tried, which took a tenth of a second of the core's start. */
 void SWR_BuildPalmap (void)
 {
 	static int	built = 0;
-	int		r, g, b;
+	byte		order[255];		/* the palette's indices by their blue */
+	int			blue[255];		/* ...and that blue */
+	int			first[64];		/* where in the order a cell's blue comes */
+	int			rg[255];		/* red and green's share of the distance, by place in the order */
+	int			r, g, b, i, j;
 
 	if (built)
 		return;
 	built = 1;
 
+	for (i=0 ; i<255 ; i++)
+	{
+		int		at = ((byte *)&d_refsoft_8to24table[i])[2];
+		for (j=i ; j>0 && blue[j-1] > at ; j--)
+		{
+			blue[j] = blue[j-1];
+			order[j] = order[j-1];
+		}
+		blue[j] = at;
+		order[j] = (byte)i;
+	}
+	for (b=0 ; b<64 ; b++)
+	{
+		for (i=0 ; i<255 && blue[i] < (b<<2) ; i++)
+			;
+		first[b] = i;
+	}
+
 	for (r=0 ; r<64 ; r++)
 		for (g=0 ; g<64 ; g++)
+		{
+			for (i=0 ; i<255 ; i++)
+			{
+				const byte	*pal = (const byte *)&d_refsoft_8to24table[order[i]];
+				int			dr = (r<<2) - pal[0], dg = (g<<2) - pal[1];
+				rg[i] = dr*dr + dg*dg;
+			}
 			for (b=0 ; b<64 ; b++)
-				palmap2[r][g][b] = (byte)SWR_BestColor (r<<2, g<<2, b<<2);
+			{
+				int		lo = first[b] - 1, hi = first[b];
+				int		bestdist = 0x7fffffff, bestcolor = 0;
+
+				for (;;)
+				{
+					int		dlo = lo >= 0 ? (b<<2) - blue[lo] : 0x7fff;
+					int		dhi = hi < 255 ? blue[hi] - (b<<2) : 0x7fff;
+					int		at, db, dist;
+
+					if (dlo <= dhi)
+					{
+						at = lo--;
+						db = dlo;
+					}
+					else
+					{
+						at = hi++;
+						db = dhi;
+					}
+					if (db == 0x7fff || db*db > bestdist)
+						break;
+					dist = rg[at] + db*db;
+					if (dist < bestdist || (dist == bestdist && order[at] < bestcolor))
+					{
+						bestdist = dist;
+						bestcolor = order[at];
+					}
+				}
+				palmap2[r][g][b] = (byte)bestcolor;
+			}
+		}
 }
 
 /*

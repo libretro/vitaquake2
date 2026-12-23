@@ -38,8 +38,12 @@ cvar_t		*intensity;
 
 unsigned	d_refgl_8to24table[256];
 
+/* The palette with a wall texture's light scale on it: an 8-bit texture
+ * goes from the file to what is uploaded a lookup a texel */
+static unsigned	d_refgl_8to24lit[256];
+
 /* forward declarations */
-static void GL_LightScaleTexture (uint32_t *in, int inwidth,
+static void GL_LightScaleTexture (const uint32_t *in, uint32_t *out, int inwidth,
       int inheight, qboolean only_gamma );
 
 /*
@@ -54,6 +58,22 @@ qboolean uploaded_paletted;
 uint32_t	trans[512*256];
 uint32_t	scaled[1024*1024];
 
+/* Where a texture is made ready: the memory the renderer in use uploads
+ * from when it lends it - nothing is then copied on the way - and the
+ * scratch otherwise */
+static uint32_t *GL_UploadDest (int texels)
+{
+#ifdef HAVE_RHI
+	if (rhi_active ())
+	{
+		uint32_t *lent = rhi_texture_lend ((size_t)texels);
+		if (lent)
+			return lent;
+	}
+#endif
+	return scaled;
+}
+
 qboolean GL_Upload32 (uint32_t *data, int width, int height,  qboolean mipmap)
 {
 	int			samples;
@@ -62,6 +82,7 @@ qboolean GL_Upload32 (uint32_t *data, int width, int height,  qboolean mipmap)
 	int			i, c;
 	byte		*scan;
 	int comp;
+	uint32_t	*dest;
 
 	uploaded_paletted = false;
 
@@ -129,14 +150,18 @@ qboolean GL_Upload32 (uint32_t *data, int width, int height,  qboolean mipmap)
 			qglTexImage2D (GL_TEXTURE_2D, 0, comp, scaled_width, scaled_height, 0, GL_RGBA, GL_UNSIGNED_BYTE, data);
 			goto done;
 		}
-		memcpy (scaled, data, width*height*4);
+		/* lit on the way to where it is uploaded from */
+		dest = GL_UploadDest (scaled_width * scaled_height);
+		GL_LightScaleTexture (data, dest, scaled_width, scaled_height, !mipmap );
 	}
 	else
-		GL_ResampleTexture (data, width, height, scaled, scaled_width, scaled_height);
+	{
+		dest = GL_UploadDest (scaled_width * scaled_height);
+		GL_ResampleTexture (data, width, height, dest, scaled_width, scaled_height);
+		GL_LightScaleTexture (dest, dest, scaled_width, scaled_height, !mipmap );
+	}
 
-	GL_LightScaleTexture (scaled, scaled_width, scaled_height, !mipmap );
-
-	qglTexImage2D( GL_TEXTURE_2D, 0, comp, scaled_width, scaled_height, 0, GL_RGBA, GL_UNSIGNED_BYTE, scaled );
+	qglTexImage2D( GL_TEXTURE_2D, 0, comp, scaled_width, scaled_height, 0, GL_RGBA, GL_UNSIGNED_BYTE, dest );
 
 done:
 	if (mipmap)
@@ -164,6 +189,58 @@ qboolean GL_Upload8 (byte *data, int width, int height,  qboolean mipmap, qboole
 
 	if (s > sizeof(trans)/4)
 		ri.Sys_Error (ERR_DROP, "GL_Upload8: too large");
+
+	/* A texture of a size that is uploaded as it is - a wall, nearly
+	 * always: palette and light scale are one lookup a texel, straight
+	 * into what is uploaded. (One that is not a wall is not lit at that
+	 * size: GL_Upload32.) */
+	if (width > 0 && height > 0 && !(width & (width - 1)) && !(height & (height - 1))
+			&& width <= 1024 && height <= 1024 && (!mipmap || !(int)gl_picmip->value))
+	{
+		const unsigned	*table = mipmap ? d_refgl_8to24lit : d_refgl_8to24table;
+		uint32_t		*dest = GL_UploadDest (s);
+		qboolean		alpha = false;
+
+		for (i=0 ; i<s ; i++)
+		{
+			p = data[i];
+			if (p != 255)
+			{
+				dest[i] = table[p];
+				continue;
+			}
+			/* transparent: the colour of a texel beside it, as below */
+			alpha = true;
+			if (i > width && data[i-width] != 255)
+				p = data[i-width];
+			else if (i < s-width && data[i+width] != 255)
+				p = data[i+width];
+			else if (i > 0 && data[i-1] != 255)
+				p = data[i-1];
+			else if (i < s-1 && data[i+1] != 255)
+				p = data[i+1];
+			else
+				p = 0;
+			dest[i] = table[255];
+			((byte *)&dest[i])[0] = ((const byte *)&table[p])[0];
+			((byte *)&dest[i])[1] = ((const byte *)&table[p])[1];
+			((byte *)&dest[i])[2] = ((const byte *)&table[p])[2];
+		}
+		uploaded_paletted = false;
+		upload_width = width;
+		upload_height = height;
+		qglTexImage2D (GL_TEXTURE_2D, 0, alpha ? gl_tex_alpha_format : gl_tex_solid_format,
+				width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, dest);
+		if (mipmap)
+		{
+			qglGenerateMipmap(GL_TEXTURE_2D);
+			qglTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, gl_filter_min);
+		}
+		else
+			qglTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, gl_filter_max);
+		qglTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, gl_filter_max);
+		return alpha;
+	}
 	
 	for (i=0 ; i<s ; i++)
 	{
@@ -632,39 +709,41 @@ Scale up the pixel values in a texture to increase the
 lighting range
 ================
 */
-static void GL_LightScaleTexture (uint32_t *in, int inwidth,
+static void GL_LightScaleTexture (const uint32_t *in, uint32_t *out, int inwidth,
       int inheight, qboolean only_gamma )
 {
+	/* (@out may be @in) */
+	const byte	*p = (const byte *)in;
+	byte		*o = (byte *)out;
+	int			i, c = inwidth*inheight;
+
 	if ( only_gamma )
 	{
-		int		i, c;
-		byte	*p;
-
-		p = (byte *)in;
-
-		c = inwidth*inheight;
-		for (i=0 ; i<c ; i++, p+=4)
+		for (i=0 ; i<c ; i++, p+=4, o+=4)
 		{
-			p[0] = gammatable[p[0]];
-			p[1] = gammatable[p[1]];
-			p[2] = gammatable[p[2]];
+			o[0] = gammatable[p[0]];
+			o[1] = gammatable[p[1]];
+			o[2] = gammatable[p[2]];
+			o[3] = p[3];
 		}
 	}
 	else
 	{
-		int		i, c;
-		byte	*p;
-
-		p = (byte *)in;
-
-		c = inwidth*inheight;
-		for (i=0 ; i<c ; i++, p+=4)
+		for (i=0 ; i<c ; i++, p+=4, o+=4)
 		{
-			p[0] = gammatable[intensitytable[p[0]]];
-			p[1] = gammatable[intensitytable[p[1]]];
-			p[2] = gammatable[intensitytable[p[2]]];
+			o[0] = gammatable[intensitytable[p[0]]];
+			o[1] = gammatable[intensitytable[p[1]]];
+			o[2] = gammatable[intensitytable[p[2]]];
+			o[3] = p[3];
 		}
 	}
+}
+
+/* The palette as a wall's texels are lit: after the palette, the gamma
+ * table or the intensity table is made */
+static void GL_BuildLitPalette (void)
+{
+	GL_LightScaleTexture (d_refgl_8to24table, d_refgl_8to24lit, 256, 1, false);
 }
 
 /*
@@ -1040,6 +1119,7 @@ void	GL_InitImages (void)
 			j = 255;
 		intensitytable[i] = j;
 	}
+	GL_BuildLitPalette ();
 }
 
 /*
@@ -1202,5 +1282,6 @@ every disk-backed texture through the new table.
 void GL_UpdateGamma (void)
 {
 	GL_BuildGammaTable ();
+	GL_BuildLitPalette ();
 	restore_textures ();
 }

@@ -594,9 +594,14 @@ void S_ResampleMono(short *out, const unsigned char *in, int inlength, int inwid
       /* up: the kernel as it is. Where the source can be read as it
        * lies and the window is inside it, a plain dot product */
       const short *native = (inwidth == 2 && rs_native16(in)) ? (const short *)(const void *)in : NULL;
+      /* the phase, rem * RS_SUB / outrate, stepped as rem is: no
+       * division a sample */
+      rs_uwide scaled = (rs_uwide)(unsigned)part * RS_SUB;
+      int dq = (int)(scaled / (unsigned)outrate), dr = (int)(scaled % (unsigned)outrate);
+      int q = 0, r = 0;
       for (i = 0; i < outcount; i++)
       {
-         const short *k = rs_bank[rs_phase(rem, outrate)];
+         const short *k = rs_bank[q];
          int acc = 0;
          if (native && base >= RS_NZ - 1 && base <= inlength - (RS_NZ + 1))
          {
@@ -619,9 +624,17 @@ void S_ResampleMono(short *out, const unsigned char *in, int inlength, int inwid
          }
          out[i] = (short)rs_clamp16((acc + (1 << (RS_ONE_SHIFT - 1))) >> RS_ONE_SHIFT);
          rem += part;
+         q += dq;
+         r += dr;
+         if (r >= outrate)
+         {
+            r -= outrate;
+            q++;
+         }
          if (rem >= outrate)
          {
             rem -= outrate;
+            q -= RS_SUB;
             base++;
          }
       }

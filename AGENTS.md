@@ -138,6 +138,15 @@ by (`FS_LoadFile`), and an asset no search path has is not looked for on
 disk twice (`FS_Locate`'s miss list). `tools/rhitest/run.sh` fails when
 the test level takes more than a twentieth of a second to be heard.
 
+What a load does to each asset is one pass. An 8-bit texture goes from the
+file to the memory it is uploaded from by a lookup a texel - palette and
+light scale in one table (`GL_Upload8`) - and that memory is the state
+tracker's own, lent to `ref_gl` (`rhi_texture_lend`): nothing is copied
+between the renderer and it. Sounds are resampled with no division a
+sample. Profile a load with the generator's `heavy` level
+(`make_pak.py OUT heavy`: 300 textures, 120 sounds) under callgrind before
+and after touching any of it.
+
 ## C89
 
 New files are C89 that MSVC compiles: declarations at the top of a block,

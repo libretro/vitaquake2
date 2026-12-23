@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""make_pak.py OUT_DIR [console|save|load|longline|door|cin|cincut|cinheader]
+"""make_pak.py OUT_DIR [console|save|load|longline|door|cin|cincut|cinheader|heavy]
 
 A stand-in for Quake II's data, enough for the core to start and draw:
 OUT_DIR/baseq2/pak0.pak with a palette and colour map (pics/colormap.pcx), console
@@ -13,7 +13,8 @@ with "console", brings the console up instead; with "save", saves the
 game once the map is up and loads it again; with "load", loads that save; with "longline", the config has lines longer
 than the engine's command line first; with "door", nothing tints the view,
 so the panel in the room - a brush model, as a door is - shows its colours;
-with "cin", a cinematic plays first; with "cincut" and "cinheader", one
+with "heavy", the level names hundreds of textures and sounds, as one of the
+game's does; with "cin", a cinematic plays first; with "cincut" and "cinheader", one
 that is cut short or lies about itself.
 Nothing of the game's own is in it: every byte is made here."""
 import os
@@ -171,6 +172,9 @@ def cin(seconds):
     return bytes(out)
 
 
+HEAVY_TEXTURES, HEAVY_SOUNDS = 300, 120
+
+
 def box_map(mode=''):
     """maps/box.bsp: a room of six walls, 256 units a side and 128 high,
     with a player start in it. One empty leaf, a solid one behind each wall
@@ -304,6 +308,16 @@ def box_map(mode=''):
                 b'{\n"classname" "misc_teleporter_dest"\n"origin" "-100 -100 -40"\n"targetname" "dest"\n}\n'
                 b'{\n"classname" "target_speaker"\n"origin" "0 0 0"\n"noise" "world/hum.wav"\n"spawnflags" "1"\n}\n'
                 b'{\n"classname" "func_wall"\n"model" "*1"\n}\n\0')
+    if mode == 'heavy':
+        # (what a level of the game's own size brings with it: textures
+        # by the hundred - a renderer loads every one a level names, on a
+        # face or not - and sounds by the dozen)
+        for index in range(HEAVY_TEXTURES):
+            texinfos.append(struct.pack('<8fii32si', 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0, 0,
+                                        b'rhitest/t%03d' % index, -1))
+        entities = entities[:-1] + b''.join(
+            b'{\n"classname" "target_speaker"\n"origin" "0 0 0"\n"noise" "world/s%03d.wav"\n}\n' % index
+            for index in range(HEAVY_SOUNDS)) + b'\0'
     if mode == 'door':
         # (the panel's colours are looked for as they are: nothing burns
         # the player, so nothing tints the view)
@@ -389,6 +403,15 @@ def main():
     mode = sys.argv[2] if len(sys.argv) > 2 else ''
     # (a "wait" puts the rest of the line off by a frame)
     later = b'w100;w100'
+    if mode == 'heavy':
+        base = bytearray(wal('rhitest/t000', 128, lambda x, y: 0x12 if ((x ^ y) & 16) else 0x2d + (x >> 3 & 3)))
+        for index in range(HEAVY_TEXTURES):
+            base[:32] = (b'rhitest/t%03d' % index).ljust(32, b'\0')
+            base[100 + index] = index & 0xff
+            files['textures/rhitest/t%03d.wal' % index] = bytes(base)
+        for index in range(HEAVY_SOUNDS):
+            files['sound/world/s%03d.wav' % index] = wav((11025, 22050, 22050)[index % 3], 1.5,
+                                                         100 + index, 8 if index % 2 else 16)
     if mode == 'cin':
         files['video/rhitest.cin'] = cin(5)
     elif mode in ('cincut', 'cinheader'):

@@ -182,6 +182,10 @@ bool rhi_frame_end(unsigned *width, unsigned *height);
 /* False while the GPU still has every frame the renderer can record: one
  * drawn now would wait for it. Never waits. */
 bool rhi_frame_ready(void);
+/* Memory for @texels RGBA texels that the next glTexImage2D of that size
+ * may be given as its pixels: they are then not copied on the way to the
+ * backend. Good until that call. NULL without a backend or the memory. */
+uint32_t *rhi_texture_lend(size_t texels);
 
 /* ref_gl tells what it draws, for motion vectors: the view just set up
  * (@world: the map's own, not a model preview), and the entity the draws

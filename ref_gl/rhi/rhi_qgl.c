@@ -272,7 +272,22 @@ static void pending_flush(void)
       {
          unsigned nw = w > 1 ? w / 2 : 1, nh = h > 1 ? h / 2 : 1;
          unsigned x, y;
-         for (y = 0; y < nh; y++)
+         for (y = 0; w > 1 && h > 1 && y < nh; y++)
+         {
+            /* four texels to one, two channels of each at a time */
+            const uint32_t *r0 = src + (size_t)y * 2 * w;
+            const uint32_t *r1 = r0 + w;
+            uint32_t *out = dst + (size_t)y * nw;
+            for (x = 0; x < nw; x++)
+            {
+               uint32_t a = r0[x * 2], b = r0[x * 2 + 1], c = r1[x * 2], d = r1[x * 2 + 1];
+               uint32_t lo = (a & 0x00ff00ffu) + (b & 0x00ff00ffu) + (c & 0x00ff00ffu) + (d & 0x00ff00ffu) + 0x00020002u;
+               uint32_t hi = ((a >> 8) & 0x00ff00ffu) + ((b >> 8) & 0x00ff00ffu) + ((c >> 8) & 0x00ff00ffu)
+                  + ((d >> 8) & 0x00ff00ffu) + 0x00020002u;
+               out[x] = ((lo >> 2) & 0x00ff00ffu) | (((hi >> 2) & 0x00ff00ffu) << 8);
+            }
+         }
+         for (y = 0; (w <= 1 || h <= 1) && y < nh; y++)
          {
             const unsigned char *r0 = (const unsigned char *)(src + (size_t)(h > 1 ? y * 2 : 0) * w);
             const unsigned char *r1 = (const unsigned char *)(src + (size_t)(h > 1 ? y * 2 + 1 : 0) * w);
@@ -706,24 +721,44 @@ static void APIENTRY rhi_BindTexture(GLenum target, GLuint texture)
    }
 }
 
-static void APIENTRY rhi_TexImage2D(GLenum target, GLint level, GLint internalformat, GLsizei width, GLsizei height,
-      GLint border, GLenum format, GLenum type, const GLvoid *pixels)
+static bool pending_room(size_t texels)
 {
-   size_t texels = (size_t)width * height;
    size_t need = texels + texels / 2 + 64; /* with a mip chain */
-   (void)target; (void)internalformat; (void)border; (void)format; (void)type;
-   pending_flush();
-   if (level != 0 || width <= 0 || height <= 0 || width > 4096 || height > 4096)
-      return;
    if (pending.capacity < need)
    {
       uint32_t *grown = (uint32_t *)realloc(pending.pixels, need * sizeof(uint32_t));
       if (!grown)
-         return;
+         return false;
       pending.pixels = grown;
       pending.capacity = need;
    }
-   if (pixels)
+   return true;
+}
+
+uint32_t *rhi_texture_lend(size_t texels)
+{
+   if (!backend)
+      return NULL;
+   /* (what is in it goes on its way first) */
+   pending_flush();
+   return pending_room(texels) ? pending.pixels : NULL;
+}
+
+static void APIENTRY rhi_TexImage2D(GLenum target, GLint level, GLint internalformat, GLsizei width, GLsizei height,
+      GLint border, GLenum format, GLenum type, const GLvoid *pixels)
+{
+   size_t texels = (size_t)width * height;
+   (void)target; (void)internalformat; (void)border; (void)format; (void)type;
+   pending_flush();
+   if (level != 0 || width <= 0 || height <= 0 || width > 4096 || height > 4096)
+      return;
+   /* (lent memory is the buffer's own start: asked for again here it
+    * stays where it is) */
+   if (!pending_room(texels))
+      return;
+   if (pixels == (const GLvoid *)pending.pixels)
+      ;
+   else if (pixels)
       memcpy(pending.pixels, pixels, texels * 4);
    else
       memset(pending.pixels, 0, texels * 4);
