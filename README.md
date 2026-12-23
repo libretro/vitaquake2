@@ -5,8 +5,9 @@ port by Rinnegatamante and running the original id Tech 2 engine (id Software,
 GPLv2). The core runs inside RetroArch and other libretro frontends on a wide
 range of desktop, mobile, console and embedded platforms.
 
-One core holds the game logic of the base game and of the three expansions
-(no game DLLs required), and picks it by the directory the content is in:
+One core holds the game logic of the base game, of the three expansions and
+of Capture the Flag (no game DLLs required), and picks it by the directory
+the content is in:
 
 | Game                                    | Data directory |
 |-----------------------------------------|----------------|
@@ -14,6 +15,7 @@ One core holds the game logic of the base game and of the three expansions
 | Quake II — The Reckoning                | `xatrix`       |
 | Quake II — Ground Zero                  | `rogue`        |
 | Quake II — Zaero (unofficial expansion) | `zaero`        |
+| Quake II — Capture the Flag (multiplayer) | `ctf`        |
 
 
 ## Loading content
@@ -174,7 +176,8 @@ player.
 
 - Quake II is Copyright (C) 1997-2001 Id Software, Inc.
 - The Reckoning game code by Xatrix Entertainment; Ground Zero game code by
-  Rogue Entertainment; Zaero game code by Team Evolve.
+  Rogue Entertainment; Zaero game code by Team Evolve; Capture the Flag
+  game code by Zoid (Threewave), as kept by Yamagi Quake II.
 - vitaQuake II port by Rinnegatamante.
 - libretro core by the libretro team and contributors.
 

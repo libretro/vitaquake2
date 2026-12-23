@@ -194,6 +194,10 @@ ZAERO_DIRS = \
 	zaero/monster/boss3 zaero/monster/boss2 zaero/monster/boss zaero/monster/berserker zaero/monster/actor
 ZAERO := $(foreach dir,$(ZAERO_DIRS), $(wildcard $(CORE_DIR)/$(dir)/*.c))
 
+CTF_DIRS = \
+	ctf ctf/shared ctf/savegame ctf/player ctf/monster ctf/menu
+CTF := $(foreach dir,$(CTF_DIRS), $(wildcard $(CORE_DIR)/$(dir)/*.c))
+
 SOURCES_C += $(CLIENT) $(QCOMMON) $(SERVER) $(SYSTEM) $(REFSOFT) $(REFCOMMON)
 
 ifeq ($(HAVE_REF_GL),1)
@@ -204,5 +208,5 @@ ifeq ($(HAVE_RHI),1)
 endif
 # The base game and the three mission packs, picked at run time by the
 # game directory.  A pack's names are prefixed by its header/rename.h.
-SOURCES_C += $(BASEQ2) $(ROGUE) $(XATRIX) $(ZAERO)
+SOURCES_C += $(BASEQ2) $(ROGUE) $(XATRIX) $(ZAERO) $(CTF)
 

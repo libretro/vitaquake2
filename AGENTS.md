@@ -412,8 +412,13 @@ Nothing in it is edited here.
 
 ## Game modules
 
-The base game (`game/`) and the mission packs (`rogue/`, `xatrix/`,
-`zaero/`) are all linked into the one core; `Sys_GetGameAPI` in
+The base game (`game/`), the mission packs (`rogue/`, `xatrix/`,
+`zaero/`) and Capture the Flag (`ctf/`, from yquake2/ctf; it has no saved
+games and uses the base game's `randk`) are all linked into the one core.
+A module's `header/shared.h` and `header/game.h` lay out what the engine
+shares with it - `qboolean` is the engine's `bool`, not an `int` - and the
+tests hold every module's layout to the base game's
+(`tools/gamesyms/layout.c`). `Sys_GetGameAPI` in
 `libretro/libretro.c` picks one by the `game` directory. The packs define
 the same names as the base game, so each pack's `header/rename.h` gives
 every name the pack defines the pack's prefix (`rogue_ai_stand`), and the

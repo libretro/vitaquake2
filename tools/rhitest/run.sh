@@ -33,7 +33,7 @@ trap '[ -n "${XVFB_PID:-}" ] && kill $XVFB_PID 2>/dev/null; [ -n "${KEEP:-}" ] |
 [ $# -gt 0 ] || set -- shaders linux windows
 fails=0
 T=tools/rhitest
-GAMES="baseq2 rogue xatrix zaero"
+GAMES="baseq2 rogue xatrix zaero ctf"
 INC="-Ilibretro-common/include -Ideps/vulkan-headers/include"
 
 check() { # check NAME COMMAND...: one line a test
@@ -61,7 +61,7 @@ door() { # door NAME PICTURE: after a run on the "door" data
 # a clock or the date, or sleeps)
 no_clock() {
    found=$(grep -rnE '\b(time|localtime|gmtime|clock|gettimeofday|clock_gettime|timeGetTime|GetTickCount|GetTickCount64|QueryPerformanceCounter|GetSystemTime|GetLocalTime|cpu_features_get_time_usec|cpu_features_get_perf_counter|retro_sleep|retro_sleep_us|usleep|nanosleep|Sleep|strftime|ftime|rtime_localtime) *\(' \
-      --include='*.c' --include='*.h' client game libretro qcommon ref_common ref_gl ref_soft rogue server xatrix zaero \
+      --include='*.c' --include='*.h' client game libretro qcommon ref_common ref_gl ref_soft rogue server xatrix zaero ctf \
       | grep -vE '^[^:]+:[0-9]+:[[:space:]]*(/\*|\*|//)')
    [ -z "$found" ] || { echo "$found"; return 1; }
 }
@@ -69,7 +69,7 @@ no_clock() {
 # core's own ends the process)
 no_stdio() {
    found=$(grep -rnE '(^|[^_a-zA-Z0-9.>])(printf|fprintf|vprintf|vfprintf|puts|fputs|putchar|perror|abort|exit|_exit) *\(' \
-      --include='*.c' --include='*.h' client game libretro qcommon ref_common ref_gl ref_soft rogue server xatrix zaero \
+      --include='*.c' --include='*.h' client game libretro qcommon ref_common ref_gl ref_soft rogue server xatrix zaero ctf \
       | grep -vE '^[^:]+:[0-9]+:[[:space:]]*(/\*|\*|//)')
    [ -z "$found" ] || { echo "$found"; return 1; }
 }
@@ -78,7 +78,7 @@ no_stdio() {
 # (random() is the game modules' own macro, over their generator)
 no_libc_rand() {
    found=$(grep -rnE '(^|[^_a-zA-Z0-9.>])(rand|srand|drand48|lrand48) *\( *\)' \
-      --include='*.c' client game libretro qcommon ref_common ref_gl ref_soft rogue server xatrix zaero \
+      --include='*.c' client game libretro qcommon ref_common ref_gl ref_soft rogue server xatrix zaero ctf \
       | grep -vE '^[^:]+:[0-9]+:[[:space:]]*(/\*|\*|//)' | grep -vE '//.*rand *\(')
    [ -z "$found" ] || { echo "$found"; return 1; }
 }
@@ -206,6 +206,17 @@ for i, v in enumerate(out):
    return 0
 }
 
+layouts() { # every game module lays out what it shares with the engine as the base game does
+   want=
+   for game in game rogue xatrix zaero ctf; do
+      ${CC:-cc} -w -DGAME_NO_RENAME -D__LIBRETRO__ -Dlayout_sink=printf -I. -Ilibretro -Ilibretro-common/include \
+         -DHDR="\"$game/header/shared.h\"" -DHDR2="\"$game/header/game.h\"" tools/gamesyms/layout.c -o "$WORK/layout" || return 1
+      got=$("$WORK/layout") || return 1
+      [ -n "$want" ] || want=$got
+      [ "$got" = "$want" ] || { echo "$game: $got"; echo "the base game: $want"; return 1; }
+   done
+}
+
 shaders() {
    cc -std=c89 -pedantic -Wall -Wextra -Werror -Wno-long-long -Itools/shadergen tools/shadergen/shadergen.c \
       tools/shadergen/spirv_gen.c tools/shadergen/dxbc_gen.c tools/shadergen/dxil_gen.c -o "$WORK/shadergen" || { fails=$((fails + 1)); return; }
@@ -259,6 +270,8 @@ games() { # games NAME HOST...: every game module in the core starts, saves and 
    on=$1; shift
    for game in $GAMES; do
       check "core on $on: $game is run by its own game module" logs "game module $game " "$@" "$WORK/game_$game.rgba" 120 $MODE "$GAMECORE" "$GAMEROOT/data/$game/pak0.pak"
+      # (Capture the Flag is played against others, and has no saved games)
+      [ $game = ctf ] && continue
       rm -rf "$WORK/save_$game.rgba.dir"
       check "core on $on: $game, a game saved and loaded" "$@" "$WORK/save_$game.rgba" 330 $MODE "$GAMECORE" "$GAMEROOT/save/$game/pak0.pak"
       check "core on $on: $game, ...the save was read back" saved "$WORK/save_$game.rgba.dir/$game/save"
@@ -512,6 +525,7 @@ linux() {
    check "core: reads no clock" no_clock
    check "core: prints nothing itself and ends nothing" no_stdio
    check "core: its random numbers are its own" no_libc_rand
+   check "core: every game module shares the engine's structures as the base game lays them out" layouts
    # (two consoles of the core on a link bus, tools/rhitest/host_link.c:
    # one hosts a game, the other finds it in the join menu and joins it,
    # and is in play two frames after asking - 13 runs in, with the ten the
@@ -533,6 +547,16 @@ linux() {
    # the joiner is in it two frames on, both by their names)
    check "link: a cooperative game changes level with the joiner in it" "$WORK/host_link" "$WORK/link_a.so" "$WORK/link_b.so" "$WORK/linkcoop/baseq2/pak0.pak" "$WORK/linkjoin/baseq2/pak0.pak" coop
    check "link: a cooperative game is saved and loaded with the joiner in it" "$WORK/host_link" "$WORK/link_a.so" "$WORK/link_b.so" "$WORK/linkcoopsave/baseq2/pak0.pak" "$WORK/linkjoin/baseq2/pak0.pak" coop
+   # (the same hosted game from directories named ctf: Capture the Flag's
+   # module is the one that runs it)
+   mkdir -p "$WORK/ctfhost" "$WORK/ctfjoin" && rm -rf "$WORK/ctfhost/ctf" "$WORK/ctfjoin/ctf" \
+      && cp -r "$WORK/linkhost/baseq2" "$WORK/ctfhost/ctf" && cp -r "$WORK/linkjoin/baseq2" "$WORK/ctfjoin/ctf" || fails=$((fails + 1))
+   ctf_link() {
+      RHITEST_VERBOSE=1 "$WORK/host_link" "$WORK/link_a.so" "$WORK/link_b.so" "$WORK/ctfhost/ctf/pak0.pak" "$WORK/ctfjoin/ctf/pak0.pak" play > "$WORK/log.txt" 2>&1 || { tail -5 "$WORK/log.txt"; return 1; }
+      grep -a -q "game module ctf " "$WORK/log.txt" || { echo "the game was not run by Capture the Flag's module"; return 1; }
+      grep -a "^link:" "$WORK/log.txt"
+   }
+   check "link: a hosted game of Capture the Flag's module is joined and played" ctf_link
    check "link: a game of three, both joiners in it" "$WORK/host_link" "$WORK/link_a.so" "$WORK/link_b.so" "$WORK/linkhost/baseq2/pak0.pak" "$WORK/linkjoin/baseq2/pak0.pak" three "$WORK/link_c.so" "$WORK/linkjoin2/baseq2/pak0.pak"
    check "core: a menu opened with no level up is drawn" "$WORK/host_soft" "$CORE" "$WORK/menustart/baseq2/pak0.pak" 60 960x544 960 544
    check "link: the multiplayer and join menus without a link bus" "$WORK/host_soft" "$CORE" "$WORK/linkmenu/baseq2/pak0.pak" 180 960x544 960 544
