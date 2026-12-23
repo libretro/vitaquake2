@@ -780,6 +780,53 @@ void SV_LocalConnect (void)
 	}
 }
 
+/*
+==================
+SV_LinkConnecting
+
+Whether a client on the link bus is on its way in.
+==================
+*/
+qboolean SV_LinkConnecting (void)
+{
+	int			i;
+	client_t	*c;
+
+	if (!svs.initialized || sv.state != ss_game)
+		return false;
+	for (i=0, c = svs.clients ; i<maxclients->value; i++, c++)
+		if (c->state == cs_connected && c->netchan.remote_address.type == NA_IP)
+			return true;
+	return false;
+}
+
+/*
+==================
+SV_LinkLost
+
+Consoles have left the link bus, @consoles are on it still: a client
+whose console is no longer there is dropped now, not when it times out.
+==================
+*/
+void SV_LinkLost (int consoles)
+{
+	int			i;
+	client_t	*c;
+
+	if (!svs.initialized)
+		return;
+	for (i=0, c = svs.clients ; i<maxclients->value; i++, c++)
+	{
+		if (c->state < cs_connected || c->netchan.remote_address.type != NA_IP)
+			continue;
+		if (consoles < 2 || c->netchan.remote_address.ip[3] >= consoles)
+		{
+			SV_BroadcastPrintf (PRINT_HIGH, "%s left the link\n", c->name);
+			SV_DropClient (c);
+		}
+	}
+}
+
 void SV_Frame (int msec)
 {
 	// if server is not active, do nothing

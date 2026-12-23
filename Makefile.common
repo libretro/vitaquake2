@@ -12,7 +12,8 @@ INCFLAGS  := \
 
 SYSTEM = \
 	$(LIBRETRO_DIR)/libretro.c \
-	$(LIBRETRO_DIR)/libretro_cdaudio.c
+	$(LIBRETRO_DIR)/libretro_cdaudio.c \
+	$(LIBRETRO_DIR)/libretro_link.c
 
 SYSTEM_COMM = \
       $(LIBRETRO_COMM_DIR)/compat/compat_posix_string.c \

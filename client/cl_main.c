@@ -801,29 +801,15 @@ void CL_PingServers_f (void)
 	netadr_t	adr;
 	char		name[32];
 	char		*adrstring;
-	cvar_t		*noudp;
-	cvar_t		*noipx;
 
 	NET_Config (true);		// allow remote
 
-	// send a broadcast packet
-	Com_Printf ("pinging broadcast...\n");
-
-	noudp = Cvar_Get ("noudp", "0", CVAR_NOSET);
-	if (!noudp->value)
-	{
-		adr.type = NA_BROADCAST;
-		adr.port = BigShort(PORT_SERVER);
-		Netchan_OutOfBandPrint (NS_CLIENT, adr, va("info %i", PROTOCOL_VERSION));
-	}
-
-	noipx = Cvar_Get ("noipx", "0", CVAR_NOSET);
-	if (!noipx->value)
-	{
-		adr.type = NA_BROADCAST_IPX;
-		adr.port = BigShort(PORT_SERVER);
-		Netchan_OutOfBandPrint (NS_CLIENT, adr, va("info %i", PROTOCOL_VERSION));
-	}
+	/* every console on the link bus is asked (the join menu asks every
+	 * second: nothing is printed for it) */
+	memset (&adr, 0, sizeof(adr));
+	adr.type = NA_BROADCAST;
+	adr.port = BigShort(PORT_SERVER);
+	Netchan_OutOfBandPrint (NS_CLIENT, adr, va("info %i", PROTOCOL_VERSION));
 
 	// send a packet to each address book entry
 	for (i=0 ; i<16 ; i++)
@@ -1702,10 +1688,9 @@ void CL_Frame (int msec)
 
 	extratime += msec;
 
-	/* (packets to a server elsewhere are not flooded out while
-	 * connecting; the one in this process is talked to in CL_LocalConnect) */
-	if (cls.state == ca_connected && extratime < 100 && !Com_ServerState ())
-		return;
+	/* (no server is far away: the one in this process is talked to in
+	 * CL_LocalConnect, one across the link in CL_LinkTurn, and neither is
+	 * held back while connecting) */
 
 	// let the mouse activate or deactivate
 	IN_Frame ();
@@ -1784,10 +1769,66 @@ void CL_LocalConnect (void)
 		SV_LocalConnect ();
 		cls.realtime = curtime;
 		CL_ReadPackets ();
-		Cbuf_Execute ();
+		Cbuf_ExecuteTurn ();
 		CL_SendCmd ();
 		if (sent == net_loop_sent)
 			break;
+	}
+}
+
+/*
+==================
+CL_LinkConnecting
+
+Whether this client is on its way into a game across the link bus.
+==================
+*/
+qboolean CL_LinkConnecting (void)
+{
+	if (dedicated->value || Com_ServerState ())
+		return false;
+	return cls.state == ca_connecting || cls.state == ca_connected;
+}
+
+/*
+==================
+CL_LinkTurn
+
+A turn of that: what the server has answered is read and acted on, and
+what that calls for is sent. The frame gives it as many as the link
+allows (libretro.c).
+==================
+*/
+void CL_LinkTurn (void)
+{
+	if (!CL_LinkConnecting ())
+		return;
+	cls.realtime = curtime;
+	CL_ReadPackets ();
+	Cbuf_ExecuteTurn ();
+	CL_SendCmd ();
+}
+
+/*
+==================
+CL_LinkLost
+
+Consoles have left the link bus, @consoles are on it still: a game on
+one that is gone is over.
+==================
+*/
+void CL_LinkLost (int consoles)
+{
+	netadr_t	adr;
+
+	if (dedicated->value || Com_ServerState () || cls.state < ca_connecting)
+		return;
+	if (!NET_StringToAdr (cls.servername, &adr) || adr.type != NA_IP)
+		return;
+	if (consoles < 2 || adr.ip[3] >= consoles)
+	{
+		Com_Printf ("The other console left the link.\n");
+		Cbuf_AddText ("disconnect\n");
 	}
 }
 

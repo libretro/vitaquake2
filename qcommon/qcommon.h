@@ -382,6 +382,7 @@ qboolean Cbuf_AddLateCommands (void);
 // will keep the demoloop from immediately starting
 
 void Cbuf_Execute (void);
+void Cbuf_ExecuteTurn (void);
 // Pulls off \n terminated lines of text from the command buffer and sends
 // them through Cmd_ExecuteString.  Stops when the buffer is empty.
 // Normally called once per frame, but may be explicitly invoked.
@@ -815,6 +816,14 @@ void SV_Init (void);
 void SV_Shutdown (char *finalmsg, qboolean reconnect);
 void SV_Frame (int msec);
 void SV_LocalConnect (void);
+/* the link bus (libretro/libretro_link.h): a connection across it being
+ * made, a turn of one, and consoles gone from it with @consoles left */
+qboolean SV_LinkConnecting (void);
+void SV_LinkLost (int consoles);
+qboolean CL_LinkConnecting (void);
+void CL_LinkTurn (void);
+void CL_LinkLost (int consoles);
+int NET_LinkState (unsigned *consoles);
 extern unsigned net_loop_sent;
 
 

@@ -35,6 +35,7 @@ typedef struct cmdalias_s
 cmdalias_t	*cmd_alias;
 
 qboolean	cmd_wait;
+static qboolean	cmd_held;	/* a wait ended the last Cbuf_Execute */
 
 #define	ALIAS_LOOP_COUNT	16
 int		alias_count;		// for detecting runaway loops
@@ -199,6 +200,7 @@ void Cbuf_Execute (void)
 	int		quotes;
 
 	alias_count = 0;		// don't allow infinite alias loops
+	cmd_held = false;
 
 	while (cmd_text.cursize)
 	{
@@ -248,9 +250,25 @@ void Cbuf_Execute (void)
 			// skip out while text still remains in buffer, leaving it
 			// for next frame
 			cmd_wait = false;
+			cmd_held = true;
 			break;
 		}
 	}
+}
+
+/*
+============
+Cbuf_ExecuteTurn
+
+For the turns a connection is given within a frame (CL_LocalConnect,
+CL_LinkTurn): what the server has had the client do is run now, but a
+"wait" in the buffer still lasts until the frame's own Cbuf_Execute.
+============
+*/
+void Cbuf_ExecuteTurn (void)
+{
+	if (!cmd_held)
+		Cbuf_Execute ();
 }
 
 

@@ -941,6 +941,13 @@ skipwhite:
 
 			if ((c == '\"') || !c)
 			{
+				/* (a string as long as the token or longer is cut, its
+				 * end kept inside it) */
+				if (len == MAX_TOKEN_CHARS)
+				{
+					len = MAX_TOKEN_CHARS - 1;
+				}
+
 				com_token[len] = 0;
 				*data_p = data;
 				return com_token;

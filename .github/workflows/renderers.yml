@@ -40,6 +40,7 @@ jobs:
           C89="-std=c89 -ansi -pedantic -Werror=pedantic -Werror=declaration-after-statement -Wno-long-long -Wno-variadic-macros -Wall -D__LIBRETRO__ -Ilibretro-common/include -Ideps/vulkan-headers/include"
           gcc $C89 -DHAVE_VULKAN -DHAVE_RHI -DHAVE_REF_GL -c ref_gl/rhi/rhi_qgl.c -o /dev/null
           gcc $C89 -DHAVE_VULKAN -c ref_gl/rhi/rhi_vulkan.c -o /dev/null
+          gcc $C89 -c libretro/libretro_link.c -o /dev/null
           for api in D3D9 D3D11 D3D12; do
             x86_64-w64-mingw32-gcc -std=c89 -ansi -Werror=declaration-after-statement -Wall -Werror -D__LIBRETRO__ \
               -Ilibretro-common/include -DHAVE_$api -c ref_gl/rhi/rhi_$(echo $api | tr A-Z a-z).c -o /dev/null

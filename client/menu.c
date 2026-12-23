@@ -511,10 +511,31 @@ static menuaction_s		s_join_network_server_action;
 static menuaction_s		s_start_network_server_action;
 static menuaction_s		s_player_setup_action;
 
+/* What the frontend's link bus has for this console (NET_LinkState: 0 no
+ * bus, 1 not on it, 2 on it alone, 3 with others): games are hosted and
+ * joined across it, between the consoles a frontend runs side by side. */
+static const char *M_LinkStatus (void)
+{
+	static char	status[64];
+	unsigned	consoles = 0;
+
+	switch (NET_LinkState (&consoles))
+	{
+	case 0:
+		return "this frontend has no link cable";
+	case 3:
+		Com_sprintf (status, sizeof(status), "link: %u consoles", consoles);
+		return status;
+	default:
+		return "link: no other console yet";
+	}
+}
+
 static void Multiplayer_MenuDraw (void)
 {
 	M_Banner( "m_banner_multiplayer" );
 
+	Menu_SetStatusBar( &s_multiplayer_menu, M_LinkStatus () );
 	Menu_AdjustCursor( &s_multiplayer_menu, 1 );
 	Menu_Draw( &s_multiplayer_menu );
 }
@@ -526,12 +547,14 @@ static void PlayerSetupFunc( void *unused )
 
 static void JoinNetworkServerFunc( void *unused )
 {
-	M_Menu_JoinServer_f();
+	if (NET_LinkState (NULL))
+		M_Menu_JoinServer_f();
 }
 
 static void StartNetworkServerFunc( void *unused )
 {
-	M_Menu_StartServer_f ();
+	if (NET_LinkState (NULL))
+		M_Menu_StartServer_f ();
 }
 
 void Multiplayer_MenuInit( void )
@@ -545,14 +568,14 @@ void Multiplayer_MenuInit( void )
 	s_join_network_server_action.generic.flags  = QMF_LEFT_JUSTIFY;
 	s_join_network_server_action.generic.x		= 0;
 	s_join_network_server_action.generic.y		= 0;
-	s_join_network_server_action.generic.name	= " join network server";
+	s_join_network_server_action.generic.name	= " join link game";
 	s_join_network_server_action.generic.callback = JoinNetworkServerFunc;
 
 	s_start_network_server_action.generic.type	= MTYPE_ACTION;
 	s_start_network_server_action.generic.flags  = QMF_LEFT_JUSTIFY;
 	s_start_network_server_action.generic.x		= 0;
 	s_start_network_server_action.generic.y		= 10;
-	s_start_network_server_action.generic.name	= " start network server";
+	s_start_network_server_action.generic.name	= " host link game";
 	s_start_network_server_action.generic.callback = StartNetworkServerFunc;
 
 	s_player_setup_action.generic.type	= MTYPE_ACTION;
@@ -562,11 +585,19 @@ void Multiplayer_MenuInit( void )
 	s_player_setup_action.generic.name	= " player setup";
 	s_player_setup_action.generic.callback = PlayerSetupFunc;
 
+	/* without a link bus there is no one to play: the two are shown and
+	 * cannot be chosen, and the status line says why */
+	if (!NET_LinkState (NULL))
+	{
+		s_join_network_server_action.generic.flags |= QMF_GRAYED;
+		s_start_network_server_action.generic.flags |= QMF_GRAYED;
+	}
+
 	Menu_AddItem( &s_multiplayer_menu, ( void * ) &s_join_network_server_action );
 	Menu_AddItem( &s_multiplayer_menu, ( void * ) &s_start_network_server_action );
 	Menu_AddItem( &s_multiplayer_menu, ( void * ) &s_player_setup_action );
 
-	Menu_SetStatusBar( &s_multiplayer_menu, NULL );
+	Menu_SetStatusBar( &s_multiplayer_menu, M_LinkStatus () );
 
 	Menu_Center( &s_multiplayer_menu );
 }
@@ -578,6 +609,8 @@ const char *Multiplayer_MenuKey( int key )
 
 void M_Menu_Multiplayer_f( void )
 {
+	/* on the bus from here on, so the menu can say who else is */
+	NET_Config (true);
 	Multiplayer_MenuInit();
 	M_PushMenu( Multiplayer_MenuDraw, Multiplayer_MenuKey );
 }
@@ -2390,7 +2423,7 @@ static menuaction_s		s_joinserver_address_book_action;
 static menuaction_s		s_joinserver_server_actions[MAX_LOCAL_SERVERS];
 
 int		m_num_servers;
-#define	NO_SERVER_STRING	"<no server>"
+#define	NO_SERVER_STRING	"<no game>"
 
 // user readable information
 static char local_server_names[MAX_LOCAL_SERVERS][80];
@@ -2407,10 +2440,13 @@ void M_AddToServerList (netadr_t adr, char *info)
 	while ( *info == ' ' )
 		info++;
 
-	// ignore if duplicated
+	/* a console is listed once: what it says now replaces what it said */
 	for (i=0 ; i<m_num_servers ; i++)
-		if (!strcmp(info, local_server_names[i]))
+		if (NET_CompareAdr (adr, local_server_netadr[i]))
+		{
+			strncpy (local_server_names[i], info, sizeof(local_server_names[0])-1);
 			return;
+		}
 
 	local_server_netadr[m_num_servers] = adr;
 	strncpy (local_server_names[m_num_servers], info, sizeof(local_server_names[0])-1);
@@ -2445,6 +2481,8 @@ void NullCursorDraw( void *self )
 {
 }
 
+static int joinserver_asked;
+
 void SearchLocalGames( void )
 {
 	int		i;
@@ -2453,16 +2491,10 @@ void SearchLocalGames( void )
 	for (i=0 ; i<MAX_LOCAL_SERVERS ; i++)
 		strcpy (local_server_names[i], NO_SERVER_STRING);
 
-	M_DrawTextBox( 8, 120 - 48, 36, 3 );
-	M_Print( 16 + 16, 120 - 48 + 8,  "Searching for local servers, this" );
-	M_Print( 16 + 16, 120 - 48 + 16, "could take up to a minute, so" );
-	M_Print( 16 + 16, 120 - 48 + 24, "please be patient." );
-
-	// the text box won't show up unless we do a buffer swap
-	re.EndFrame();
-
-	// send out info packets
+	/* every console on the link is asked; the hosts among them answer a
+	 * frame or two on (M_AddToServerList) */
 	CL_PingServers_f();
+	joinserver_asked = curtime;
 }
 
 void SearchLocalGamesFunc( void *self )
@@ -2486,12 +2518,11 @@ void JoinServer_MenuInit( void )
 	s_joinserver_address_book_action.generic.callback = AddressBookFunc;
 
 	s_joinserver_search_action.generic.type = MTYPE_ACTION;
-	s_joinserver_search_action.generic.name	= "refresh server list";
+	s_joinserver_search_action.generic.name	= "look for link games";
 	s_joinserver_search_action.generic.flags	= QMF_LEFT_JUSTIFY;
 	s_joinserver_search_action.generic.x	= 0;
 	s_joinserver_search_action.generic.y	= 10;
 	s_joinserver_search_action.generic.callback = SearchLocalGamesFunc;
-	s_joinserver_search_action.generic.statusbar = "search for servers";
 
 	s_joinserver_server_title.generic.type = MTYPE_SEPARATOR;
 	s_joinserver_server_title.generic.name = "connect to...";
@@ -2510,7 +2541,6 @@ void JoinServer_MenuInit( void )
 		s_joinserver_server_actions[i].generic.statusbar = "press CROSS to connect";
 	}
 
-	Menu_AddItem( &s_joinserver_menu, &s_joinserver_address_book_action );
 	Menu_AddItem( &s_joinserver_menu, &s_joinserver_server_title );
 	Menu_AddItem( &s_joinserver_menu, &s_joinserver_search_action );
 
@@ -2524,7 +2554,21 @@ void JoinServer_MenuInit( void )
 
 void JoinServer_MenuDraw(void)
 {
+	static unsigned	consoles_seen;
+	unsigned		consoles = 0;
+
+	/* a game hosted while the menu is up shows by itself: asked for again
+	 * every second, and at once when a console comes onto the link, the
+	 * list kept */
+	NET_LinkState (&consoles);
+	if (curtime - joinserver_asked >= 1000 || consoles != consoles_seen)
+	{
+		consoles_seen = consoles;
+		CL_PingServers_f();
+		joinserver_asked = curtime;
+	}
 	M_Banner( "m_banner_join_server" );
+	Menu_SetStatusBar( &s_joinserver_menu, M_LinkStatus () );
 	Menu_Draw( &s_joinserver_menu );
 }
 

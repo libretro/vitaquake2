@@ -147,6 +147,51 @@ sample. Profile a load with the generator's `heavy` level
 (`make_pak.py OUT heavy`: 300 textures, 120 sounds) under callgrind before
 and after touching any of it.
 
+## Link play
+
+Two or more consoles of this core that a frontend runs in one session
+play each other over its link bus (`RETRO_ENVIRONMENT_GET_LINK_INTERFACE`):
+one hosts a game from the Multiplayer menu, the others find it in the
+join menu and connect. `libretro/libretro_link.c` is the transport, a
+second one beside the loopback in `libretro.c`'s `NET_*`: a console on
+the bus is the address `link:<its index>`, and a Quake II datagram is a
+message.
+
+- The port's protocol id is `quake2-net`, and this core defines it: four
+  bytes - `'Q'`, `'2'`, the socket the datagram is for (0 a client's, 1 a
+  server's), 0 - then one datagram of protocol 34, at most 1400 bytes.
+  A change to that takes a new id. The port is on a shared medium: every
+  console of the session with the id is on one bus, with no cabling.
+- A frame is 1024 ticks of the port's clock, whose rate is 1024 times the
+  frame rate. `retro_run` advances the port before it runs anything, to
+  the frame's end with a promise of the same tick, takes what landed
+  before it, runs the game and stamps what that sends with it; then the
+  frame-end publish. What one console sends in a frame the other has in
+  its next.
+- While a connection is being made (a client connecting, a server with a
+  client on its way in, a connectionless packet lately) the frame is given
+  64 points 16 ticks apart, and at each the connection gets a turn
+  (`SV_LocalConnect`, `CL_LinkTurn`): a whole connection - challenge,
+  configstrings, baselines, precache, `begin` - is made in a frame or
+  two, where a turn a frame would be a second of them.
+- The port is attached by `NET_Config(true)` - a game hosted for more
+  than one, the Multiplayer menu opened, a `connect` - and detached by
+  `NET_Config(false)`: a game of one is not on the bus and pays nothing
+  for it. Without the interface every call is a test of one flag.
+- Every byte from the bus is another program's. A message is checked for
+  length and header before a byte of it is used and dropped otherwise;
+  what the game's own parsers then make of a datagram is theirs to
+  bound, as for any packet. A console that leaves the bus is seen at
+  once (`SV_LinkLost`, `CL_LinkLost`), not when it times out.
+- Nothing here reads a clock, takes a lock or allocates. An advance the
+  bus cannot grant yet returns when the other consoles have run: that is
+  the frontend's scheduling, and the core never waits on its own.
+- `tools/rhitest/host_link.c` is a frontend with two consoles and the
+  part of the bus two consoles of one frame rate need;
+  `tools/rhitest/run.sh` plays a game on it, takes a console away and
+  puts garbage on the bus. The core has no save states, so the link
+  driver keeps none.
+
 ## C89
 
 New files are C89 that MSVC compiles: declarations at the top of a block,

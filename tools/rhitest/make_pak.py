@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""make_pak.py OUT_DIR [console|save|load|longline|door|cin|cincut|cinheader|heavy]
+"""make_pak.py OUT_DIR [console|save|load|longline|door|cin|cincut|cinheader|heavy|linkhost|linkjoin|linkmenu]
 
 A stand-in for Quake II's data, enough for the core to start and draw:
 OUT_DIR/baseq2/pak0.pak with a palette and colour map (pics/colormap.pcx), console
@@ -419,11 +419,25 @@ def main():
     start = {'console': b'toggleconsole',
              # (a film, and the room after it)
              'cin': b'map rhitest.cin+box',
+             # (a game across the link bus, tools/rhitest/host_link.c: one
+             # console hosts a deathmatch and the other opens the menu of
+             # games to join, which gets it on the bus and asks who is
+             # there, and then joins. The host says something
+             # for the joiner to read and asks how long ago each client
+             # was heard from, twice: "status")
+             'linkhost': b'l1;map box;l2;l3',
+             'linkjoin': b'set name joinman;menu_joinserver;w10;w10;connect link:0',
+             # (the multiplayer menu over the room, which says what the
+             # link bus has, and then the menu of games to join)
+             'linkmenu': b'map box;w10;menu_multiplayer;w100;menu_joinserver',
              'cincut': b'map rhitest.cin+box',
              'cinheader': b'map rhitest.cin+box',
              'save': b'map box;' + later + b';save rhitest;' + later + b';load rhitest',
              'load': b'map box;' + later + b';load rhitest'}.get(mode, b'map box')
-    files['default.cfg'] = (b'alias w10 "' + b'wait;' * 9 + b'wait"\n'
+    files['default.cfg'] = (b'alias l1 "set name hostman;set hostname rhitest;set deathmatch 1;set maxclients 4"\n'
+                            + b'alias l2 "w100;w100;say hello-host;status"\n'
+                            + b'alias l3 "w100;w100;w100;say again-host;status"\n'
+                            + b'alias w10 "' + b'wait;' * 9 + b'wait"\n'
                             + b'alias w100 "' + b'w10;' * 9 + b'w10"\n'
                             + b'alias d1 "' + start + b'"\n'
                             # (the room has nothing behind its water and

@@ -114,6 +114,7 @@ references() { # OpenGL's pictures of the scene, and of the core
    python3 $T/make_pak.py "$WORK/door" door || return 1
    python3 $T/make_pak.py "$WORK/heavy" heavy || return 1
    for film in cin cincut cinheader; do python3 $T/make_pak.py "$WORK/$film" $film || return 1; done
+   for link in linkhost linkjoin linkmenu; do python3 $T/make_pak.py "$WORK/$link" $link || return 1; done
    for game in $GAMES; do
       [ $game = baseq2 ] && continue
       mkdir -p "$WORK/data/$game" "$WORK/save/$game"
@@ -235,6 +236,21 @@ linux() {
    check "core in software: a level of hundreds of textures and sounds is in play as soon" env RHITEST_AUDIO=900 RHITEST_LOAD=50 "$WORK/host_soft" "$CORE" "$WORK/heavy/baseq2/pak0.pak" 60 960x544 960 544
    check "core: reads no clock" no_clock
    check "core: prints nothing itself and ends nothing" no_stdio
+   # (two consoles of the core on a link bus, tools/rhitest/host_link.c:
+   # one hosts a game, the other finds it in the join menu and joins it,
+   # and is in play two frames after asking - 13 runs in, with the ten the
+   # test waits; a console that goes, and messages that are no game's, leave
+   # the other running. Two copies of the core's file: one file is one core)
+   cc -O1 -Wall -Wextra -Ilibretro-common/include $T/host_link.c -o "$WORK/host_link" -ldl -lpthread || { fails=$((fails + 1)); return; }
+   cp "$CORE" "$WORK/link_a.so" && cp "$CORE" "$WORK/link_b.so" || return 1
+   link() { on=$1; mode=$2; shift 2; check "link: $on" env "$@" "$WORK/host_link" "$WORK/link_a.so" "$WORK/link_b.so" "$WORK/linkhost/baseq2/pak0.pak" "$WORK/linkjoin/baseq2/pak0.pak" $mode; }
+   link "a hosted game is found, joined in two frames and played" play
+   link "...with the joiner's console run first" play RHITEST_LINK_ORDER=1
+   link "the host's console goes: the joiner runs on" hostgone
+   link "the joiner's console goes: the host runs on" joingone
+   link "garbage on the bus is survived, and the game goes on" garbage
+   link "a frontend without a link bus: nothing is joined, nothing breaks" play RHITEST_NO_LINK=1
+   check "link: the multiplayer and join menus without a link bus" "$WORK/host_soft" "$CORE" "$WORK/linkmenu/baseq2/pak0.pak" 180 960x544 960 544
    check "core: two runs are the same sample for sample, pixel for pixel" same_run env RHITEST_AUDIO=900 "$WORK/host_soft" "$CORE" "$WORK/data/baseq2/pak0.pak" 300 960x544 960 544
    # (no allocation in a frame of play: counted by a preloaded malloc,
    # which a sanitizer's own preload leaves no room for)
@@ -313,6 +329,11 @@ windows() {
    wsnd() { RHITEST_AUDIO=900 ws "$@"; }
    check "core's sound: ten seconds without a click, to the frame" wsnd 600 960x544 960 544
    wfilm() { ( cd "$WORK" && RHITEST_AUDIO=$3 timeout 600 "$WINE" host_soft.exe "Z:$WORK/core.dll" "Z:$WORK/$1/baseq2/pak0.pak" $2 960x544 960 544 ); }
+   "$MINGW" -O1 -Wall -Wextra -Ilibretro-common/include $T/host_link.c -o "$WORK/host_link.exe" || { fails=$((fails + 1)); return; }
+   cp "$DLL" "$WORK/link_a.dll" && cp "$DLL" "$WORK/link_b.dll" || return 1
+   wlink() { ( cd "$WORK" && timeout 600 "$WINE" host_link.exe "Z:$WORK/link_a.dll" "Z:$WORK/link_b.dll" "Z:$WORK/linkhost/baseq2/pak0.pak" "Z:$WORK/linkjoin/baseq2/pak0.pak" $1 ); }
+   check "link: a hosted game is found, joined in two frames and played" wlink play
+   check "link: garbage on the bus is survived, and the game goes on" wlink garbage
    check "core's film: its sound is whole" wfilm cin 200 300
    check "core's film: one cut short ends and the room follows" wfilm cincut 300 900
 }

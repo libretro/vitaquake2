@@ -31,6 +31,7 @@
 #include "../client/client.h"
 #include "../client/qmenu.h"
 #include "../client/cdaudio.h"
+#include "libretro_link.h"
 
 #ifdef HAVE_REF_GL
 #include "../ref_gl/gl_local.h"
@@ -1011,6 +1012,25 @@ int scr_height = 544;
 float scr_aspect = 960.0f / 544.0f;
 
 void *GetGameAPI (void *import);
+/* A console on the link bus is the address 10.0.0.<its index there> */
+#define LINK_NET 10
+/* (a message of the link carries any packet the game sends) */
+typedef char link_carries_a_packet[LINK_MAX_PACKET >= MAX_MSGLEN ? 1 : -1];
+
+/* A turn of a connection being made across the link: the server answers
+ * what has come, the client reads its answers and sends on. */
+static void Link_Turn (void)
+{
+   SV_LocalConnect ();
+   CL_LinkTurn ();
+}
+
+/* For the menu: LINK_* of libretro_link.h */
+int NET_LinkState (unsigned *consoles)
+{
+   return Link_State (consoles);
+}
+
 qboolean	NET_CompareAdr (netadr_t a, netadr_t b)
 {
    if (a.ip[0] == b.ip[0] && a.ip[1] == b.ip[1] && a.ip[2] == b.ip[2] && a.ip[3] == b.ip[3] && a.port == b.port)
@@ -1110,10 +1130,11 @@ qboolean	NET_CompareBaseAdr (netadr_t a, netadr_t b)
 char	*NET_AdrToString (netadr_t a)
 {
    static	char	s[64];
-#if 0
-   Com_sprintf (s, sizeof(s), "%i.%i.%i.%i:%i", a.ip[0], a.ip[1], a.ip[2], a.ip[3], ntohs(a.port));
-#endif
 
+   if (a.type == NA_IP)
+      Com_sprintf (s, sizeof(s), "link:%i", a.ip[3]);
+   else
+      Com_sprintf (s, sizeof(s), "loopback");
    return s;
 }
 
@@ -1121,6 +1142,16 @@ qboolean	NET_StringToAdr (char *s, netadr_t *a)
 {
    memset (a, 0, sizeof(*a));
    a->type = NA_LOOPBACK;
+   /* "link:N": the console at index N of the link bus */
+   if (s && !strncmp (s, "link:", 5) && s[5] >= '0' && s[5] <= '9')
+   {
+      int index = atoi (s + 5);
+      if (index < 0 || index > 254)
+         return false;
+      a->type = NA_IP;
+      a->ip[0] = LINK_NET;
+      a->ip[3] = (byte)index;
+   }
    return true;
 }
 
@@ -1131,10 +1162,19 @@ void NET_SendPacket (netsrc_t sock, int length, void *data, netadr_t to)
       NET_SendLoopPacket (sock, length, data, to);
       return;
    }
+   /* (a client's packets are for servers, a server's for clients) */
+   if ( to.type == NA_BROADCAST )
+      Link_Send (sock ^ 1, -1, data, length);
+   else if ( to.type == NA_IP && to.ip[0] == LINK_NET )
+      Link_Send (sock ^ 1, to.ip[3], data, length);
 }
 
+/* As the sockets of a network were: the link port is attached while a
+ * game others can join is hosted, looked for or joined, and not in a
+ * game of one. */
 void	NET_Config (qboolean multiplayer)
 {
+   Link_Config (multiplayer);
 }
 
 qboolean	NET_IsLocalAddress (netadr_t adr)
@@ -1144,8 +1184,21 @@ qboolean	NET_IsLocalAddress (netadr_t adr)
 
 qboolean	NET_GetPacket (netsrc_t sock, netadr_t *net_from, sizebuf_t *net_message)
 {
+   int from = 0, len = 0;
+
    if (NET_GetLoopPacket (sock, net_from, net_message))
       return true;
+
+   if (Link_Recv (sock, &from, net_message->data, net_message->maxsize, &len))
+   {
+      memset (net_from, 0, sizeof(*net_from));
+      net_from->type = NA_IP;
+      net_from->ip[0] = LINK_NET;
+      net_from->ip[3] = (byte)from;
+      net_from->port = BigShort (sock == NS_SERVER ? PORT_CLIENT : PORT_SERVER);
+      net_message->cursize = len;
+      return true;
+   }
 
    return false;
 }
@@ -1270,9 +1323,12 @@ char *Sys_ConsoleInput (void)
    return NULL;
 }
 
+/* What the game prints goes to the frontend's log as well as to its own
+ * console. */
 void Sys_ConsoleOutput (char *string)
 {
-   //LOG_FILE("%s",string);
+   if (log_cb && string && string[0])
+      log_cb(RETRO_LOG_DEBUG, "%s", string);
 }
 
 void utf2ascii(char* dst, uint16_t* src)
@@ -2429,6 +2485,8 @@ bool retro_load_game(const struct retro_game_info *info)
 {
    int i;
    char path_lower[1024];
+
+   Link_Init(environ_cb);
    char parent_dir[1024];
    bool use_external_savedir = false;
    const char *base_save_dir = NULL;
@@ -2824,7 +2882,36 @@ void retro_run(void)
       if (msec < 1)
          msec = 1;
       curtime += (int)msec;
-      Qcommon_Frame ((int)msec);
+      /* the link bus is told where the frame stands before any of it runs,
+       * and a connection in the making gets its turns within the frame */
+      if (Link_FrameBegin (framerate, CL_LinkConnecting () || SV_LinkConnecting () || Link_Courting ()))
+      {
+         int lost = Link_Lost ();
+         if (lost >= 0)
+         {
+            SV_LinkLost (lost);
+            CL_LinkLost (lost);
+         }
+         Qcommon_Frame ((int)msec);
+         if (!shutdown_core)
+         {
+            unsigned talk = Link_Traffic () + net_loop_sent;
+            int quiet = 0;
+            /* (a packet out is answered two turns on) */
+            while (quiet < 4 && Link_Step ())
+            {
+               Link_Turn ();
+               if (talk == Link_Traffic () + net_loop_sent)
+                  quiet++;
+               else
+                  quiet = 0;
+               talk = Link_Traffic () + net_loop_sent;
+            }
+         }
+         Link_FrameEnd ();
+      }
+      else
+         Qcommon_Frame ((int)msec);
    }
 
    if (shutdown_core)
@@ -2835,6 +2922,8 @@ void retro_run(void)
 
 void retro_unload_game(void)
 {
+   Link_Unload();
+
    sw_fb_status = SW_FB_UNKNOWN;
 
    /* Drop the float-output negotiation; the frontend's batch pointer is only
