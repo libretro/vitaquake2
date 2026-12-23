@@ -86,6 +86,11 @@ static int audio_report(const char *who, double rate, double fps, unsigned runs)
          fails++;
       }
    }
+   /* (RHITEST_LUMPY: what the frontend last refused may still be waiting
+    * to be offered again, two frames' worth at most) */
+   if (getenv("RHITEST_LUMPY") && fps > 0.0 && audio_frames <= expected
+         && (double)(expected - audio_frames) <= 2.0 * rate / fps + 1.0)
+      expected = audio_frames;
    if (audio_frames != expected)
    {
       fprintf(stderr, "%s: %lu frames of sound for %u frames at %.3f fps, not %lu\n", who, audio_frames, runs, fps, expected);

@@ -2963,8 +2963,10 @@ void retro_run(void)
 
    if (shutdown_core)
       return;
-   retro_run_video();
+   /* (the frame's sound before its picture: the frontend may hold the
+    * picture until the display takes it) */
    audio_callback();
+   retro_run_video();
 }
 
 void retro_unload_game(void)
@@ -3041,39 +3043,90 @@ static union
    float   f32[AUDIO_BUFFER_SIZE];
 } audio_out;
 
-static unsigned audio_batch_frames_max = AUDIO_BUFFER_SIZE >> 1;
+/* What the frontend did not take of a frame's sound waits here and is
+ * offered first the next frame: it may take less than it is offered, or
+ * nothing for a frame or two while its buffer is full, and nothing of
+ * the sound is given up for that unless more than this is waiting. */
+static union
+{
+   int16_t s16[AUDIO_BUFFER_SIZE];
+   float   f32[AUDIO_BUFFER_SIZE];
+} audio_kept;
+static unsigned audio_kept_frames;
+static int      audio_kept_float;
+
+/* Offers @frames until all are taken or the frontend takes none; returns
+ * how many it took. */
+static unsigned audio_offer(const void *data, unsigned frames)
+{
+   unsigned done = 0;
+   while (done < frames)
+   {
+      unsigned took = use_float_output
+           ? (unsigned)audio_batch_cb_float((const float *)data + done * 2, frames - done)
+           : (unsigned)audio_batch_cb((const int16_t *)data + done * 2, frames - done);
+      if (!took)
+         break;
+      if (took > frames - done)
+         took = frames - done;
+      done += took;
+   }
+   return done;
+}
+
+/* The oldest @n frames that wait are gone: taken, or given up */
+static void audio_kept_drop(unsigned n)
+{
+   if (n >= audio_kept_frames)
+   {
+      audio_kept_frames = 0;
+      return;
+   }
+   audio_kept_frames -= n;
+   if (audio_kept_float)
+      memmove(audio_kept.f32, audio_kept.f32 + n * 2, (size_t)audio_kept_frames * 2 * sizeof(float));
+   else
+      memmove(audio_kept.s16, audio_kept.s16 + n * 2, (size_t)audio_kept_frames * 2 * sizeof(int16_t));
+}
+
 /* What audio_sample_rate / framerate leaves over, carried to the next
  * frame: the frames handed over come to the rate exactly, whatever the
  * two are. (Dropped, a 44.1 kHz core at 240 fps ran 0.4% short of what it
  * told the frontend, which makes up for it by stretching, or cannot.) */
 static void audio_callback(void)
 {
+   const unsigned room = AUDIO_BUFFER_SIZE >> 1;
    unsigned total  = (unsigned)audio_sample_rate + audio_frames_carry;
    unsigned frames = total / (unsigned)framerate;
    unsigned done   = 0;
 
    audio_frames_carry = total % (unsigned)framerate;
-   if (frames > (AUDIO_BUFFER_SIZE >> 1))
-      frames = AUDIO_BUFFER_SIZE >> 1;
+   if (frames > room)
+      frames = room;
 
    S_Render(&audio_out, (int)frames, use_float_output != 0);
 
-   /* At low framerates one frame can exceed the frontend's batch capacity,
-    * so submit in chunks. */
-   while (done < frames)
+   if (audio_kept_float != (use_float_output != 0))
    {
-      unsigned to_write = frames - done;
-      unsigned written;
-
-      if (to_write > audio_batch_frames_max)
-         to_write = audio_batch_frames_max;
+      audio_kept_float  = use_float_output != 0;
+      audio_kept_frames = 0;
+   }
+   if (audio_kept_frames)
+      audio_kept_drop(audio_offer(&audio_kept, audio_kept_frames));
+   if (!audio_kept_frames)
+      done = audio_offer(&audio_out, frames);
+   if (done < frames)
+   {
+      unsigned rest = frames - done;
+      if (audio_kept_frames + rest > room)
+         audio_kept_drop(audio_kept_frames + rest - room);
       if (use_float_output)
-         written = (unsigned)audio_batch_cb_float(audio_out.f32 + done * 2, to_write);
+         memcpy(audio_kept.f32 + audio_kept_frames * 2, audio_out.f32 + done * 2,
+               (size_t)rest * 2 * sizeof(float));
       else
-         written = (unsigned)audio_batch_cb(audio_out.s16 + done * 2, to_write);
-      if (written < to_write && written > 0)
-         audio_batch_frames_max = written;
-      done += to_write;
+         memcpy(audio_kept.s16 + audio_kept_frames * 2, audio_out.s16 + done * 2,
+               (size_t)rest * 2 * sizeof(int16_t));
+      audio_kept_frames += rest;
    }
 }
 

@@ -96,6 +96,27 @@ output is rounded with dither, never cut off. `tools/rhitest`'s hosts
 measure the largest step in ten seconds of the test room's tones
 (`audio_check.h`), and `tools/codectest` the resampler, streams and output.
 
+A frame of sound is mixed with nothing of it in the cache, so its cost is
+what it touches and how many steps it takes. The loops that take the time
+are `client/snd_kernel.h`'s, written for SSE2, for NEON and plainly, the
+plain one being the reference (`tools/codectest` holds the others to it,
+bit for bit): a voice goes into the accumulator as a multiply and an add,
+sixteen samples a step, its gain one part in 1024 (`S_ACC_SHIFT`) so the
+product needs no shift; a gain on its way moves every sixteen samples; and
+the accumulator goes out eight values a step by a loop that also says
+whether any of them was over the clipper's knee - only a run in which one
+was is done again by the clipper. A voice's samples are asked for
+(`SK_FETCH`) before the loop that reads them. A change to any of it is
+measured against the build before it on `tools/rhitest`'s room - in
+instructions (`valgrind --tool=callgrind`, `S_Render`), and in time, which
+instructions alone do not tell - and is not delivered slower. No AVX: a
+burst this short is no faster for it.
+
+The frame's sound goes to the frontend before its picture, and what the
+frontend does not take of it is kept (`audio_kept` in `libretro.c`) and
+offered first the next frame: none is given up
+(`RHITEST_LUMPY=1`, a frontend that takes none now and then).
+
 A stream is resampled at the lower of its rate and the output's: one that
 comes in faster is filtered at the output's half rate (a kernel stretched
 by the ratio), and its position is kept to 2^-32 of a pair. A stream that

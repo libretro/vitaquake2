@@ -240,6 +240,10 @@ linux() {
    # in the frame, where each took a tenth of a second; 817 ms before)
    check "core: a level is in play within a twentieth of a second" env RHITEST_AUDIO=900 RHITEST_LOAD=50 "$WORK/host_soft" "$CORE" "$WORK/data/baseq2/pak0.pak" 120 960x544 960 544
    snd "...as float samples" RHITEST_FLOAT=1
+   # (a frontend that takes none of a frame's sound now and then is offered
+   # it again: none of it is given up, and it is still without a click)
+   snd "...kept for a frontend that takes none of it now and then" RHITEST_LUMPY=1
+   snd "...the same as float samples" RHITEST_LUMPY=1 RHITEST_FLOAT=1
    snd "...at 144 fps and 48 kHz" RHITEST_FPS=144 RHITEST_RATE=48000
    snd "...at 240 fps and 44.1 kHz" RHITEST_FPS=240 RHITEST_RATE=44100
    snd "...at 30 fps and 96 kHz" RHITEST_FPS=30 RHITEST_RATE=96000

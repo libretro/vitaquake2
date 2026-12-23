@@ -49,9 +49,20 @@ static void RETRO_CALLCONV logger(enum retro_log_level level, const char *fmt, .
 
 #include "audio_check.h"
 
+/* RHITEST_LUMPY: a frontend whose buffer is full now and then - two
+ * calls in every fifty take nothing. The core has to offer that sound
+ * again, and all of it gets across unbroken. */
+static unsigned audio_calls;
+static int audio_refused(void)
+{
+   return getenv("RHITEST_LUMPY") && (audio_calls++ % 50) < 2;
+}
+
 static size_t RETRO_CALLCONV audio_batch_float(const float *data, size_t count)
 {
    size_t i;
+   if (audio_refused())
+      return 0;
    for (i = 0; i < count; i++)
    {
       int16_t pair[2];
@@ -138,7 +149,13 @@ static void RETRO_CALLCONV video(const void *data, unsigned w, unsigned h, size_
 }
 
 static void RETRO_CALLCONV audio(int16_t left, int16_t right) { (void)left; (void)right; }
-static size_t RETRO_CALLCONV audio_batch(const int16_t *data, size_t count) { audio_take(data, count); return count; }
+static size_t RETRO_CALLCONV audio_batch(const int16_t *data, size_t count)
+{
+   if (audio_refused())
+      return 0;
+   audio_take(data, count);
+   return count;
+}
 static void RETRO_CALLCONV input_poll(void) { }
 /* RHITEST_PAD="run:button[:runs],...": the first pad's button (a
  * RETRO_DEVICE_ID_JOYPAD_ number) held from that run on, for three runs
