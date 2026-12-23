@@ -163,6 +163,15 @@ static VKAPI_ATTR void VKAPI_CALL h_CmdCopyBufferToImage(VkCommandBuffer cmd, Vk
    upload_count += count;
    D(CmdCopyBufferToImage)(cmd, src, dst, layout, count, regions);
 }
+/* Allocations of device memory, counted: RHITEST_MEMORY=n fails a run
+ * that makes more - one for every texture, say. */
+static unsigned long memory_count;
+static VKAPI_ATTR VkResult VKAPI_CALL h_AllocateMemory(VkDevice d, const VkMemoryAllocateInfo *info,
+      const VkAllocationCallbacks *cb, VkDeviceMemory *out)
+{
+   memory_count++;
+   return D(AllocateMemory)(d, info, cb, out);
+}
 static VKAPI_ATTR VkResult VKAPI_CALL h_DeviceWaitIdle(VkDevice d)
 {
    held_release();
@@ -190,6 +199,7 @@ static VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL host_gdpa(VkDevice d, const char
 #define H(n) if (!strcmp(name, "vk" #n)) return (PFN_vkVoidFunction)h_##n;
    H(AllocateCommandBuffers) H(QueueSubmit) H(GetFenceStatus) H(WaitForFences)
    H(DeviceWaitIdle) H(ResetCommandPool) H(BeginCommandBuffer) H(CmdCopyBufferToImage)
+   H(AllocateMemory)
 #undef H
    return gdpa(d, name);
 }
@@ -498,6 +508,15 @@ int main(int argc, char **argv)
       }
       if (skip_frames)
          printf("core: %u frames at most recorded ahead of the GPU\n", held_most);
+      if (getenv("RHITEST_MEMORY"))
+      {
+         printf("core: %lu allocations of device memory\n", memory_count);
+         if (memory_count > strtoul(getenv("RHITEST_MEMORY"), NULL, 10))
+         {
+            fprintf(stderr, "host_vulkan: the core allocated device memory by the texture\n");
+            fails++;
+         }
+      }
       if (getenv("RHITEST_UPLOADS"))
       {
          printf("core: %lu copies into textures\n", upload_count);

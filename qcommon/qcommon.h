@@ -578,6 +578,7 @@ typedef struct
 	netadr_t	remote_address;
 	int			qport;				// qport value to write when transmitting
 	unsigned	tag;				/* across the link: the connection's (libretro_link.h), else 0 */
+	qboolean	ack_due;			/* a reliable message has come that no packet out has acknowledged yet */
 
 // sequencing variables
 	int			incoming_sequence;

@@ -49,7 +49,31 @@ typedef struct d3d12_texture
    ID3D12Resource *resource;
    int srv;
    unsigned width, height, levels;
+   unsigned block;         /* 1 + the heap it is placed in, 0 with one of its own */
+   UINT64 offset, size;
 } d3d12_texture;
+
+/* Textures' memory: heaps that textures are placed in, where each was a
+ * committed resource with a heap of its own - hundreds of them for a
+ * level. A level's textures are of a few sizes, so what one leaves is
+ * kept by size for the next of that size; a heap with nothing left in it
+ * starts over. */
+#define POOL_BLOCK  ((UINT64)16 << 20)
+#define POOL_BLOCKS 64
+#define POOL_HOLES  1024
+
+typedef struct
+{
+   ID3D12Heap *heap;
+   unsigned live;
+   UINT64 used;
+} d3d12_block;
+
+typedef struct
+{
+   unsigned block;
+   UINT64 offset, size;
+} d3d12_hole;
 
 typedef struct d3d12_staging
 {
@@ -63,6 +87,8 @@ typedef struct d3d12_garbage
 {
    ID3D12Resource *resource;
    int srv;
+   unsigned block;
+   UINT64 offset, size;
 } d3d12_garbage;
 
 typedef struct d3d12_buffer
@@ -115,6 +141,9 @@ static struct
    UINT64 fence_value;
    HANDLE fence_event;
    d3d12_texture textures[RHI_MAX_TEXTURES];
+   d3d12_block blocks[POOL_BLOCKS];
+   d3d12_hole holes[POOL_HOLES];
+   unsigned hole_count;
    d3d12_slot slots[MAX_SYNC];
    d3d12_target targets[MAX_SYNC];
    unsigned next;
@@ -248,9 +277,131 @@ static void fence_wait(UINT64 value)
 
 /* --- a slot's own --- */
 
+/* ID3D12Device::GetResourceAllocationInfo returns a struct, which C
+ * compilers do not agree with the interface on: called by its slot (the
+ * 26th: IUnknown's three, ID3D12Object's four, then the device's own),
+ * as the descriptor heap's handles are. */
+typedef void (STDMETHODCALLTYPE *device_allocation_fn)(ID3D12Device *, D3D12_RESOURCE_ALLOCATION_INFO *,
+      UINT, UINT, const D3D12_RESOURCE_DESC *);
+typedef struct device_slots
+{
+   heap_slot_fn slot[26];
+} device_slots;
+
+/* A place of @size at @alignment in the heaps: a hole of that size, the
+ * end of a heap with room, or a new heap. */
+static bool pool_take(UINT64 size, UINT64 alignment, unsigned *block, UINT64 *offset)
+{
+   unsigned i;
+   if (!size || size > POOL_BLOCK / 4 || !alignment)
+      return false;
+   for (i = 0; i < dx.hole_count; i++)
+   {
+      const d3d12_hole *h = &dx.holes[i];
+      if (h->size == size && !(h->offset % alignment))
+      {
+         *block = h->block + 1;
+         *offset = h->offset;
+         dx.blocks[h->block].live++;
+         dx.holes[i] = dx.holes[--dx.hole_count];
+         return true;
+      }
+   }
+   for (i = 0; i < POOL_BLOCKS; i++)
+   {
+      d3d12_block *b = &dx.blocks[i];
+      UINT64 at;
+      if (!b->heap)
+      {
+         D3D12_HEAP_DESC desc;
+         memset(&desc, 0, sizeof(desc));
+         desc.SizeInBytes = POOL_BLOCK;
+         heap_properties(&desc.Properties, D3D12_HEAP_TYPE_DEFAULT);
+         desc.Alignment = D3D12_DEFAULT_RESOURCE_PLACEMENT_ALIGNMENT;
+         desc.Flags = D3D12_HEAP_FLAG_ALLOW_ONLY_NON_RT_DS_TEXTURES;
+         if (FAILED(ID3D12Device_CreateHeap(dx.device, &desc, &IID_ID3D12Heap, (void **)&b->heap)))
+         {
+            b->heap = NULL;
+            return false;
+         }
+         b->used = 0;
+         b->live = 0;
+      }
+      at = (b->used + alignment - 1) / alignment * alignment;
+      if (at + size > POOL_BLOCK)
+         continue;
+      b->used = at + size;
+      b->live++;
+      *block = i + 1;
+      *offset = at;
+      return true;
+   }
+   return false;
+}
+
+static void pool_give(unsigned block, UINT64 offset, UINT64 size)
+{
+   d3d12_block *b = &dx.blocks[block - 1];
+   unsigned i;
+   if (b->live && --b->live)
+   {
+      /* (a list that is full forgets the place until its heap empties) */
+      if (dx.hole_count < POOL_HOLES)
+      {
+         d3d12_hole *h = &dx.holes[dx.hole_count++];
+         h->block = block - 1;
+         h->offset = offset;
+         h->size = size;
+      }
+      return;
+   }
+   /* the heap's last: it starts over */
+   b->used = 0;
+   for (i = 0; i < dx.hole_count; )
+   {
+      if (dx.holes[i].block == block - 1)
+         dx.holes[i] = dx.holes[--dx.hole_count];
+      else
+         i++;
+   }
+}
+
+/* A texture to draw with: placed in the heaps when it fits them, a
+ * committed resource otherwise. */
+static bool texture_make(d3d12_texture *t, unsigned width, unsigned height, unsigned levels)
+{
+   D3D12_RESOURCE_DESC desc;
+   D3D12_RESOURCE_ALLOCATION_INFO info;
+   memset(&desc, 0, sizeof(desc));
+   desc.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
+   desc.Width = width;
+   desc.Height = height;
+   desc.DepthOrArraySize = 1;
+   desc.MipLevels = (UINT16)levels;
+   desc.Format = COLOR_FORMAT;
+   desc.SampleDesc.Count = 1;
+   memset(&info, 0, sizeof(info));
+   ((device_allocation_fn)(*(device_slots **)dx.device)->slot[25])(dx.device, &info, 0, 1, &desc);
+   t->block = 0;
+   if (info.SizeInBytes != ~(UINT64)0 && pool_take(info.SizeInBytes, info.Alignment, &t->block, &t->offset))
+   {
+      t->size = info.SizeInBytes;
+      if (SUCCEEDED(ID3D12Device_CreatePlacedResource(dx.device, dx.blocks[t->block - 1].heap, t->offset, &desc,
+                  D3D12_RESOURCE_STATE_COPY_DEST, NULL, &IID_ID3D12Resource, (void **)&t->resource)))
+         return true;
+      t->resource = NULL;
+      pool_give(t->block, t->offset, t->size);
+      t->block = 0;
+   }
+   return texture2d_make(&t->resource, COLOR_FORMAT, width, height, levels, D3D12_RESOURCE_FLAG_NONE,
+         D3D12_RESOURCE_STATE_COPY_DEST, NULL);
+}
+
 static void garbage_drop(d3d12_garbage *g)
 {
    RELEASE(g->resource);
+   if (g->block)
+      pool_give(g->block, g->offset, g->size);
    if (g->srv >= 0)
       dx.srv_free[dx.srv_free_count++] = g->srv;
 }
@@ -610,6 +761,9 @@ static void texture_retire(d3d12_texture *t)
       return;
    g.resource = t->resource;
    g.srv = t->srv;
+   g.block = t->block;
+   g.offset = t->offset;
+   g.size = t->size;
    /* frames already handed over may still draw with it: released when
     * the fence has passed this frame */
    if (s && s->garbage_count < MAX_GARBAGE)
@@ -635,9 +789,7 @@ static void d3d12_texture_image(unsigned slot, unsigned width, unsigned height, 
    if (t->width != width || t->height != height || t->levels != levels)
    {
       texture_retire(t);
-      if (!dx.srv_free_count
-            || !texture2d_make(&t->resource, COLOR_FORMAT, width, height, levels, D3D12_RESOURCE_FLAG_NONE,
-               D3D12_RESOURCE_STATE_COPY_DEST, NULL))
+      if (!dx.srv_free_count || !texture_make(t, width, height, levels))
          return;
       t->srv = dx.srv_free[--dx.srv_free_count];
       ID3D12Device_CreateShaderResourceView(dx.device, t->resource, NULL, cpu_at(dx.srv_cpu, dx.srv_size, (unsigned)t->srv));
@@ -795,6 +947,9 @@ static void d3d12_destroy(void)
    for (i = 0; i < dx.orphan_count; i++)
       RELEASE(dx.orphans[i].resource);
    free(dx.orphans);
+   /* (the heaps after everything placed in them) */
+   for (i = 0; i < POOL_BLOCKS; i++)
+      RELEASE(dx.blocks[i].heap);
    free(dx.srv_free);
    for (m = 0; m < 2; m++)
       for (i = 0; i < RHI_KEY_COUNT; i++)

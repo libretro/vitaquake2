@@ -791,7 +791,7 @@ void SV_LocalConnect (void)
 	{
 		if (c->state != cs_connected || c->netchan.message.overflowed)
 			continue;
-		if (c->netchan.message.cursize)
+		if (c->netchan.message.cursize || c->netchan.ack_due)
 			Netchan_Transmit (&c->netchan, 0, NULL);
 	}
 }

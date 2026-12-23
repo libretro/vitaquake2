@@ -66,9 +66,34 @@ typedef struct vk_buffer
 typedef struct vk_image
 {
    VkImage image;
-   VkDeviceMemory memory;
+   VkDeviceMemory memory;  /* its own, or NULL when it lies in a block */
    VkImageView view;
+   unsigned block;         /* 1 + the block's index, 0 with memory of its own */
+   VkDeviceSize offset, size;
 } vk_image;
+
+/* Textures' memory: blocks of device memory that textures are placed in,
+ * where each had an allocation of its own - hundreds of calls into the
+ * driver for a level, and a count drivers cap. A level's textures are of
+ * a few sizes, so what one leaves is kept by size for the next of that
+ * size; a block with nothing left in it starts over. */
+#define POOL_BLOCK  ((VkDeviceSize)16 << 20)
+#define POOL_BLOCKS 64
+#define POOL_HOLES  1024
+
+typedef struct
+{
+   VkDeviceMemory memory;
+   unsigned type;
+   unsigned live;
+   VkDeviceSize used;
+} vk_block;
+
+typedef struct
+{
+   unsigned block;
+   VkDeviceSize offset, size;
+} vk_hole;
 
 typedef struct vk_texture
 {
@@ -139,6 +164,9 @@ static struct
    VkSampler samplers[RHI_SAMPLER_COUNT];
    VkDescriptorSet sampler_sets[RHI_SAMPLER_COUNT];
    vk_texture textures[RHI_MAX_TEXTURES];
+   vk_block blocks[POOL_BLOCKS];
+   vk_hole holes[POOL_HOLES];
+   unsigned hole_count;
    vk_sync sync[MAX_SYNC];
    vk_target targets[MAX_SYNC];
    unsigned serial, next;
@@ -204,8 +232,110 @@ static void buffer_free(vk_buffer *b)
    memset(b, 0, sizeof(*b));
 }
 
+/* A place for @req in the blocks: a hole of its size, the end of a block
+ * with room, or a new block. */
+static bool pool_take(const VkMemoryRequirements *req, vk_image *im)
+{
+   unsigned i, type = ~0u, pass;
+   if (req->size > POOL_BLOCK / 4 || !req->alignment)
+      return false;
+   for (i = 0; i < vk.hole_count; i++)
+   {
+      const vk_hole *h = &vk.holes[i];
+      if (h->size == req->size && !(h->offset % req->alignment)
+            && (req->memoryTypeBits & (1u << vk.blocks[h->block].type)))
+      {
+         im->block = h->block + 1;
+         im->offset = h->offset;
+         im->size = h->size;
+         vk.holes[i] = vk.holes[--vk.hole_count];
+         vk.blocks[im->block - 1].live++;
+         return true;
+      }
+   }
+   /* (the memory an image would be given by itself: on the device if any) */
+   for (pass = 0; pass < 2 && type == ~0u; pass++)
+      for (i = 0; i < vk.memory.memoryTypeCount && type == ~0u; i++)
+         if ((req->memoryTypeBits & (1u << i)) && (pass
+                  || (vk.memory.memoryTypes[i].propertyFlags & VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT)))
+            type = i;
+   if (type == ~0u)
+      return false;
+   for (i = 0; i < POOL_BLOCKS; i++)
+   {
+      vk_block *b = &vk.blocks[i];
+      VkDeviceSize at;
+      if (!b->memory)
+      {
+         VkMemoryAllocateInfo info;
+         memset(&info, 0, sizeof(info));
+         info.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
+         info.allocationSize = POOL_BLOCK;
+         info.memoryTypeIndex = type;
+         if (vk.f.AllocateMemory(vk.device, &info, NULL, &b->memory) != VK_SUCCESS)
+         {
+            b->memory = VK_NULL_HANDLE;
+            return false;
+         }
+         b->type = type;
+         b->used = 0;
+         b->live = 0;
+      }
+      else if (b->type != type)
+         continue;
+      at = (b->used + req->alignment - 1) / req->alignment * req->alignment;
+      if (at + req->size > POOL_BLOCK)
+         continue;
+      b->used = at + req->size;
+      b->live++;
+      im->block = i + 1;
+      im->offset = at;
+      im->size = req->size;
+      return true;
+   }
+   return false;
+}
+
+static void pool_give(vk_image *im)
+{
+   vk_block *b = &vk.blocks[im->block - 1];
+   unsigned i;
+   if (b->live && --b->live)
+   {
+      /* (a list that is full forgets the place until its block empties) */
+      if (vk.hole_count < POOL_HOLES)
+      {
+         vk_hole *h = &vk.holes[vk.hole_count++];
+         h->block = im->block - 1;
+         h->offset = im->offset;
+         h->size = im->size;
+      }
+      return;
+   }
+   /* the block's last: it starts over */
+   b->used = 0;
+   for (i = 0; i < vk.hole_count; )
+   {
+      if (vk.holes[i].block == im->block - 1)
+         vk.holes[i] = vk.holes[--vk.hole_count];
+      else
+         i++;
+   }
+}
+
+static void pool_free(void)
+{
+   unsigned i;
+   for (i = 0; i < POOL_BLOCKS; i++)
+      if (vk.blocks[i].memory)
+         vk.f.FreeMemory(vk.device, vk.blocks[i].memory, NULL);
+   memset(vk.blocks, 0, sizeof(vk.blocks));
+   vk.hole_count = 0;
+}
+
+/* @pooled: a texture, placed in the blocks when it fits them */
 static bool image_make(vk_image *im, VkFormat format, unsigned width, unsigned height, unsigned levels,
-      VkImageUsageFlags usage, VkImageAspectFlags aspect)
+      VkImageUsageFlags usage, VkImageAspectFlags aspect, bool pooled)
 {
    VkImageCreateInfo info;
    VkImageViewCreateInfo view;
@@ -228,11 +358,19 @@ static bool image_make(vk_image *im, VkFormat format, unsigned width, unsigned h
    if (vk.f.CreateImage(vk.device, &info, NULL, &im->image) != VK_SUCCESS)
       return false;
    vk.f.GetImageMemoryRequirements(vk.device, im->image, &req);
-   if (!memory_allocate(&req, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, &im->memory)
-         && !memory_allocate(&req, 0, &im->memory))
-      return false;
-   if (vk.f.BindImageMemory(vk.device, im->image, im->memory, 0) != VK_SUCCESS)
-      return false;
+   if (pooled && pool_take(&req, im))
+   {
+      if (vk.f.BindImageMemory(vk.device, im->image, vk.blocks[im->block - 1].memory, im->offset) != VK_SUCCESS)
+         return false;
+   }
+   else
+   {
+      if (!memory_allocate(&req, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, &im->memory)
+            && !memory_allocate(&req, 0, &im->memory))
+         return false;
+      if (vk.f.BindImageMemory(vk.device, im->image, im->memory, 0) != VK_SUCCESS)
+         return false;
+   }
    memset(&view, 0, sizeof(view));
    view.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
    view.image = im->image;
@@ -252,6 +390,8 @@ static void image_free(vk_image *im)
       vk.f.DestroyImage(vk.device, im->image, NULL);
    if (im->memory)
       vk.f.FreeMemory(vk.device, im->memory, NULL);
+   if (im->block)
+      pool_give(im);
    memset(im, 0, sizeof(*im));
 }
 
@@ -510,14 +650,14 @@ static bool sync_targets_make(vk_target *s, unsigned width, unsigned height, boo
    sync_targets_free(s);
    if (!image_make(&s->color, COLOR_FORMAT, width, height, 1,
             VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT,
-            VK_IMAGE_ASPECT_COLOR_BIT)
+            VK_IMAGE_ASPECT_COLOR_BIT, false)
          || !image_make(&s->depth, vk.depth_format, width, height, 1,
             VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
-            VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT))
+            VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT, false))
       return false;
    if (motion && !image_make(&s->motion_image, MOTION_FORMAT, width, height, 1,
             VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT,
-            VK_IMAGE_ASPECT_COLOR_BIT))
+            VK_IMAGE_ASPECT_COLOR_BIT, false))
       return false;
    memset(&view, 0, sizeof(view));
    view.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
@@ -995,7 +1135,7 @@ static void vulkan_texture_image(unsigned slot, unsigned width, unsigned height,
       VkWriteDescriptorSet write;
       texture_retire(t);
       if (!image_make(&t->image, COLOR_FORMAT, width, height, levels,
-               VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT, VK_IMAGE_ASPECT_COLOR_BIT)
+               VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT, VK_IMAGE_ASPECT_COLOR_BIT, true)
             || !set_allocate(vk.layout_texture, &t->set))
       {
          image_free(&t->image);
@@ -1162,6 +1302,7 @@ static void vulkan_destroy(void)
    for (i = 0; i < vk.orphan_count; i++)
       image_free(&vk.orphans[i].image);
    free(vk.orphans);
+   pool_free();
    for (m = 0; m < 2; m++)
       for (i = 0; i < RHI_KEY_COUNT; i++)
          if (vk.pipelines[m][i])

@@ -138,6 +138,12 @@ by (`FS_LoadFile`), and an asset no search path has is not looked for on
 disk twice (`FS_Locate`'s miss list). `tools/rhitest/run.sh` fails when
 the test level takes more than a twentieth of a second to be heard.
 
+A reliable message is acknowledged with the next packet out, and an end
+that has nothing else to send sends for that (`ack_due`): the other end
+holds its next reliable message until then, and a change of level -
+"changing", then "reconnect" - stood still for the second of the
+keep-alive. The hub test fails on a silence of a tenth of a second.
+
 What a load does to each asset is one pass. An 8-bit texture goes from the
 file to the memory it is uploaded from by a lookup a texel - palette and
 light scale in one table (`GL_Upload8`) - and that memory is the state
@@ -148,6 +154,12 @@ sample. Profile a load with the generator's `heavy` level
 and after touching any of it. A level's textures go up once: nothing may
 make them anew behind the load (the first frame did, for gamma cvars that
 read as changed from the moment they are made).
+
+Textures do not each get memory of their own from the driver: Vulkan
+places them in blocks of device memory and Direct3D 12 in heaps
+(`pool_take`, `pool_give`, 16 MB each), where a level made hundreds of
+allocations. What a texture leaves is kept by its size for the next of
+that size. Render targets keep their own.
 
 A change of level writes the level left and the server's and game's
 state, and brings the autosave slot up to date with those four files

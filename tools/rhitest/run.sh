@@ -188,7 +188,7 @@ linux() {
    check "core on Vulkan: a level is in play within a twentieth of a second" env RHITEST_AUDIO=900 RHITEST_LOAD=50 "$WORK/host_vulkan" "$WORK/core_load.rgba" 120 plain "$CORE" "$WORK/data/baseq2/pak0.pak"
    # (a level that names three hundred textures and a hundred and twenty
    # sounds, as one of the game's does: in play as soon, and the same room)
-   check "core on Vulkan: a level of hundreds of textures and sounds is in play as soon" env RHITEST_AUDIO=900 RHITEST_LOAD=50 "$WORK/host_vulkan" "$WORK/core_heavy.rgba" 120 plain "$CORE" "$WORK/heavy/baseq2/pak0.pak"
+   check "core on Vulkan: a level of hundreds of textures and sounds is in play as soon, its textures in a few blocks of memory" env RHITEST_AUDIO=900 RHITEST_LOAD=50 RHITEST_MEMORY=150 "$WORK/host_vulkan" "$WORK/core_heavy.rgba" 120 plain "$CORE" "$WORK/heavy/baseq2/pak0.pak"
    check "core on Vulkan: ...and is the same room" same "$WORK/core_vk.rgba" "$WORK/core_heavy.rgba" 960 544 0.5 0.005
    # (...whose textures go up once: 2500 copies or so with their mip levels,
    # where the first frame made every one of them anew)
@@ -241,7 +241,10 @@ linux() {
    # up to date with what each change of level wrote and no more, holds
    # every file the game in progress does, byte for byte)
    hub() {
-      "$WORK/host_soft" "$CORE" "$WORK/hub/baseq2/pak0.pak" 420 960x544 960 544 || return 1
+      # (...and a change takes two frames: the game's sound is held back
+      # for a moment, where it was for the second the client took to
+      # acknowledge what the server had told it)
+      env RHITEST_AUDIO=900 RHITEST_SILENCE=100 "$WORK/host_soft" "$CORE" "$WORK/hub/baseq2/pak0.pak" 420 960x544 960 544 || return 1
       n=0
       for f in "$WORK"/hub/baseq2/save/current/*; do
          cmp "$f" "$WORK/hub/baseq2/save/save0/$(basename "$f")" || return 1
@@ -249,7 +252,7 @@ linux() {
       done
       [ $n -eq 6 ] && [ "$(ls "$WORK/hub/baseq2/save/save0" | wc -l)" -eq 6 ]
    }
-   check "core: the autosave slot is the game in progress after levels are changed back and forth" hub
+   check "core: levels changed back and forth in two frames each, the autosave slot the game in progress" hub
    check "core: reads no clock" no_clock
    check "core: prints nothing itself and ends nothing" no_stdio
    # (two consoles of the core on a link bus, tools/rhitest/host_link.c:
@@ -339,6 +342,10 @@ windows() {
    check "core on d3d11: ...and the room is drawn all the same" same "$WORK/core_d3d11v2.rgba" "$WORK/core_d3d11hint.rgba" 960 544 0.5 0.005
    check "core on d3d12: drawn for an upscaler" w host_d3d12.exe "$WORK/core_d3d12u.rgba" 120 upscaler "Z:$WORK/core.dll" "Z:$WORK/data/baseq2/pak0.pak"
    check "core on d3d11: a level of hundreds of textures and sounds" w host_d3d11.exe "$WORK/core_heavy11.rgba" 60 v2 "Z:$WORK/core.dll" "Z:$WORK/heavy/baseq2/pak0.pak"
+   # (...on Direct3D 12 with its textures placed in heaps, through a context
+   # lost on the way: the room it draws is the one Direct3D 12 drew)
+   check "core on d3d12: a level of hundreds of textures and sounds" w host_d3d12.exe "$WORK/core_heavy12.rgba" 120 v2 "Z:$WORK/core.dll" "Z:$WORK/heavy/baseq2/pak0.pak"
+   check "core on d3d12: ...and is the same room" same "$WORK/core_d3d12v2.rgba" "$WORK/core_heavy12.rgba" 960 544 0.5 0.005
    check "core on d3d11: config lines longer than a command line" w host_d3d11.exe "$WORK/core_long11.rgba" 120 v2 "Z:$WORK/core.dll" "Z:$WORK/longline/baseq2/pak0.pak"
    MODE=v2; GAMECORE="Z:$WORK/core.dll"; GAMEROOT="Z:$WORK"
    games d3d11 w host_d3d11.exe

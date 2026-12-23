@@ -267,6 +267,7 @@ void Netchan_Transmit (netchan_t *chan, int length, byte *data)
 		Com_Printf ("Netchan_Transmit: dumped unreliable\n");
 
 // send the datagram
+	chan->ack_due = false;
 	net_link_tag_out = chan->tag;
 	NET_SendPacket (chan->sock, send.cursize, send.data, chan->remote_address);
 	net_link_tag_out = 0;
@@ -375,6 +376,10 @@ qboolean Netchan_Process (netchan_t *chan, sizebuf_t *msg)
 	chan->incoming_reliable_acknowledged = reliable_ack;
 	if (reliable_message)
 	{
+		/* (the other end sends its next only when this one is acknowledged:
+		 * an end with nothing of its own to say says so now, not with the
+		 * second's keep-alive) */
+		chan->ack_due = true;
 		chan->incoming_reliable_sequence ^= 1;
 	}
 
