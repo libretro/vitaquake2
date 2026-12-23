@@ -231,6 +231,7 @@ void Master_Packet (void);
 void SV_InitGame (void);
 void SV_ResetSessionLevels (void);
 void SV_NoteLevelWritten (const char *mapname);
+void SV_AutosaveStale (void);
 void SV_Map (qboolean attractloop, char *levelstring, qboolean loadgame);
 
 

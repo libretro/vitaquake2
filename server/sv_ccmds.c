@@ -206,10 +206,45 @@ SV_WipeSavegame
 Delete save/<XXX>/
 =====================
 */
+/* The autosave slot, save0, is brought up to date on every change of
+ * level. While it is known to hold what save/current held at the last
+ * one - nothing else has wiped or filled either since - only what has
+ * been written to save/current since is copied: the server's and the
+ * game's files and the level just left, four files, where the slot was
+ * emptied and every level of the unit copied again each time. */
+#define SV_AUTOSAVE_LEVELS 8
+static qboolean	sv_autosave_synced;
+static char		sv_autosave_levels[SV_AUTOSAVE_LEVELS][MAX_QPATH];
+static int		sv_autosave_level_count;
+
+void SV_AutosaveStale (void)
+{
+	sv_autosave_synced = false;
+	sv_autosave_level_count = 0;
+}
+
+static void SV_AutosaveLevel (const char *mapname)
+{
+	int		i;
+
+	for (i=0 ; i<sv_autosave_level_count ; i++)
+		if (!strcmp (sv_autosave_levels[i], mapname))
+			return;
+	if (sv_autosave_level_count == SV_AUTOSAVE_LEVELS || strlen (mapname) >= MAX_QPATH)
+	{
+		SV_AutosaveStale ();
+		return;
+	}
+	strcpy (sv_autosave_levels[sv_autosave_level_count++], mapname);
+}
+
 void SV_WipeSavegame (char *savename)
 {
 	char	name[MAX_OSPATH];
 	char  *savedir = g_save_dir;
+
+	if (!strcmp (savename, "current") || !strcmp (savename, "save0"))
+		SV_AutosaveStale ();
 
 	if (g_save_dir[0] == '\0')
 		savedir = FS_Gamedir ();
@@ -316,6 +351,48 @@ void SV_CopySaveGame (char *src, char *dst)
 		found = Sys_FindNext( 0, 0 );
 	}
 	Sys_FindClose ();
+
+	if (!strcmp (src, "current") && !strcmp (dst, "save0"))
+		sv_autosave_synced = true;
+}
+
+/*
+================
+SV_UpdateAutosave
+
+save0 from save/current: all of it, or what has changed when the rest is
+known to be there (above).
+================
+*/
+static void SV_UpdateAutosave (void)
+{
+	static const char *const parts[] = { "server.ssv", "game.ssv" };
+	static const char *const kinds[] = { "sav", "sv2" };
+	char	name[MAX_OSPATH], name2[MAX_OSPATH];
+	char	*savedir = g_save_dir;
+	int		i, k;
+
+	if (!sv_autosave_synced)
+	{
+		SV_CopySaveGame ("current", "save0");
+		return;
+	}
+	if (g_save_dir[0] == '\0')
+		savedir = FS_Gamedir ();
+	for (i=0 ; i<2 ; i++)
+	{
+		Com_sprintf (name, sizeof(name), "%s/save/current/%s", savedir, parts[i]);
+		Com_sprintf (name2, sizeof(name2), "%s/save/save0/%s", savedir, parts[i]);
+		CopyFile (name, name2);
+	}
+	for (i=0 ; i<sv_autosave_level_count ; i++)
+		for (k=0 ; k<2 ; k++)
+		{
+			Com_sprintf (name, sizeof(name), "%s/save/current/%s.%s", savedir, sv_autosave_levels[i], kinds[k]);
+			Com_sprintf (name2, sizeof(name2), "%s/save/save0/%s.%s", savedir, sv_autosave_levels[i], kinds[k]);
+			CopyFile (name, name2);
+		}
+	sv_autosave_level_count = 0;
 }
 
 
@@ -354,6 +431,7 @@ void SV_WriteLevelFile (void)
 	 * so SV_CheckForSavegame() will restore it on a backtrack (rather than
 	 * treating it as stale leftover from a previous game and discarding it). */
 	SV_NoteLevelWritten (sv.name);
+	SV_AutosaveLevel (sv.name);
 }
 
 /*
@@ -633,7 +711,7 @@ void SV_GameMap_f (void)
 	if (!dedicated->value)
 	{
 		SV_WriteServerFile (true);
-		SV_CopySaveGame ("current", "save0");
+		SV_UpdateAutosave ();
 	}
 }
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""make_pak.py OUT_DIR [console|save|load|longline|door|cin|cincut|cinheader|heavy|linkhost|linkjoin|linkjoin1|linkidle|linkmenu|menustart]
+"""make_pak.py OUT_DIR [console|save|load|longline|door|cin|cincut|cinheader|heavy|linkhost|linkjoin|linkjoin1|linkidle|linkmenu|menustart|hub]
 
 A stand-in for Quake II's data, enough for the core to start and draw:
 OUT_DIR/baseq2/pak0.pak with a palette and colour map (pics/colormap.pcx), console
@@ -172,7 +172,7 @@ def cin(seconds):
     return bytes(out)
 
 
-HEAVY_TEXTURES, HEAVY_SOUNDS = 300, 120
+HEAVY_TEXTURES, HEAVY_SOUNDS, HEAVY_FACES = 300, 120, 6000
 
 
 def box_map(mode=''):
@@ -313,11 +313,28 @@ def box_map(mode=''):
         # by the hundred - a renderer loads every one a level names, on a
         # face or not - and sounds by the dozen)
         for index in range(HEAVY_TEXTURES):
-            texinfos.append(struct.pack('<8fii32si', 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0, 0,
+            texinfos.append(struct.pack('<8fii32si', 1.0, 0.0, 0.0, 5120.0, 0.0, 1.0, 0.0, 5120.0, 0, 0,
                                         b'rhitest/t%03d' % index, -1))
         entities = entities[:-1] + b''.join(
             b'{\n"classname" "target_speaker"\n"origin" "0 0 0"\n"noise" "world/s%03d.wav"\n}\n' % index
             for index in range(HEAVY_SOUNDS)) + b'\0'
+        # (...and faces by the thousand, each with its lightmap: in no
+        # leaf, so never drawn, but loaded as every face of a level is)
+        first_info = len(texinfos) - HEAVY_TEXTURES
+        floor = plane([0.0, 0.0, 1.0], -2000.0)
+        for index in range(HEAVY_FACES):
+            x0, y0 = (index % 80) * 128.0 - 5120.0, (index // 80) * 128.0 - 5120.0
+            first = len(vertices)
+            vertices += [(x0, y0, -2000.0), (x0 + 128.0, y0, -2000.0),
+                         (x0 + 128.0, y0 + 128.0, -2000.0), (x0, y0 + 128.0, -2000.0)]
+            first_edge = len(surfedges)
+            for i in range(4):
+                edges.append((first + i, first + (i + 1) % 4))
+                surfedges.append(len(edges) - 1)
+            light_at = len(lighting)
+            lighting += bytes([40 + index % 100, 60, 90]) * (9 * 9)
+            faces.append(struct.pack('<Hhihh4Bi', floor, 0, first_edge, 4, first_info + index % HEAVY_TEXTURES,
+                                     0, 255, 255, 255, light_at))
     if mode == 'door':
         # (the panel's colours are looked for as they are: nothing burns
         # the player, so nothing tints the view)
@@ -379,6 +396,8 @@ def main():
     files['textures/rhitest/wall.wal'] = wal('rhitest/wall', 64, lambda x, y: 0x12 if ((x ^ y) & 16) else 0x2d + (x >> 3 & 3))
     files['textures/rhitest/door.wal'] = wal('rhitest/door', 64, lambda x, y: 0xc7)
     files['maps/box.bsp'] = box_map(sys.argv[2] if len(sys.argv) > 2 else '')
+    if len(sys.argv) > 2 and sys.argv[2] == 'hub':
+        files['maps/box2.bsp'] = files['maps/box.bsp']
     # what the room's entities and the view weapon are drawn from
     skin = pcx(32, 32, bytes((0x1c if (x // 8 + y // 8) & 1 else 0xe0) for y in range(32) for x in range(32)), palette)
     for model in ('objects/barrels', 'objects/dmspot', 'weapons/v_blast'):
@@ -435,6 +454,10 @@ def main():
              # link bus has, and then the menu of games to join)
              # (a menu with no level behind it and none coming)
              'menustart': b'menu_multiplayer',
+             # (a unit of two levels walked back and forth, as a player
+             # does through a level's exits: each change saves the level
+             # left and brings the autosave slot up to date)
+             'hub': b'map box;w100;gamemap box2;w100;gamemap box;w100;gamemap box2',
              'linkmenu': b'map box;w10;menu_multiplayer;w100;menu_joinserver',
              'cincut': b'map rhitest.cin+box',
              'cinheader': b'map rhitest.cin+box',

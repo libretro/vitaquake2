@@ -154,6 +154,15 @@ static VKAPI_ATTR VkResult VKAPI_CALL h_WaitForFences(VkDevice d, uint32_t count
    held_release();
    return D(WaitForFences)(d, count, fences, all, timeout);
 }
+/* Copies into textures, counted: RHITEST_UPLOADS=n fails a run that
+ * makes more - a level's textures going up twice, say. */
+static unsigned long upload_count;
+static VKAPI_ATTR void VKAPI_CALL h_CmdCopyBufferToImage(VkCommandBuffer cmd, VkBuffer src, VkImage dst,
+      VkImageLayout layout, uint32_t count, const VkBufferImageCopy *regions)
+{
+   upload_count += count;
+   D(CmdCopyBufferToImage)(cmd, src, dst, layout, count, regions);
+}
 static VKAPI_ATTR VkResult VKAPI_CALL h_DeviceWaitIdle(VkDevice d)
 {
    held_release();
@@ -180,7 +189,7 @@ static VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL host_gdpa(VkDevice d, const char
 {
 #define H(n) if (!strcmp(name, "vk" #n)) return (PFN_vkVoidFunction)h_##n;
    H(AllocateCommandBuffers) H(QueueSubmit) H(GetFenceStatus) H(WaitForFences)
-   H(DeviceWaitIdle) H(ResetCommandPool) H(BeginCommandBuffer)
+   H(DeviceWaitIdle) H(ResetCommandPool) H(BeginCommandBuffer) H(CmdCopyBufferToImage)
 #undef H
    return gdpa(d, name);
 }
@@ -489,6 +498,15 @@ int main(int argc, char **argv)
       }
       if (skip_frames)
          printf("core: %u frames at most recorded ahead of the GPU\n", held_most);
+      if (getenv("RHITEST_UPLOADS"))
+      {
+         printf("core: %lu copies into textures\n", upload_count);
+         if (upload_count > strtoul(getenv("RHITEST_UPLOADS"), NULL, 10))
+         {
+            fprintf(stderr, "host_vulkan: the core uploaded more than a level's textures once\n");
+            fails++;
+         }
+      }
       if (stall_to)
          printf("core: %u waits for the GPU while it did nothing\n", stall_waits);
       if (stall_waits)

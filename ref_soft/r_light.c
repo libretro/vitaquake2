@@ -283,83 +283,72 @@ byte	palmap2[64][64][64];
 extern unsigned	d_refsoft_8to24table[256];
 
 /* The palette's colour nearest each of 64 x 64 x 64: the lowest index of
- * the nearest, 255 left out. The palette is walked outward from the
- * cell's blue, in order of blue, and no further than a colour can still
- * be nearer by its blue alone - a few dozen colours a cell where every
- * one was tried, which took a tenth of a second of the core's start. */
+ * the nearest, 255 left out. The cube is taken a block of 8 x 8 x 8 at a
+ * time: a colour that is nearest to some cell of a block is no further
+ * from the block's middle than the colour nearest the middle, by more
+ * than the block is across. Those few are all a block's cells are tried
+ * against, where every cell was tried against the whole palette - which
+ * took a tenth of a second of the core's start. */
 void SWR_BuildPalmap (void)
 {
 	static int	built = 0;
-	byte		order[255];		/* the palette's indices by their blue */
-	int			blue[255];		/* ...and that blue */
-	int			first[64];		/* where in the order a cell's blue comes */
-	int			rg[255];		/* red and green's share of the distance, by place in the order */
-	int			r, g, b, i, j;
+	byte		near[255];
+	int			br, bg, bb, r, g, b, i, count;
 
 	if (built)
 		return;
 	built = 1;
 
-	for (i=0 ; i<255 ; i++)
-	{
-		int		at = ((byte *)&d_refsoft_8to24table[i])[2];
-		for (j=i ; j>0 && blue[j-1] > at ; j--)
-		{
-			blue[j] = blue[j-1];
-			order[j] = order[j-1];
-		}
-		blue[j] = at;
-		order[j] = (byte)i;
-	}
-	for (b=0 ; b<64 ; b++)
-	{
-		for (i=0 ; i<255 && blue[i] < (b<<2) ; i++)
-			;
-		first[b] = i;
-	}
-
-	for (r=0 ; r<64 ; r++)
-		for (g=0 ; g<64 ; g++)
-		{
-			for (i=0 ; i<255 ; i++)
+	for (br=0 ; br<64 ; br+=8)
+		for (bg=0 ; bg<64 ; bg+=8)
+			for (bb=0 ; bb<64 ; bb+=8)
 			{
-				const byte	*pal = (const byte *)&d_refsoft_8to24table[order[i]];
-				int			dr = (r<<2) - pal[0], dg = (g<<2) - pal[1];
-				rg[i] = dr*dr + dg*dg;
-			}
-			for (b=0 ; b<64 ; b++)
-			{
-				int		lo = first[b] - 1, hi = first[b];
-				int		bestdist = 0x7fffffff, bestcolor = 0;
+				/* cells are 4 apart: a block spans 28 a side, its middle
+				 * 14 in; twice the 24.25 from there to a corner, squared
+				 * with the root's rounding allowed for, bounds the rest */
+				int		dist[255];
+				int		least = 0x7fffffff;
+				int		reach, bound;
 
-				for (;;)
+				for (i=0 ; i<255 ; i++)
 				{
-					int		dlo = lo >= 0 ? (b<<2) - blue[lo] : 0x7fff;
-					int		dhi = hi < 255 ? blue[hi] - (b<<2) : 0x7fff;
-					int		at, db, dist;
-
-					if (dlo <= dhi)
-					{
-						at = lo--;
-						db = dlo;
-					}
-					else
-					{
-						at = hi++;
-						db = dhi;
-					}
-					if (db == 0x7fff || db*db > bestdist)
-						break;
-					dist = rg[at] + db*db;
-					if (dist < bestdist || (dist == bestdist && order[at] < bestcolor))
-					{
-						bestdist = dist;
-						bestcolor = order[at];
-					}
+					const byte	*pal = (const byte *)&d_refsoft_8to24table[i];
+					int			dr = (br<<2) + 14 - pal[0];
+					int			dg = (bg<<2) + 14 - pal[1];
+					int			db = (bb<<2) + 14 - pal[2];
+					dist[i] = dr*dr + dg*dg + db*db;
+					if (dist[i] < least)
+						least = dist[i];
 				}
-				palmap2[r][g][b] = (byte)bestcolor;
+				for (reach=0 ; reach*reach<least ; reach++)
+					;
+				bound = (reach + 50) * (reach + 50);
+				count = 0;
+				for (i=0 ; i<255 ; i++)
+					if (dist[i] <= bound)
+						near[count++] = (byte)i;
+
+				for (r=br ; r<br+8 ; r++)
+					for (g=bg ; g<bg+8 ; g++)
+						for (b=bb ; b<bb+8 ; b++)
+						{
+							int		bestdist = 0x7fffffff, bestcolor = 0;
+
+							/* (in order of index: of equals the first stays) */
+							for (i=0 ; i<count ; i++)
+							{
+								const byte	*pal = (const byte *)&d_refsoft_8to24table[near[i]];
+								int			dr = (r<<2) - pal[0], dg = (g<<2) - pal[1], db = (b<<2) - pal[2];
+								int			d = dr*dr + dg*dg + db*db;
+								if (d < bestdist)
+								{
+									bestdist = d;
+									bestcolor = near[i];
+								}
+							}
+							palmap2[r][g][b] = (byte)bestcolor;
+						}
 			}
-		}
 }
 
 /*

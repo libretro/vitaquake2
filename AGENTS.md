@@ -144,8 +144,16 @@ light scale in one table (`GL_Upload8`) - and that memory is the state
 tracker's own, lent to `ref_gl` (`rhi_texture_lend`): nothing is copied
 between the renderer and it. Sounds are resampled with no division a
 sample. Profile a load with the generator's `heavy` level
-(`make_pak.py OUT heavy`: 300 textures, 120 sounds) under callgrind before
-and after touching any of it.
+(`make_pak.py OUT heavy`: 300 textures, 120 sounds, 6000 lit faces) under callgrind before
+and after touching any of it. A level's textures go up once: nothing may
+make them anew behind the load (the first frame did, for gamma cvars that
+read as changed from the moment they are made).
+
+A change of level writes the level left and the server's and game's
+state, and brings the autosave slot up to date with those four files
+alone while the slot is known to hold the rest (`SV_UpdateAutosave`);
+anything else that empties or fills `save/current` or `save0` makes the
+next one a whole copy (`SV_AutosaveStale`).
 
 ## Link play
 

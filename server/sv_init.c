@@ -202,9 +202,21 @@ void SV_CheckForSavegame (void)
 	if (!sv.loadgame && !sv_current_from_load
 		&& !SV_LevelWrittenThisSession (sv.name))
 	{
-		filestream_delete (name);
-		Com_sprintf (name, sizeof(name), "%s/save/current/%s.sv2", savedir, sv.name);
-		filestream_delete (name);
+		int		k;
+
+		/* (one that is there to delete may be in the autosave slot too:
+		 * the slot is then made anew, not added to) */
+		for (k=0 ; k<2 ; k++)
+		{
+			Com_sprintf (name, sizeof(name), "%s/save/current/%s.%s", savedir, sv.name, k ? "sv2" : "sav");
+			f = rfopen (name, "rb");
+			if (f)
+			{
+				rfclose (f);
+				filestream_delete (name);
+				SV_AutosaveStale ();
+			}
+		}
 		return;
 	}
 

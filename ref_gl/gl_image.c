@@ -1281,7 +1281,15 @@ every disk-backed texture through the new table.
 */
 void GL_UpdateGamma (void)
 {
+	unsigned char	was[256];
+
+	/* (the three cvars read as changed from the moment they are made, and
+	 * again when one is set to what it was: every texture is made anew
+	 * only when the table it is made by is another) */
+	memcpy (was, gammatable, sizeof(was));
 	GL_BuildGammaTable ();
+	if (!memcmp (was, gammatable, sizeof(was)))
+		return;
 	GL_BuildLitPalette ();
 	restore_textures ();
 }

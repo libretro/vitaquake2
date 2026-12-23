@@ -114,7 +114,7 @@ references() { # OpenGL's pictures of the scene, and of the core
    python3 $T/make_pak.py "$WORK/door" door || return 1
    python3 $T/make_pak.py "$WORK/heavy" heavy || return 1
    for film in cin cincut cinheader; do python3 $T/make_pak.py "$WORK/$film" $film || return 1; done
-   for link in linkhost linkjoin linkjoin1 linkidle linkmenu menustart; do python3 $T/make_pak.py "$WORK/$link" $link || return 1; done
+   for link in linkhost linkjoin linkjoin1 linkidle linkmenu menustart hub; do python3 $T/make_pak.py "$WORK/$link" $link || return 1; done
    for game in $GAMES; do
       [ $game = baseq2 ] && continue
       mkdir -p "$WORK/data/$game" "$WORK/save/$game"
@@ -190,6 +190,9 @@ linux() {
    # sounds, as one of the game's does: in play as soon, and the same room)
    check "core on Vulkan: a level of hundreds of textures and sounds is in play as soon" env RHITEST_AUDIO=900 RHITEST_LOAD=50 "$WORK/host_vulkan" "$WORK/core_heavy.rgba" 120 plain "$CORE" "$WORK/heavy/baseq2/pak0.pak"
    check "core on Vulkan: ...and is the same room" same "$WORK/core_vk.rgba" "$WORK/core_heavy.rgba" 960 544 0.5 0.005
+   # (...whose textures go up once: 2500 copies or so with their mip levels,
+   # where the first frame made every one of them anew)
+   check "core on Vulkan: a level's textures are uploaded once" env RHITEST_UPLOADS=3200 "$WORK/host_vulkan" "$WORK/core_once.rgba" 6 plain "$CORE" "$WORK/heavy/baseq2/pak0.pak"
    check "core on Vulkan: the GPU stalled, no frame of play waits for it" env RHITEST_STALL=150:170 RHITEST_AUDIO=900 "$WORK/host_vulkan" "$WORK/core_stall.rgba" 240 plain "$CORE" "$WORK/data/baseq2/pak0.pak"
    check "core on Vulkan: more skipped than there is to record with" env RHITEST_SKIP=7 "$WORK/host_vulkan" "$WORK/core_skip7.rgba" 120 plain "$CORE" "$WORK/data/baseq2/pak0.pak"
    check "core on Vulkan: ...and the room is drawn all the same" same "$WORK/core_vk.rgba" "$WORK/core_skip7.rgba" 960 544 0.5 0.005
@@ -234,6 +237,19 @@ linux() {
    film "one cut short ends and the room follows" cincut 300 900
    film "one with a header that lies is not played" cinheader 300 900
    check "core in software: a level of hundreds of textures and sounds is in play as soon" env RHITEST_AUDIO=900 RHITEST_LOAD=50 "$WORK/host_soft" "$CORE" "$WORK/heavy/baseq2/pak0.pak" 60 960x544 960 544
+   # (a unit of two levels walked back and forth: the autosave slot, kept
+   # up to date with what each change of level wrote and no more, holds
+   # every file the game in progress does, byte for byte)
+   hub() {
+      "$WORK/host_soft" "$CORE" "$WORK/hub/baseq2/pak0.pak" 420 960x544 960 544 || return 1
+      n=0
+      for f in "$WORK"/hub/baseq2/save/current/*; do
+         cmp "$f" "$WORK/hub/baseq2/save/save0/$(basename "$f")" || return 1
+         n=$((n + 1))
+      done
+      [ $n -eq 6 ] && [ "$(ls "$WORK/hub/baseq2/save/save0" | wc -l)" -eq 6 ]
+   }
+   check "core: the autosave slot is the game in progress after levels are changed back and forth" hub
    check "core: reads no clock" no_clock
    check "core: prints nothing itself and ends nothing" no_stdio
    # (two consoles of the core on a link bus, tools/rhitest/host_link.c:
