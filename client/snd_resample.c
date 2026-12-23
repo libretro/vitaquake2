@@ -865,6 +865,49 @@ static const int *dither_run(void)
    return out_dither + ((dither_state >> 16) & (SK_DITHER - SK_RUN - 1));
 }
 
+int S_Limit(int *acc, int frames, int rate, int *state)
+{
+   const int ceiling = SK_CLIP_KNEE << S_ACC_SHIFT;
+   int       g0 = *state, g1, need = S_LIMIT_UNITY, ramp, peak = 0, i, n = frames * 2;
+
+   if (frames <= 0)
+      return 0;
+   for (i = 0; i < n; i++)
+   {
+      const int v = acc[i] < 0 ? -acc[i] : acc[i];
+      if (v > peak)
+         peak = v;
+   }
+   if (peak > ceiling)
+      need = (int)(((long long)ceiling << 16) / peak);
+   if (need < g0)
+   {
+      /* down to what the loudest of it needs, over the first frames */
+      g1   = need;
+      ramp = frames < S_LIMIT_ATTACK ? frames : S_LIMIT_ATTACK;
+   }
+   else
+   {
+      /* up, a frame's share of the way back, and no further than this
+       * frame's own peak allows */
+      int step = (int)(((long long)S_LIMIT_UNITY * 1000 * frames) / ((long long)S_LIMIT_RELEASE_MS * (rate > 0 ? rate : 44100)));
+      g1 = g0 + (step > 0 ? step : 1);
+      if (g1 > need)
+         g1 = need;
+      ramp = frames;
+   }
+   *state = g1;
+   if (g0 == S_LIMIT_UNITY && g1 == S_LIMIT_UNITY)
+      return 0;
+   for (i = 0; i < frames; i++)
+   {
+      const int g = i < ramp ? g0 + (int)(((long long)(g1 - g0) * i) / ramp) : g1;
+      acc[i * 2]     = (int)(((long long)acc[i * 2] * g) >> 16);
+      acc[i * 2 + 1] = (int)(((long long)acc[i * 2 + 1] * g) >> 16);
+   }
+   return 1;
+}
+
 void S_Output16(short *out, const int *acc, int frames, int from, int to)
 {
    int i;

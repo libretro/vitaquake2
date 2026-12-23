@@ -137,6 +137,13 @@ The software renderer draws into the frontend's own framebuffer when it
 lends one, and the mixer paints each frame of sound straight into the
 buffer the frontend is handed.
 
+What is mixed goes through a limiter before it goes out (`S_Limit`): a
+mix over the clipper's knee is turned down as a whole, over a
+millisecond, and let up again over 400 ms. Loud is quieter, never cut
+flat - a firefight with the game's own sounds mixes to more than twice
+full scale. The soft clipper after it only has the limiter's first
+frames to bend. `tools/codectest` checks it.
+
 ## No clock
 
 The core's time is its frames: `retro_run` advances `curtime` by the

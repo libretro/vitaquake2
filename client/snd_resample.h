@@ -66,6 +66,17 @@ int S_StreamPaint(s_stream_t *st, int *acc, int frames, int gain);
 
 /* --- out --- */
 
+/* The limiter: when what is mixed goes over the clipper's knee the whole
+ * mix is turned down, quickly, so that the peak comes out at the knee,
+ * and let up again over S_LIMIT_RELEASE_MS once it is quieter - loud is
+ * turned down, not flattened. A mix that stays under the knee is not
+ * touched. @state: the gain it left off at (S_LIMIT_UNITY to begin
+ * with). Returns whether it changed anything. */
+#define S_LIMIT_UNITY      65536
+#define S_LIMIT_ATTACK     32		/* frames a turn down is spread over */
+#define S_LIMIT_RELEASE_MS 400
+int S_Limit(int *acc, int frames, int rate, int *state);
+
 /* @acc as the frontend takes it, @frames pairs; what is over full scale
  * is bent in to it rather than cut off. @from, @to: a gain over the
  * frames, 256 for none. */

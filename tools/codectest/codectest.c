@@ -431,6 +431,56 @@ static void sound_path(void)
    check(ok, "sound: a gain over a frame fades it evenly, to silence");
 }
 
+/* The limiter (S_Limit): a mix under the clipper's knee is not touched;
+ * one well over full scale comes out with its peaks at the knee and
+ * nothing cut flat; and the gain is let up again once it is quiet. */
+static void sound_limit(void)
+{
+   enum { FRAMES = 735, RATE = 44100 };
+   static int   acc[FRAMES * 2], keep[FRAMES * 2];
+   static short pcm[FRAMES * 2];
+   const int    ceiling = SK_CLIP_KNEE << S_ACC_SHIFT;
+   int          state = S_LIMIT_UNITY, block, i, ok, phase = 0, flat = 0, over = 0, last, blocks;
+
+   for (i = 0; i < FRAMES * 2; i++)
+      acc[i] = keep[i] = (int)(20000.0 * sin(i * 0.05)) * (1 << S_ACC_SHIFT);
+   ok = !S_Limit(acc, FRAMES, RATE, &state) && state == S_LIMIT_UNITY && !memcmp(acc, keep, sizeof(acc));
+   check(ok, "sound: the limiter leaves a mix under the knee as it is");
+
+   /* two and a half times full scale, for a third of a second */
+   ok = 1;
+   for (block = 0; block < 20; block++)
+   {
+      for (i = 0; i < FRAMES; i++, phase++)
+         acc[i * 2] = acc[i * 2 + 1] = (int)(82000.0 * sin(phase * 0.031)) * (1 << S_ACC_SHIFT);
+      S_Limit(acc, FRAMES, RATE, &state);
+      for (i = (block ? 0 : S_LIMIT_ATTACK) * 2; i < FRAMES * 2; i++)
+         if (acc[i] > ceiling + (1 << S_ACC_SHIFT) || acc[i] < -ceiling - (1 << S_ACC_SHIFT))
+            over++;
+      S_Output16(pcm, acc, FRAMES, 256, 256);
+      for (i = 2; i < FRAMES * 2; i += 2)
+         if ((pcm[i] >= 32767 || pcm[i] <= -32767) && pcm[i] == pcm[i - 2])
+            flat++;
+   }
+   check(!over && !flat && state < S_LIMIT_UNITY / 2, "sound: the limiter turns a mix over full scale down to the knee, none of it cut flat");
+
+   /* quiet again: the gain comes back, never down, in the release time */
+   last = state;
+   blocks = 0;
+   while (state < S_LIMIT_UNITY && blocks < 200)
+   {
+      for (i = 0; i < FRAMES * 2; i++)
+         acc[i] = 1000 << S_ACC_SHIFT;
+      S_Limit(acc, FRAMES, RATE, &state);
+      if (state < last)
+         ok = 0;
+      last = state;
+      blocks++;
+   }
+   check(ok && state == S_LIMIT_UNITY && blocks * FRAMES <= RATE * S_LIMIT_RELEASE_MS / 1000 + FRAMES,
+         "sound: the limiter lets the gain up again within its release time");
+}
+
 /* The mixer's loops (client/snd_kernel.h): what is written for SSE2
  * or NEON gives what the plain loop gives, at any length and wherever
  * the accumulator lies. */
@@ -754,6 +804,7 @@ int main(int argc, char **argv)
    jpeg_bad();
    sound_path();
    sound_loops();
+   sound_limit();
    music(argv[1]);
 
    if (failures)

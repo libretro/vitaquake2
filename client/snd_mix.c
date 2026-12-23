@@ -27,6 +27,9 @@ static int		s_declick_left;
  * goes over a frame */
 static int		s_master;
 
+/* The limiter's gain (see S_Limit) */
+static int		s_limit = S_LIMIT_UNITY;
+
 /* Cinematics: their frames at their own rate, resampled as they are
  * mixed. A second and a half at 22 kHz. They come a fourteenth of a
  * second at a time, so nothing is played until RAW_CUSHION_MS of it is
@@ -358,6 +361,7 @@ void S_Render (void *out, int frames, qboolean as_float)
 		if (v->sfx)
 			S_MixVoice (v, frames);
 	S_DeclickApply (&letdown);
+	S_Limit (s_acc, frames, s_rate, &s_limit);
 
 	if (as_float)
 		S_OutputFloat ((float *)out, s_acc, frames, s_master, master);
