@@ -335,6 +335,54 @@ def box_map(mode=''):
             lighting += bytes([40 + index % 100, 60, 90]) * (9 * 9)
             faces.append(struct.pack('<Hhihh4Bi', floor, 0, first_edge, 4, first_info + index % HEAVY_TEXTURES,
                                      0, 255, 255, 255, light_at))
+    # (the panel as a mover with solid of its own - a lift's cage, with a
+    # floor under the player and a roof over them and the player inside its
+    # bounds but in none of its solid; or a door's slab through the player
+    # where they stand, which opens to well above them)
+    panel_model = None
+    if mode in ('cage', 'crush'):
+        slabs = ([((-100.0, -36.0, -64.0), (-28.0, 36.0, -60.0)), ((-100.0, -36.0, 40.0), (-28.0, 36.0, 44.0))]
+                 if mode == 'cage' else [((-80.0, -16.0, -50.0), (-48.0, 16.0, -30.0))])
+
+        def slab_tree(blo, bhi):
+            first_side = len(brushsides)
+            for a in range(3):
+                for s2 in range(2):
+                    n = [0.0, 0.0, 0.0]
+                    n[a] = 1.0 if s2 else -1.0
+                    brushsides.append(struct.pack('<Hh', plane(n, (bhi[a] if s2 else blo[a]) * n[a]), 0))
+            brushes.append(struct.pack('<iii', first_side, 6, 1))
+            leafbrushes.append(len(brushes) - 1)
+            leafs.append(struct.pack('<ihh6h4H', 1, -1, 0, int(blo[0]), int(blo[1]), int(blo[2]),
+                                     int(bhi[0]), int(bhi[1]), int(bhi[2]), 0, 0, len(leafbrushes) - 1, 1))
+            inside = -(len(leafs) - 1 + 1)
+            head = len(nodes)
+            for index in range(6):
+                a, high = index // 2, index % 2
+                n = [0.0, 0.0, 0.0]
+                n[a] = 1.0
+                nxt = head + index + 1 if index < 5 else inside
+                # (in front of a +axis plane is the greater coordinate:
+                # outside past the high face, on the way in past the low)
+                children = (-2, nxt) if high else (nxt, -2)
+                nodes.append(struct.pack('<iii6hHH', plane(n, bhi[a] if high else blo[a]), children[0], children[1],
+                                         int(blo[0]), int(blo[1]), int(blo[2]), int(bhi[0]), int(bhi[1]), int(bhi[2]), 0, 0))
+            return head
+
+        heads = [slab_tree(blo, bhi) for blo, bhi in slabs]
+        head = heads[0]
+        if len(heads) == 2:
+            # (the roof above a level between the two, the floor below it)
+            head = len(nodes)
+            nodes.append(struct.pack('<iii6hHH', plane([0.0, 0.0, 1.0], 0.0), heads[1], heads[0],
+                                     -100, -36, -64, -28, 36, 44, 0, 0))
+        mlo = [min(b[0][i] for b in slabs) for i in range(3)]
+        mhi = [max(b[1][i] for b in slabs) for i in range(3)]
+        panel_model = struct.pack('<9fiii', mlo[0], mlo[1], mlo[2], mhi[0], mhi[1], mhi[2], 0, 0, 0, head, 6, 1)
+        entities = entities.replace(b'{\n"classname" "target_laser"\n"origin" "-64 -100 -30"\n"angle" "90"\n"spawnflags" "3"\n}\n', b'')
+        entities = entities.replace(b'{\n"classname" "func_wall"\n"model" "*1"\n}\n',
+                                    b'{\n"classname" "func_door"\n"model" "*1"\n"angle" "-1"\n"targetname" "lift"\n"lip" "-70"\n}\n')
+        assert b'func_door' in entities
     if mode == 'door':
         # (the panel's colours are looked for as they are: nothing burns
         # the player, so nothing tints the view)
@@ -355,8 +403,8 @@ def box_map(mode=''):
         b''.join(struct.pack('<i', e) for e in surfedges),
         # (the panel's head "node" is the room's leaf: nothing to walk into)
         struct.pack('<9fiii', -144, -144, -80, 144, 144, 80, 0, 0, 0, 0, 0, 6)
-        + struct.pack('<9fiii', panel_x - 1, panel_lo[0], panel_lo[1], panel_x + 1, panel_hi[0], panel_hi[1],
-                      0, 0, 0, -2, 6, 1),
+        + (panel_model or struct.pack('<9fiii', panel_x - 1, panel_lo[0], panel_lo[1], panel_x + 1, panel_hi[0], panel_hi[1],
+                                      0, 0, 0, -2, 6, 1)),
         b''.join(brushes),
         b''.join(brushsides),
         b'',
@@ -474,6 +522,10 @@ def main():
              # (the room with the blaster fired at its wall: the sparks are
              # where the engine's random numbers put them, on any platform)
              'fire': b'map box;+attack',
+             # (saved and loaded where a mover is about the player: the
+             # position before, the load, the position after, and a step)
+             'cage': b'map box;w100;viewpos;save mover;w10;load mover;w100;viewpos;+forward;w100;viewpos',
+             'crush': b'map box;w100;viewpos;+forward;w100;viewpos;-forward;save mover;w10;load mover;w100;viewpos;+forward;w100;viewpos',
              # (the room, and then an error nothing can go on after)
              'fatal': b'map box;w10;w10;error rhitest-fatal',
              # (what the game starts with: a film as a demo, behind which

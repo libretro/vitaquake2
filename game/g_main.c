@@ -381,53 +381,18 @@ ExitLevel(void)
 }
 
 /*
- * True only when two boxes interpenetrate by more than a small margin on every
- * axis - i.e. one is genuinely embedded in the other, not merely resting on a
- * face. A client riding on a platform touches its top but does not penetrate,
- * so it is not treated as embedded.
+ * Whether the client stands in the mover's own solid: a box trace of no
+ * length from where it is starts solid in it. (The mover's bounds say
+ * nothing of that - a lift is a cage, and whoever rides it is inside its
+ * bounds on every axis.)
  */
 static qboolean
-Load_BoxesEmbedded(vec3_t amin, vec3_t amax, vec3_t bmin, vec3_t bmax)
+Load_ClientInMover(edict_t *cl, edict_t *m)
 {
-	float lo, hi;
-	int j;
+	trace_t tr;
 
-	for (j = 0; j < 3; j++)
-	{
-		lo = (amin[j] > bmin[j]) ? amin[j] : bmin[j];
-		hi = (amax[j] < bmax[j]) ? amax[j] : bmax[j];
-
-		if ((hi - lo) <= 4.0f)
-		{
-			return false;
-		}
-	}
-
-	return true;
-}
-
-/*
- * Returns true when the two boxes overlap at all (touching counts).
- */
-static qboolean
-Load_BoxesOverlap(vec3_t amin, vec3_t amax, vec3_t bmin, vec3_t bmax)
-{
-	if ((amin[0] > bmax[0]) || (amax[0] < bmin[0]))
-	{
-		return false;
-	}
-
-	if ((amin[1] > bmax[1]) || (amax[1] < bmin[1]))
-	{
-		return false;
-	}
-
-	if ((amin[2] > bmax[2]) || (amax[2] < bmin[2]))
-	{
-		return false;
-	}
-
-	return true;
+	tr = gi.trace(cl->s.origin, cl->mins, cl->maxs, cl->s.origin, cl, MASK_PLAYERSOLID);
+	return (tr.startsolid || tr.allsolid) && (tr.ent == m);
 }
 
 /*
@@ -440,9 +405,10 @@ Load_BoxesOverlap(vec3_t amin, vec3_t amax, vec3_t bmin, vec3_t bmax)
  * mover itself has clear rest positions (open / closed). Snap any such mover to
  * whichever endpoint frees the embedded client so the level resumes cleanly.
  *
- * The detection requires genuine embedding (not a rider resting on a surface),
- * and a snap is only taken to an endpoint that demonstrably clears every
- * client, so a normal load - and a legitimately ridden platform - is untouched.
+ * The detection is by the mover's brushes, not its bounds: a client is in
+ * its solid or is not (a rider in a lift's cage is not, and that lift is
+ * left where it was saved). A snap is only taken to an endpoint that, tried,
+ * has no client in the mover's solid.
  */
 void
 Load_FreeStuckMovers(void)
@@ -450,7 +416,7 @@ Load_FreeStuckMovers(void)
 	extern void door_go_down(edict_t *self); /* g_func.c: door auto-close think */
 	int i, c, k, chosen;
 	edict_t *m, *cl;
-	vec3_t relmin, relmax, cand[2], tmin, tmax;
+	vec3_t cand[2], was;
 	qboolean hit, clears;
 
 	for (i = (int)maxclients->value + 1; i < globals.num_edicts; i++)
@@ -468,8 +434,7 @@ Load_FreeStuckMovers(void)
 		{
 			cl = &g_edicts[c];
 
-			if (cl->inuse && cl->client &&
-				Load_BoxesEmbedded(m->absmin, m->absmax, cl->absmin, cl->absmax))
+			if (cl->inuse && cl->client && Load_ClientInMover(cl, m))
 			{
 				hit = true;
 				break;
@@ -481,26 +446,24 @@ Load_FreeStuckMovers(void)
 			continue;
 		}
 
-		/* brush bbox relative to the mover's current s.origin */
-		VectorSubtract(m->absmin, m->s.origin, relmin);
-		VectorSubtract(m->absmax, m->s.origin, relmax);
 		VectorCopy(m->moveinfo.end_origin, cand[0]);   /* open   */
 		VectorCopy(m->moveinfo.start_origin, cand[1]); /* closed */
+		VectorCopy(m->s.origin, was);
 
 		chosen = -1;
 
 		for (k = 0; (k < 2) && (chosen < 0); k++)
 		{
-			VectorAdd(relmin, cand[k], tmin);
-			VectorAdd(relmax, cand[k], tmax);
+			/* the mover tried there */
+			VectorCopy(cand[k], m->s.origin);
+			gi.linkentity(m);
 			clears = true;
 
 			for (c = 1; c <= (int)maxclients->value; c++)
 			{
 				cl = &g_edicts[c];
 
-				if (cl->inuse && cl->client &&
-					Load_BoxesOverlap(tmin, tmax, cl->absmin, cl->absmax))
+				if (cl->inuse && cl->client && Load_ClientInMover(cl, m))
 				{
 					clears = false;
 					break;
@@ -513,11 +476,16 @@ Load_FreeStuckMovers(void)
 			}
 		}
 
+		VectorCopy(was, m->s.origin);
+		gi.linkentity(m);
+
 		if (chosen < 0)
 		{
 			continue; /* neither endpoint frees the client; leave it be */
 		}
 
+		gi.dprintf("%s moved clear of a player in it as the game was loaded\n",
+				m->classname ? m->classname : "mover");
 		VectorCopy(cand[chosen], m->s.origin);
 		VectorClear(m->velocity);
 		m->moveinfo.state = (chosen == 0) ? 0 /* STATE_TOP */ : 1 /* STATE_BOTTOM */;

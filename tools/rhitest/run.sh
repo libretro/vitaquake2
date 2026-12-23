@@ -113,6 +113,26 @@ menu_load() { # menu_load RUN DIR: RUN DIR FRAMES... runs host_soft on $WORK/DIR
    [ -n "$walked" ] && [ "$walked" != "$stood" ] || { echo "the player did not move: $walked"; return 1; }
 }
 
+# (a game saved with a mover about the player, and loaded. A lift's cage
+# has its rider inside its bounds and in none of its solid: it is where it
+# was saved, and so is the rider. A door's slab with the player in its
+# solid is moved to where it is open, said so once, and the player, who
+# could not take a step before, walks)
+mover_load() { # mover_load RUN DIR: RUN DIR FRAMES... runs host_soft on $WORK/DIR's data
+   python3 $T/make_pak.py "$WORK/$2" cage || return 1
+   out=$(RHITEST_VERBOSE=1; export RHITEST_VERBOSE; $1 $2 700 960x544 960 544 2>&1)
+   at=$(echo "$out" | grep -a -o "(-\?[0-9]* -\?[0-9]* -\?[0-9]*) : " | tr '\n' ' ')
+   set -- "$1" "$2" $(echo "$at" | sed 's/) : /)/g; s/ //g; s/)(/) (/g')
+   [ $# -eq 5 ] && [ "$3" = "$4" ] && [ "$4" != "$5" ] || { echo "a lift's rider was moved by the load: $at"; return 1; }
+   echo "$out" | grep -a -q "moved clear" && { echo "a lift was taken from under its rider"; return 1; }
+   python3 $T/make_pak.py "$WORK/$2" crush || return 1
+   out=$(RHITEST_VERBOSE=1; export RHITEST_VERBOSE; $1 $2 700 960x544 960 544 2>&1)
+   at=$(echo "$out" | grep -a -o "(-\?[0-9]* -\?[0-9]* -\?[0-9]*) : " | tr '\n' ' ')
+   n=$(echo "$out" | grep -a -c "moved clear")
+   set -- "$1" "$2" $(echo "$at" | sed 's/) : /)/g; s/ //g; s/)(/) (/g')
+   [ $# -eq 6 ] && [ "$3" = "$4" ] && [ "$5" != "$6" ] && [ "$n" -eq 1 ] || { echo "a door's slab in the player: $at, moved clear $n times"; return 1; }
+}
+
 shaders() {
    cc -std=c89 -pedantic -Wall -Wextra -Werror -Wno-long-long -Itools/shadergen tools/shadergen/shadergen.c \
       tools/shadergen/spirv_gen.c tools/shadergen/dxbc_gen.c tools/shadergen/dxil_gen.c -o "$WORK/shadergen" || { fails=$((fails + 1)); return; }
@@ -318,6 +338,7 @@ linux() {
    check "core: a button runs its command when pressed and when let go, and none while left alone" keyup
    soft_in() { dir=$1; shift; "$WORK/host_soft" "$CORE" "$WORK/$dir/baseq2/pak0.pak" "$@"; }
    check "core: a game loaded from the menu over the opening film is played, not paused under a menu" menu_load soft_in attract
+   check "core: a game loaded on a lift has the lift; a door's slab in the player is moved clear" mover_load soft_in mover
    check "core: reads no clock" no_clock
    check "core: prints nothing itself and ends nothing" no_stdio
    check "core: its random numbers are its own" no_libc_rand
@@ -432,6 +453,7 @@ windows() {
    check "core in software: a resolution above its limit is brought down" ws 60 3840x2160 1920 1200
    wsoft_in() { dir=$1; shift; ( cd "$WORK" && timeout 600 "$WINE" host_soft.exe "Z:$WORK/core.dll" "Z:$WORK/$dir/baseq2/pak0.pak" "$@" ); }
    check "core: a game loaded from the menu over the opening film is played, not paused under a menu" menu_load wsoft_in attract_win
+   check "core: a game loaded on a lift has the lift; a door's slab in the player is moved clear" mover_load wsoft_in mover_win
    wsnd() { RHITEST_AUDIO=900 ws "$@"; }
    check "core's sound: ten seconds without a click, to the frame" wsnd 600 960x544 960 544
    wfilm() { ( cd "$WORK" && RHITEST_AUDIO=$3 timeout 600 "$WINE" host_soft.exe "Z:$WORK/core.dll" "Z:$WORK/$1/baseq2/pak0.pak" $2 960x544 960 544 ); }

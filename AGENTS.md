@@ -220,6 +220,17 @@ is another (`svc_reconnect`), not when the new one is first read.
 `tools/rhitest/run.sh` loads a game from the menu over the opening film
 with the pad and fails when the player then cannot walk.
 
+## A loaded game is the game that was saved
+
+`Load_FreeStuckMovers` (game/g_main.c) moves a door clear of a player
+caught in it when a level is loaded. It goes by the mover's brushes - a
+box trace of no length that starts solid in that mover - never by its
+bounds: a lift is a cage, and its rider is inside its bounds on every
+axis and in none of its solid. Taking the lift for a door sent it to the
+top of its shaft and left the rider at the bottom.
+`tools/rhitest/run.sh` saves and loads in a lift's cage and in a door's
+slab.
+
 ## Link play
 
 Two or more consoles of this core that a frontend runs in one session
