@@ -205,6 +205,19 @@ alone while the slot is known to hold the rest (`SV_UpdateAutosave`);
 anything else that empties or fills `save/current` or `save0` makes the
 next one a whole copy (`SV_AutosaveStale`).
 
+## Keyboard and mouse
+
+With the "Keyboard + Mouse" device the whole keyboard goes to the engine,
+key for key (`kb_send_keys`, libretro.c): the console and the menus'
+fields are typed in, the number keys are the weapons, and the game's own
+key menu binds what is pressed. The game's default keys are bound, with
+the mouse's buttons and wheel, and the "Keyboard Mapping" options - the
+key of each action - on top. In a menu the mapped keys are the cursor,
+select and back; the wheel is the cursor there and pages the console.
+What the mouse moved in a frame is that much of a turn at any frame
+rate, and turns nothing behind a menu. `tools/rhitest/run.sh` types,
+picks a weapon, turns the wheel, walks and opens the menu.
+
 ## A move is no shorter than it works at
 
 The core runs at any of the frame rates its option offers, to 600 a

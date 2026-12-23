@@ -181,6 +181,30 @@ static int16_t RETRO_CALLCONV input_state(unsigned port, unsigned device, unsign
       sscanf(getenv("RHITEST_STICK"), "%u:%u", &at, &held);
       return (runs >= at && runs < at + held) ? -32767 : 0;
    }
+   /* RHITEST_KEYS="run:key[:runs],...": a key of the keyboard (a RETROK_
+    * number) held from that run on; RHITEST_MOUSE the same for the mouse
+    * (a RETRO_DEVICE_ID_MOUSE_ number: a button, or the wheel a notch).
+    * With either, the first port is given a keyboard and mouse. */
+   if (!port && (device == RETRO_DEVICE_KEYBOARD || device == RETRO_DEVICE_MOUSE))
+   {
+      const char *keys = getenv(device == RETRO_DEVICE_KEYBOARD ? "RHITEST_KEYS" : "RHITEST_MOUSE");
+      while (keys && *keys)
+      {
+         unsigned at = (unsigned)strtoul(keys, (char **)&keys, 10);
+         unsigned key = 0, held = 3;
+         if (*keys == ':')
+            key = (unsigned)strtoul(keys + 1, (char **)&keys, 10);
+         if (*keys == ':')
+            held = (unsigned)strtoul(keys + 1, (char **)&keys, 10);
+         if (key == id && runs >= at && runs < at + held)
+            return 1;
+         if (*keys == ',')
+            keys++;
+         else
+            break;
+      }
+      return 0;
+   }
    if (!script || port || device != RETRO_DEVICE_JOYPAD)
       return 0;
    while (*script)
@@ -258,6 +282,13 @@ int main(int argc, char **argv)
    {
       fprintf(stderr, "host_soft: the core did not load %s\n", argv[2]);
       return 1;
+   }
+   if (getenv("RHITEST_KEYS") || getenv("RHITEST_MOUSE"))
+   {
+      void (RETRO_CALLCONV *port_device)(unsigned, unsigned) = NULL;
+      *(void **)&port_device = CORE_SYM(lib, "retro_set_controller_port_device");
+      if (port_device)
+         port_device(0, RETRO_DEVICE_KEYBOARD);
    }
    for (i = 0; i < count; i++)
    {

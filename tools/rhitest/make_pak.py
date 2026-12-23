@@ -533,6 +533,9 @@ def main():
              # (the Options menu up over the room: run.sh turns "always run"
              # on with the pad, and the variable says what it is after)
              'autorun': b'map box;w10;menu_options;w100;w100;cl_run',
+             # (the room, for the keyboard and mouse: run.sh types in the
+             # console, presses a weapon's number and turns the wheel)
+             'keyboard': b'map box',
              # (the room, and then an error nothing can go on after)
              'fatal': b'map box;w10;w10;error rhitest-fatal',
              # (what the game starts with: a film as a demo, behind which

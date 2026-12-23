@@ -363,6 +363,42 @@ linux() {
       grep -a -q '"cl_run" is "1"' "$WORK/autorun.txt" && grep -a -q "the core set vitaquakeii_cl_run to enabled" "$WORK/autorun.txt"
    }
    check "core: always run is turned on from the Options menu, and the frontend's option with it" autorun
+   # (keyboard and mouse: the console is typed in, a number key is its
+   # weapon, the wheel is what it is bound to, W walks, and Escape is the
+   # menu)
+   keyboard() {
+      python3 $T/make_pak.py "$WORK/keyboard" keyboard || return 1
+      keys=; at=60
+      type_keys() { # type_keys TEXT...: each word's letters, a space between words
+         first_word=1
+         for word in "$@"; do
+            [ -n "$first_word" ] || { keys="$keys$at:32:2,"; at=$((at + 4)); }
+            first_word=
+            rest=$word
+            while [ -n "$rest" ]; do
+               char=${rest%"${rest#?}"}; rest=${rest#?}
+               keys="$keys$at:$(printf '%d' "'$char"):2,"; at=$((at + 4))
+            done
+         done
+      }
+      key() { keys="$keys$at:$1:${2:-2},"; at=$((at + ${2:-2} + 4)); }
+      key 96; type_keys echo kbok; key 13                     # ` echo kbok Enter
+      type_keys bind mwheeldown rhiw; key 13; key 96          # ...and the console away
+      key 51                                                  # 3
+      wheel=$at; at=$((at + 8))
+      key 119 30                                              # W, half a second
+      key 96; type_keys viewpos; key 13; key 96
+      key 27                                                  # Escape
+      RHITEST_VERBOSE=1 RHITEST_KEYS="${keys%,}" RHITEST_MOUSE="$wheel:5:1" "$WORK/host_soft" "$CORE" "$WORK/keyboard/baseq2/pak0.pak" $((at + 30)) 960x544 960 544 > "$WORK/keyboard.txt" 2>&1 || { tail -3 "$WORK/keyboard.txt"; return 1; }
+      grep -a -q "^kbok" "$WORK/keyboard.txt" || { echo "nothing typed in the console was run"; return 1; }
+      grep -a -q "Super Shotgun" "$WORK/keyboard.txt" || { echo "the 3 key is not its weapon"; return 1; }
+      # (a word the game does not know is said: "unnamed: rhiw", once)
+      [ "$(grep -a -c ': rhiw' "$WORK/keyboard.txt")" -eq 1 ] || { echo "a notch of the wheel is not one press of what it is bound to"; return 1; }
+      x=$(grep -a -o "(-\?[0-9]* -\?[0-9]* -\?[0-9]*) : " "$WORK/keyboard.txt" | tail -1 | tr -d '():' | cut -d' ' -f1)
+      [ -n "$x" ] && [ "$x" -gt -40 ] || { echo "W did not walk: at x $x"; return 1; }
+      grep -a -q "m_main_game" "$WORK/keyboard.txt" || { echo "Escape did not bring the menu up"; return 1; }
+   }
+   check "core: keyboard and mouse - console, weapon keys, wheel, walking, menu" keyboard
    soft_in() { dir=$1; shift; "$WORK/host_soft" "$CORE" "$WORK/$dir/baseq2/pak0.pak" "$@"; }
    check "core: a game loaded from the menu over the opening film is played, not paused under a menu" menu_load soft_in attract
    check "core: a game loaded on a lift has the lift; a door's slab in the player is moved clear" mover_load soft_in mover

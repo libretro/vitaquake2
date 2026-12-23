@@ -458,6 +458,40 @@ static const input_kb_key_t input_kb_keys[] = {
 
 static const input_kb_key_t **input_kb_keys_hash_map = NULL;
 
+/* The game's own keys, as its default.cfg has them (less the keys of
+ * looking up and down, which the mouse does), with the mouse's buttons
+ * and wheel */
+static const struct { const char *keyname; const char *command; } input_defaults_kb[] = {
+   { "1", "use Blaster" },          { "2", "use Shotgun" },
+   { "3", "use Super Shotgun" },    { "4", "use Machinegun" },
+   { "5", "use Chaingun" },         { "6", "use Grenade Launcher" },
+   { "7", "use Rocket Launcher" },  { "8", "use HyperBlaster" },
+   { "9", "use Railgun" },          { "0", "use BFG10K" },
+   { "g", "use grenades" },         { "b", "use rebreather" },
+   { "i", "use invulnerability" },  { "p", "use power shield" },
+   { "h", "wave 0" },               { "j", "wave 1" },
+   { "k", "wave 2" },               { "l", "wave 3" },
+   { "u", "wave 4" },
+   { "UPARROW", "+forward" },       { "DOWNARROW", "+back" },
+   { "LEFTARROW", "+left" },        { "RIGHTARROW", "+right" },
+   { "ALT", "+strafe" },            { ",", "+moveleft" },
+   { ".", "+moveright" },           { "c", "+movedown" },
+   { "CTRL", "+attack" },           { "SHIFT", "+speed" },
+   { "SPACE", "+moveup" },          { "END", "centerview" },
+   { "TAB", "inven" },              { "ENTER", "invuse" },
+   { "[", "invprev" },              { "]", "invnext" },
+   { "BACKSPACE", "invdrop" },      { "/", "weapnext" },
+   { "PAUSE", "pause" },            { "t", "messagemode" },
+   { "F1", "cmd help" },            { "F2", "menu_savegame" },
+   { "F3", "menu_loadgame" },       { "F4", "menu_keys" },
+   { "F6", "save quick" },          { "F9", "load quick" },
+   { "=", "sizeup" },               { "-", "sizedown" },
+   { "MOUSE1", "+attack" },         { "MOUSE2", "+moveup" },
+   { "MOUSE3", "weapnext" },
+   { "MWHEELUP", "weapprev" },      { "MWHEELDOWN", "weapnext" },
+};
+#define INPUT_DEFAULTS_KB_LEN (sizeof(input_defaults_kb) / sizeof(input_defaults_kb[0]))
+
 static const input_bind_t input_binds_kb[] = {
    [KB_KEY_UP]             = { "UPARROW",    K_UPARROW,    "+forward" },
    [KB_KEY_DOWN]           = { "DOWNARROW",  K_DOWNARROW,  "+back" },
@@ -476,11 +510,6 @@ static const input_bind_t input_binds_kb[] = {
    [KB_KEY_RUN]            = { "AUX9",       K_AUX9,       "+speed" },
    [KB_KEY_JUMP]           = { "AUX10",      K_AUX10,      "+moveup" },
    [KB_KEY_CROUCH]         = { "AUX11",      K_AUX11,      "+movedown" },
-   /* Note: Attack is mapped to the left mouse button,
-    * not the keyboard, but we still have to bind the
-    * attack command and this is the most sensible
-    * place to do it... */
-   [KB_KEY_LAST]           = { "AUX12",      K_AUX12,      "+attack" },
 };
 #define INPUT_BINDS_KB_LEN (sizeof(input_binds_kb) / sizeof(input_binds_kb[0]))
 
@@ -547,6 +576,8 @@ static void update_kb_mapping(void)
    }
 }
 
+static int kb_quake_key(unsigned id);
+
 static void set_input_binds(void)
 {
    const input_bind_t *input_binds;
@@ -556,14 +587,34 @@ static void set_input_binds(void)
 
    if (quake_input_device == RETRO_DEVICE_KEYBOARD)
    {
-      input_binds     = input_binds_kb;
-      input_binds_len = INPUT_BINDS_KB_LEN;
+      /* The game's own keys (its default.cfg), and on top of them the
+       * key of each action of the "Keyboard Mapping" options. As text for
+       * the command buffer, like the pad's: what is bound is the last
+       * word after the config files. (A key whose name the command line
+       * would take apart - ; and " - is bound in place.) */
+      Cbuf_AddText("unbindall\n");
+      for (i = 0; i < INPUT_DEFAULTS_KB_LEN; i++)
+      {
+         snprintf(buf, sizeof(buf), "bind %s \"%s\"\n",
+               input_defaults_kb[i].keyname, input_defaults_kb[i].command);
+         Cbuf_AddText(buf);
+      }
+      for (i = 0; i < KB_KEY_LAST; i++)
+      {
+         const int key = kb_quake_key(input_kb_map[i]);
+         if (!key || !input_binds_kb[i].command[0])
+            continue;
+         if (key == ';' || key == '"')
+            continue;
+         snprintf(buf, sizeof(buf), "bind %s \"%s\"\n",
+               Key_KeynumToString(key), input_binds_kb[i].command);
+         Cbuf_AddText(buf);
+      }
+      return;
    }
-   else
-   {
-      input_binds     = input_binds_pad;
-      input_binds_len = INPUT_BINDS_PAD_LEN;
-   }
+
+   input_binds     = input_binds_pad;
+   input_binds_len = INPUT_BINDS_PAD_LEN;
 
    Cbuf_AddText("unbindall\n");
 
@@ -1425,9 +1476,177 @@ void retro_set_controller_port_device(unsigned port, unsigned device)
 
 #define SET_BOUND_KEY_PAD(ret, id) Sys_SetKeys(input_binds_pad[id].keynum, (ret & (1 << id)) ? 1 : 0)
 
-#define SET_BOUND_KEY_KB(id)              \
-   Sys_SetKeys(input_binds_kb[id].keynum, \
-         input_cb(0, RETRO_DEVICE_KEYBOARD, 0, input_kb_map[id]) ? 1 : 0)
+/* ------------------------------------------------------------------ */
+/* Keyboard and mouse                                                    */
+/* ------------------------------------------------------------------ */
+
+/* The whole keyboard goes to the engine, key for key, as on the machine
+ * the game was written for: the console is typed in, the number keys are
+ * the weapons, and what the game's own key menu binds is bound. The
+ * "Keyboard Mapping" options stay what they were - the key of each action
+ * - and are put on top of the game's own binds (set_input_binds).
+ *
+ * The frontend's keys are read as held or not every frame; a press is the
+ * frame one goes down. A key held where text is typed comes again after
+ * KB_REPEAT_DELAY ms and then every KB_REPEAT_RATE (the engine takes that
+ * from Backspace and the paging keys and from no other). */
+#define KB_REPEAT_DELAY 400
+#define KB_REPEAT_RATE  40
+
+/* The engine's key for a frontend's, 0 for one it has none for */
+static int kb_quake_key(unsigned id)
+{
+   static const unsigned char keypad[] = {
+      K_KP_INS, K_KP_END, K_KP_DOWNARROW, K_KP_PGDN, K_KP_LEFTARROW,
+      K_KP_5, K_KP_RIGHTARROW, K_KP_HOME, K_KP_UPARROW, K_KP_PGUP };
+
+   if (id >= RETROK_SPACE && id <= RETROK_z)
+      return (int)id;            /* (what prints: the same in both) */
+   if (id >= RETROK_KP0 && id <= RETROK_KP9)
+      return keypad[id - RETROK_KP0];
+   if (id >= RETROK_F1 && id <= RETROK_F12)
+      return K_F1 + (int)(id - RETROK_F1);
+   switch (id)
+   {
+      case RETROK_BACKSPACE:   return K_BACKSPACE;
+      case RETROK_TAB:         return K_TAB;
+      case RETROK_RETURN:      return K_ENTER;
+      case RETROK_PAUSE:       return K_PAUSE;
+      case RETROK_ESCAPE:      return K_ESCAPE;
+      case RETROK_DELETE:      return K_DEL;
+      case RETROK_KP_PERIOD:   return K_KP_DEL;
+      case RETROK_KP_DIVIDE:   return K_KP_SLASH;
+      case RETROK_KP_MULTIPLY: return '*';
+      case RETROK_KP_MINUS:    return K_KP_MINUS;
+      case RETROK_KP_PLUS:     return K_KP_PLUS;
+      case RETROK_KP_ENTER:    return K_KP_ENTER;
+      case RETROK_KP_EQUALS:   return '=';
+      case RETROK_UP:          return K_UPARROW;
+      case RETROK_DOWN:        return K_DOWNARROW;
+      case RETROK_RIGHT:       return K_RIGHTARROW;
+      case RETROK_LEFT:        return K_LEFTARROW;
+      case RETROK_INSERT:      return K_INS;
+      case RETROK_HOME:        return K_HOME;
+      case RETROK_END:         return K_END;
+      case RETROK_PAGEUP:      return K_PGUP;
+      case RETROK_PAGEDOWN:    return K_PGDN;
+      case RETROK_LSHIFT:
+      case RETROK_RSHIFT:      return K_SHIFT;
+      case RETROK_LCTRL:
+      case RETROK_RCTRL:       return K_CTRL;
+      case RETROK_LALT:
+      case RETROK_RALT:        return K_ALT;
+      default:                 break;
+   }
+   return 0;
+}
+
+/* The key a press of @id is for the engine, where the keys go now. In a
+ * menu the keys of the mapping options are what they have always been
+ * there - the four directions, select, back - unless the menu is waiting
+ * for a key to bind; the "show menu" key is Escape everywhere; anything
+ * else is itself - and so is every key while a field of text is under
+ * the menu's cursor, where they are its letters. */
+static int kb_key_now(unsigned id)
+{
+   extern int      key_waiting;
+   extern qboolean menu_cursor_in_field;
+   unsigned        type;
+
+   if (cls.key_dest == key_console || cls.key_dest == key_message || key_waiting == -1
+         || (cls.key_dest == key_menu && menu_cursor_in_field && id != RETROK_ESCAPE))
+      return kb_quake_key(id);
+   for (type = 0; type < KB_KEY_LAST; type++)
+   {
+      if (input_kb_map[type] != id)
+         continue;
+      if (type == KB_KEY_MENU_SHOW)
+         return K_ESCAPE;
+      if (cls.key_dest != key_menu)
+         break;
+      switch (type)
+      {
+         case KB_KEY_UP:          return K_UPARROW;
+         case KB_KEY_DOWN:        return K_DOWNARROW;
+         case KB_KEY_LEFT:        return K_LEFTARROW;
+         case KB_KEY_RIGHT:       return K_RIGHTARROW;
+         case KB_KEY_MENU_SELECT: return K_ENTER;
+         case KB_KEY_MENU_CANCEL: return K_ESCAPE;
+         default:                 break;
+      }
+   }
+   return kb_quake_key(id);
+}
+
+static void kb_send_keys(void)
+{
+   /* (per frontend key: the engine's key it went down as, and when it
+    * next comes again) */
+   static unsigned char sent[RETROK_LAST];
+   static int           again[RETROK_LAST];
+   static unsigned char buttons[5];
+   static const struct { unsigned id; int key; } mouse[5] = {
+      { RETRO_DEVICE_ID_MOUSE_LEFT,     K_MOUSE1 },
+      { RETRO_DEVICE_ID_MOUSE_RIGHT,    K_MOUSE2 },
+      { RETRO_DEVICE_ID_MOUSE_MIDDLE,   K_MOUSE3 },
+      { RETRO_DEVICE_ID_MOUSE_BUTTON_4, K_MOUSE4 },
+      { RETRO_DEVICE_ID_MOUSE_BUTTON_5, K_MOUSE5 } };
+   size_t   i;
+   int      wheel;
+
+   for (i = 0; i < INPUT_KB_KEYS_LEN; i++)
+   {
+      const unsigned id   = input_kb_keys[i].id;
+      const bool     down = id < RETROK_LAST && input_cb(0, RETRO_DEVICE_KEYBOARD, 0, id);
+
+      if (id >= RETROK_LAST)
+         continue;
+      if (down && !sent[id])
+      {
+         const int key = kb_key_now(id);
+         if (!key)
+            continue;
+         sent[id]  = (unsigned char)key;
+         again[id] = curtime + KB_REPEAT_DELAY;
+         Key_Event(key, true, curtime);
+      }
+      else if (!down && sent[id])
+      {
+         Key_Event(sent[id], false, curtime);
+         sent[id] = 0;
+      }
+      else if (down && cls.key_dest != key_game && curtime - again[id] >= 0)
+      {
+         again[id] = curtime + KB_REPEAT_RATE;
+         Key_Event(sent[id], true, curtime);
+      }
+   }
+
+   for (i = 0; i < 5; i++)
+   {
+      const bool down = input_cb(0, RETRO_DEVICE_MOUSE, 0, mouse[i].id) != 0;
+      if (down != (buttons[i] != 0))
+      {
+         buttons[i] = down;
+         Key_Event(mouse[i].key, down, curtime);
+      }
+   }
+
+   /* The wheel: a turn is a key pressed and let go. In a menu it is the
+    * cursor, in the console it pages back and forth. */
+   wheel = (input_cb(0, RETRO_DEVICE_MOUSE, 0, RETRO_DEVICE_ID_MOUSE_WHEELUP) ? 1 : 0)
+         - (input_cb(0, RETRO_DEVICE_MOUSE, 0, RETRO_DEVICE_ID_MOUSE_WHEELDOWN) ? 1 : 0);
+   if (wheel)
+   {
+      int key = wheel > 0 ? K_MWHEELUP : K_MWHEELDOWN;
+      if (cls.key_dest == key_menu)
+         key = wheel > 0 ? K_UPARROW : K_DOWNARROW;
+      else if (cls.key_dest == key_console)
+         key = wheel > 0 ? K_PGUP : K_PGDN;
+      Key_Event(key, true, curtime);
+      Key_Event(key, false, curtime);
+   }
+}
 
 void Sys_SendKeyEvents (void)
 {
@@ -1442,39 +1661,7 @@ void Sys_SendKeyEvents (void)
       return;
 
    if (quake_input_device == RETRO_DEVICE_KEYBOARD)
-   {
-      /* Keyboard input */
-      SET_BOUND_KEY_KB(KB_KEY_UP);
-      SET_BOUND_KEY_KB(KB_KEY_DOWN);
-      SET_BOUND_KEY_KB(KB_KEY_LEFT);
-      SET_BOUND_KEY_KB(KB_KEY_RIGHT);
-      SET_BOUND_KEY_KB(KB_KEY_MENU_SHOW);
-      SET_BOUND_KEY_KB(KB_KEY_MENU_SELECT);
-      SET_BOUND_KEY_KB(KB_KEY_MENU_CANCEL);
-      SET_BOUND_KEY_KB(KB_KEY_HELP);
-      SET_BOUND_KEY_KB(KB_KEY_INVENTORY_SHOW);
-      SET_BOUND_KEY_KB(KB_KEY_INVENTORY_PREV);
-      SET_BOUND_KEY_KB(KB_KEY_INVENTORY_NEXT);
-      SET_BOUND_KEY_KB(KB_KEY_INVENTORY_USE);
-      SET_BOUND_KEY_KB(KB_KEY_INVENTORY_DROP);
-      SET_BOUND_KEY_KB(KB_KEY_WEAPON_NEXT);
-      SET_BOUND_KEY_KB(KB_KEY_RUN);
-      SET_BOUND_KEY_KB(KB_KEY_JUMP);
-      SET_BOUND_KEY_KB(KB_KEY_CROUCH);
-
-      /* Tilde / backquote toggles the console. The console key is hardcoded in
-       * the engine (Key_Event), so feed Quake key '`' directly here -
-       * independent of the remappable action binds - whenever the keyboard
-       * device is active. Key_Event's autorepeat suppression debounces it to
-       * one toggle per physical press. */
-      Sys_SetKeys('`',
-            input_cb(0, RETRO_DEVICE_KEYBOARD, 0, RETROK_BACKQUOTE) ? 1 : 0);
-
-      /* Mouse input */
-      Sys_SetKeys(input_binds_kb[KB_KEY_LAST].keynum,
-            input_cb(0, RETRO_DEVICE_MOUSE, 0, RETRO_DEVICE_ID_MOUSE_LEFT) ?
-            1 : 0);
-   }
+      kb_send_keys();
    else
    {
       if (libretro_supports_bitmasks)
@@ -3669,19 +3856,26 @@ void IN_Move (usercmd_t *cmd)
       mx = input_cb(0, RETRO_DEVICE_MOUSE, 0, RETRO_DEVICE_ID_MOUSE_X);
       my = input_cb(0, RETRO_DEVICE_MOUSE, 0, RETRO_DEVICE_ID_MOUSE_Y);
 
+      /* (what the mouse moved in this frame is that much of a turn at
+       * any frame rate: a frame half as long holds half the movement
+       * already) */
       mx_delta = 0.03f * ((float)sensitivity->value *
-            ((float)mx + (float)mx_prev) * 0.5f) /
-         ((float)framerate / 60.0f);
+            ((float)mx + (float)mx_prev) * 0.5f);
       my_delta = 0.03f * ((float)sensitivity->value *
-            ((float)my + (float)my_prev) * 0.5f) /
-         ((float)framerate / 60.0f);
+            ((float)my + (float)my_prev) * 0.5f);
 
-      if (enable_opengl && gl_xflip->value)
-         cl.viewangles[YAW] += mx_delta;
-      else
-         cl.viewangles[YAW] -= mx_delta;
+      /* (...and turns the view in the game, not behind a menu or the
+       * console) */
+      if (cls.key_dest == key_game)
+      {
+         if (enable_opengl && gl_xflip->value)
+            cl.viewangles[YAW] += mx_delta;
+         else
+            cl.viewangles[YAW] -= mx_delta;
 
-      cl.viewangles[PITCH] += my_delta;
+         /* (up and down the way the "invert Y" option has the stick) */
+         cl.viewangles[PITCH] += my_delta * (float)invert_y_axis;
+      }
 
       mx_prev = mx;
       my_prev = my;

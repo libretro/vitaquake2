@@ -4370,6 +4370,9 @@ M_Draw
 */
 void M_Draw (void)
 {
+	extern qboolean menu_cursor_in_field;
+
+	menu_cursor_in_field = false;
 	if (cls.key_dest != key_menu)
 		return;
 

@@ -400,11 +400,18 @@ void Menu_Center( menuframework_s *menu )
 	menu->y = ( VID_HEIGHT / scale - height ) / 2;
 }
 
+/* Whether the menu drawn last has a field of text under its cursor: the
+ * keys typed are its letters then, not the menu's (libretro.c) */
+qboolean	menu_cursor_in_field;
+
 void Menu_Draw( menuframework_s *menu )
 {
 	int i;
 	menucommon_s *item;
 	float scale = SCR_GetMenuScale();
+
+	item = Menu_ItemAtCursor( menu );
+	menu_cursor_in_field = item && item->type == MTYPE_FIELD;
 	
 	/*
 	** draw contents
