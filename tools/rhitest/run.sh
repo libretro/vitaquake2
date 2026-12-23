@@ -178,6 +178,22 @@ open(sys.argv[1], 'wb').write(b[:o] + b[o + 4:-8])" "$WORK/arch2/baseq2/save/rhi
    echo "$out" | grep -a -q "Savegame from another architecture" || { echo "the game file was taken"; return 1; }
 }
 
+unsealed_saves() { # unsealed_saves FILE COUNT: COUNT damaged copies of a saved game's FILE with no seal (as a build before the seal wrote them) are refused or loaded, and no frame fails to end
+   python3 $T/make_pak.py "$WORK/usave" save && python3 $T/make_pak.py "$WORK/uload" load || return 1
+   "$WORK/host_soft" "$CORE" "$WORK/usave/baseq2/pak0.pak" 400 320x240 320 240 > /dev/null 2>&1 || return 1
+   [ -f "$WORK/usave/baseq2/save/rhitest/$1" ] || { echo "no $1 was saved"; return 1; }
+   bad=""; k=0
+   while [ $k -lt "$2" ]; do
+      rm -rf "$WORK/uload/baseq2/save" && cp -r "$WORK/usave/baseq2/save" "$WORK/uload/baseq2/" || return 1
+      python3 $T/damaged_save.py "$WORK/usave/baseq2/save/rhitest/$1" $k "$WORK/uload/baseq2/save/rhitest/$1" || return 1
+      timeout 60 "$WORK/host_soft" "$CORE" "$WORK/uload/baseq2/pak0.pak" 200 320x240 320 240 > /dev/null 2>&1
+      [ $? -le 1 ] || bad="$bad $k"
+      k=$((k + 1))
+   done
+   rm -rf "$WORK/usave" "$WORK/uload"
+   [ -z "$bad" ] || { echo "the core did not survive:$bad"; return 1; }
+}
+
 damaged_saves() { # damaged_saves RUN: damaged copies of a saved game's two files are refused or survived, and the whole one loads
    python3 $T/make_pak.py "$WORK/dsave" save && python3 $T/make_pak.py "$WORK/dload" load || return 1
    $1 dsave 400 960x544 960 544 > /dev/null 2>&1 || return 1
@@ -522,6 +538,11 @@ linux() {
    check "core: the autosave of a level come back to is that level ten seconds on, as it was" hub_load soft_in hubload
    check "core: a saved game of a build of another word size is refused" other_arch soft_in
    check "core: damaged saved games are refused, the whole one loaded" damaged_saves soft_in
+   # (a save with no seal is given to the game as it is: what the game
+   # then does with a damaged level - a laser's beam that never moves on -
+   # must still end)
+   check "core: a damaged saved level with no seal ends no frame" unsealed_saves box.sav 80
+   check "core: a damaged saved game with no seal ends no frame" unsealed_saves game.ssv 40
    check "core: reads no clock" no_clock
    check "core: prints nothing itself and ends nothing" no_stdio
    check "core: its random numbers are its own" no_libc_rand

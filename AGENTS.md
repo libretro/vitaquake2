@@ -366,6 +366,9 @@ message.
   shut the core down.
 - A decoder stops at the end of its input and of its output (see
   `LoadPCX`, `LoadTGA`).
+- A loop in the game that goes on until a trace hits nothing has a
+  bound (`KillBox`, `target_laser_think`): damaged state can make it
+  hit the same thing for ever.
 - A lump is read where it lies, as an array of ints and floats: one
   at an address that is not a multiple of four is copied first
   (`QCheck_Realign`), never read in place and never refused.

@@ -705,6 +705,7 @@ SP_target_crosslevel_target(edict_t *self)
 void
 target_laser_think(edict_t *self)
 {
+	int passes = 0;
 	edict_t *ignore;
 	vec3_t start;
 	vec3_t end;
@@ -744,7 +745,9 @@ target_laser_think(edict_t *self)
 	VectorCopy(self->s.origin, start);
 	VectorMA(start, 2048, self->movedir, end);
 
-	while (1)
+	/* (each pass goes on past what the last one hit: more of them than
+	 * there are entities is a beam that is not moving on) */
+	while (passes++ < game.maxentities)
 	{
 		tr = gi.trace(start, NULL, NULL, end, ignore,
 				CONTENTS_SOLID | CONTENTS_MONSTER | CONTENTS_DEADMONSTER);
