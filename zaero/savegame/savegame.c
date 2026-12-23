@@ -802,6 +802,7 @@ ReadGame(const char *filename)
 	char str_game[32];
 	char str_os[32];
 	char str_arch[32];
+	game_locals_t saved;
 	short save_ver = 0;
 
 	gi.FreeTags(TAG_GAME);
@@ -901,7 +902,18 @@ ReadGame(const char *filename)
 	g_edicts = gi.TagMalloc(game.maxentities * sizeof(g_edicts[0]), TAG_GAME);
 	globals.edicts = g_edicts;
 
-	rfread(&game, sizeof(game), 1, f);
+	/* (a build of another word size wrote these somewhere else: what is
+	 * read is the game this one was started as, or it is not this
+	 * build's file) */
+	if ((rfread(&saved, sizeof(saved), 1, f) != 1) ||
+		(saved.maxclients != game.maxclients) ||
+		(saved.maxentities != game.maxentities))
+	{
+		rfclose(f);
+		gi.error("Savegame from another architecture.\n");
+	}
+
+	game = saved;
 	game.clients = gi.TagMalloc(game.maxclients * sizeof(game.clients[0]),
 			TAG_GAME);
 

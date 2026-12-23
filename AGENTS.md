@@ -271,6 +271,11 @@ saved or hosted on one system is the game on another. A level's file
 loaded keeps the checksum of the map as it was loaded just now, not the
 one written into the file.
 
+A game file is the game's own structures as they are in memory, so a
+32-bit build's is not a 64-bit build's. `ReadGame` reads it aside and takes
+it only if it is the game that was started (its client and entity counts);
+it is otherwise refused by name, with nothing of it used.
+
 ## Link play
 
 Two or more consoles of this core that a frontend runs in one session

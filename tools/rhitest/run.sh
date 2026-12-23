@@ -153,6 +153,20 @@ hub_load() { # hub_load RUN DIR: the autosave of the way back into a level left 
    return 0
 }
 
+other_arch() { # other_arch RUN: a game file as a build of another word size writes it is refused, and nothing of it is used
+   python3 $T/make_pak.py "$WORK/arch" save && python3 $T/make_pak.py "$WORK/arch2" load || return 1
+   $1 arch 400 960x544 960 544 > /dev/null 2>&1 || return 1
+   rm -rf "$WORK/arch2/baseq2/save" && cp -r "$WORK/arch/baseq2/save" "$WORK/arch2/baseq2/" || return 1
+   # (the pointer among the game's fields, four bytes wide)
+   python3 -c "
+import sys
+b = open(sys.argv[1], 'rb').read()
+o = 128 + 512 + 512 + 8
+open(sys.argv[1], 'wb').write(b[:o] + b[o + 4:])" "$WORK/arch2/baseq2/save/rhitest/game.ssv" || return 1
+   out=$(RHITEST_VERBOSE=1; export RHITEST_VERBOSE; $1 arch2 400 960x544 960 544 2>&1) || { echo "$out" | tail -3; return 1; }
+   echo "$out" | grep -a -q "Savegame from another architecture" || { echo "the game file was taken"; return 1; }
+}
+
 shaders() {
    cc -std=c89 -pedantic -Wall -Wextra -Werror -Wno-long-long -Itools/shadergen tools/shadergen/shadergen.c \
       tools/shadergen/spirv_gen.c tools/shadergen/dxbc_gen.c tools/shadergen/dxil_gen.c -o "$WORK/shadergen" || { fails=$((fails + 1)); return; }
@@ -428,6 +442,7 @@ linux() {
    check "core: a game loaded from the menu over the opening film is played, not paused under a menu" menu_load soft_in attract
    check "core: a game loaded on a lift has the lift; a door's slab in the player is moved clear" mover_load soft_in mover
    check "core: the autosave of a level come back to is that level ten seconds on, as it was" hub_load soft_in hubload
+   check "core: a saved game of a build of another word size is refused" other_arch soft_in
    check "core: reads no clock" no_clock
    check "core: prints nothing itself and ends nothing" no_stdio
    check "core: its random numbers are its own" no_libc_rand
