@@ -263,7 +263,12 @@ linux() {
       # (...and a change takes two frames: the game's sound is held back
       # for a moment, where it was for the second the client took to
       # acknowledge what the server had told it)
-      env RHITEST_AUDIO=900 RHITEST_SILENCE=100 "$WORK/host_soft" "$CORE" "$WORK/hub/baseq2/pak0.pak" 420 960x544 960 544 || return 1
+      env RHITEST_AUDIO=900 RHITEST_SILENCE=100 RHITEST_VERBOSE=1 "$WORK/host_soft" "$CORE" "$WORK/hub/baseq2/pak0.pak" 420 960x544 960 544 > "$WORK/hub.txt" 2>&1 || { tail -5 "$WORK/hub.txt"; return 1; }
+      grep -a "^audio\|silence" "$WORK/hub.txt"
+      # (...with no "loading" plaque put up for them: the picture is the
+      # level left until it is the level entered. The stand-in data has no
+      # such picture, and the core says so when it draws one)
+      if grep -a -q "Can't find pic: loading" "$WORK/hub.txt"; then echo "a loading plaque was drawn"; return 1; fi
       n=0
       for f in "$WORK"/hub/baseq2/save/current/*; do
          cmp "$f" "$WORK/hub/baseq2/save/save0/$(basename "$f")" || return 1

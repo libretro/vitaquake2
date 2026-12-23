@@ -1141,11 +1141,11 @@ static void SWR_CinematicSetPalette( const unsigned char *palette )
 	byte palette32[1024];
 	int		i;
 
-	// clear screen to black to avoid any palette flash
-	memset(vid.buffer, 0, vid.height * vid.rowbytes);
-
-	// flush it to the screen
-	SWimp_EndFrame ();
+	/* what is drawn so far is cleared to black: it was drawn for the
+	 * palette before. (Nothing is shown of that: a frame is turned into
+	 * colours when it is whole, with the palette it then has.) */
+	if (vid.buffer)
+		memset(vid.buffer, 0, vid.height * vid.rowbytes);
 
 	if ( palette )
 	{

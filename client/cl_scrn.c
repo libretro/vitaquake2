@@ -573,13 +573,24 @@ void SCR_BeginLoadingPlaque (void)
 		return;	// if at console, don't bring up the plaque
 	if (cls.key_dest == key_console)
 		return;
+	/* (a level is in play a frame or two on, and the picture stays what it
+	 * was until then: the plaque is for a load that is still going on a
+	 * quarter of a second later - a game joined across the link - and is
+	 * drawn then, by SCR_UpdateScreen) */
 	if (cl.cinematictime > 0)
+	{
 		scr_draw_loading = 2;	// clear to balack first
+		/* (what follows a film is not drawn in the film's colours) */
+		if (cl.cinematicpalette_active)
+		{
+			re.CinematicSetPalette (NULL);
+			cl.cinematicpalette_active = false;
+		}
+	}
 	else
 		scr_draw_loading = 1;
-	SCR_UpdateScreen ();
 
-	cls.disable_screen = curtime;
+	cls.disable_screen = curtime ? curtime : 1;
 	cls.disable_servercount = cl.servercount;
 }
 
@@ -591,6 +602,7 @@ SCR_EndLoadingPlaque
 void SCR_EndLoadingPlaque (void)
 {
 	cls.disable_screen = 0;
+	scr_draw_loading = 0;
 	Con_ClearNotify ();
 }
 
@@ -1252,6 +1264,20 @@ void SCR_UpdateScreen (void)
 		{
 			cls.disable_screen = 0;
 			Com_Printf ("Loading plaque timed out.\n");
+		}
+		else if (scr_draw_loading && curtime - cls.disable_screen > 250
+				&& scr_initialized && con.initialized)
+		{
+			int		w, h;
+
+			re.BeginFrame (0);
+			if (scr_draw_loading == 2)
+				re.CinematicSetPalette (NULL);
+			scr_draw_loading = 0;
+			re.DrawGetPicSize (&w, &h, "loading");
+			re.DrawPic ((viddef.width-w * scale)/2, (viddef.height-h * scale)/2, "loading", scale);
+			re.EndFrame ();
+			scr_frame_drawn = true;
 		}
 		return;
 	}

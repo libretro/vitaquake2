@@ -133,7 +133,10 @@ precache, `begin` - is run to its end in one `retro_run`
 (`CL_LocalConnect`, `SV_LocalConnect`), a packet each way a turn, and the
 level's first frame goes out with the next. Nothing is drawn or polled in
 the middle of a load: it could not be shown or acted on before the load
-is over. Files in a pak are read through the handle the pak is held open
+is over, and no "loading" plaque is put up for it: the picture stays the
+one before until the level is in play (the plaque is drawn only for a
+load still going on a quarter of a second later, `SCR_UpdateScreen`).
+Files in a pak are read through the handle the pak is held open
 by (`FS_LoadFile`), and an asset no search path has is not looked for on
 disk twice (`FS_Locate`'s miss list). `tools/rhitest/run.sh` fails when
 the test level takes more than a twentieth of a second to be heard.
