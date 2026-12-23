@@ -953,8 +953,37 @@ static image_t	*GL_FindImageLoad (char *name, imagetype_t type, bool force)
             return NULL; /* ri.Sys_Error (ERR_DROP, "GL_FindImage: can't load %s", name); */
          image = GL_LoadPic (name, pic, width, height, type, 8);
       } else if (!strcmp(name+len-4, ".wal")) {
-         image = GL_LoadWal (name);
+         image = NULL;
+         if (ri.FS_LoadFile (name, NULL) < 0)
+         {
+            /* (Heretic II's walls: the name with .m8 or .m32) */
+            strncpy (s, name, sizeof(s) - 1);
+            s[sizeof(s) - 1] = '\0';
+            s[len-3]='m'; s[len-2]='8'; s[len-1]='\0';
+            image = GL_FindImageLoad(s,type,false);
+            if (!image && len < (int)sizeof(s) - 1)
+            {
+               s[len-3]='m'; s[len-2]='3'; s[len-1]='2'; s[len]='\0';
+               image = GL_FindImageLoad(s,type,false);
+            }
+         }
+         if (!image)
+            image = GL_LoadWal (name);
       }
+   }
+   else if (!strcmp(name+len-3, ".m8"))
+   {
+      LoadM8RGBA (name, &pic, &width, &height);
+      if (!pic)
+         return NULL;
+      image = GL_LoadPic (name, pic, width, height, type, 32);
+   }
+   else if (!strcmp(name+len-4, ".m32"))
+   {
+      LoadM32 (name, &pic, &width, &height);
+      if (!pic)
+         return NULL;
+      image = GL_LoadPic (name, pic, width, height, type, 32);
    }
    else
       return NULL; /*	ri.Sys_Error (ERR_DROP, "GL_FindImage: bad extension on: %s", name); */
@@ -1227,6 +1256,16 @@ void GL_ReuploadImage(image_t *image)
 		} else if (!strcmp((image->name)+len-4, ".wal")) {
 			GL_ReloadWal (image);
 		}
+	}
+	else if (!strcmp((image->name)+len-3, ".m8") || !strcmp((image->name)+len-4, ".m32"))
+	{
+		if (!strcmp((image->name)+len-3, ".m8"))
+			LoadM8RGBA (image->name, &pic, &width, &height);
+		else
+			LoadM32 (image->name, &pic, &width, &height);
+		if (!pic)
+			return;
+		GL_ReloadPic (pic, 32, image);
 	}
 	else
 		return; /*	ri.Sys_Error (ERR_DROP, "GL_FindImage: bad extension on: %s", name); */

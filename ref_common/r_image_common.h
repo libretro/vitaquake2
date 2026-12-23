@@ -7,6 +7,14 @@ void LoadPCX (char *filename, byte **pic, byte **palette, int *width, int *heigh
 void LoadTGA (char *name, byte **pic, int *width, int *height);
 void LoadJPG (char *filename, byte **pic, int *width, int *height);
 
+/* Heretic II's: an .m8 as LoadPCX gives a picture or in 32 bits, an .m32,
+ * and an .fm as the Quake II model its chunks make (malloc'd, or NULL) */
+void LoadM8 (char *name, byte **pic, byte **palette, int *width, int *height);
+void LoadM8RGBA (char *name, byte **pic, int *width, int *height);
+void LoadM32 (char *name, byte **pic, int *width, int *height);
+qboolean R_IsFlexModel (const void *buf, int len);
+void *R_FlexToAlias (const void *in, int len, int *outlen);
+
 /* Names an image was looked for under and not found, so that asking again
  * (the HUD asks every frame) does not go back to the file system.
  * Forgotten when a map is registered, and when the list is full. */

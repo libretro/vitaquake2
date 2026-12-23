@@ -53,6 +53,54 @@ def wal(name, size, texel):
             + bytes(32) + struct.pack('<iii', 0, 0, 0) + bytes(data))
 
 
+def m8(name, width, height, levels, palette):
+    """A Heretic II texture: 8-bit, up to sixteen mip levels, its own palette."""
+    data = bytearray()
+    widths, heights, offsets = [0] * 16, [0] * 16, [0] * 16
+    for index, level in enumerate(levels):
+        widths[index], heights[index] = max(width >> index, 1), max(height >> index, 1)
+        offsets[index] = 1040 + len(data)
+        data += level
+    return (struct.pack('<I', 2) + name.encode().ljust(32, b'\0') + struct.pack('<16I16I16I', *(widths + heights + offsets))
+            + bytes(32) + bytes(palette) + struct.pack('<iii', 0, 0, 0) + bytes(data))
+
+
+def wal_to_m8(data, palette):
+    """The same wall as Heretic II holds one."""
+    width, height = struct.unpack('<II', data[32:40])
+    offsets = struct.unpack('<4I', data[40:56])
+    levels = [data[offsets[i]:offsets[i] + (width >> i) * (height >> i)] for i in range(4)]
+    return m8(data[:32].split(b'\0')[0].decode(), width, height, levels, palette)
+
+
+def md2_to_fm(data):
+    """The same model as Heretic II holds one: its tables in named chunks,
+    its draw commands those of two mesh nodes, each with an end of its own."""
+    (ident, version, skinwidth, skinheight, framesize, num_skins, num_xyz, num_st, num_tris, num_glcmds, num_frames,
+     ofs_skins, ofs_st, ofs_tris, ofs_frames, ofs_glcmds, ofs_end) = struct.unpack('<17i', data[:68])
+    commands = data[ofs_glcmds:ofs_glcmds + (num_glcmds - 1) * 4]
+    half = (num_glcmds - 1) // 20 * 10 * 4
+    parts = [commands[:half] + bytes(4), commands[half:] + bytes(4)]
+    nodes = bytearray()
+    start = 0
+    for part in parts:
+        nodes += bytes(512) + struct.pack('<hh', start, len(part) // 4)
+        start += len(part) // 4
+
+    def chunk(name, version, body):
+        return name.encode().ljust(32, b'\0') + struct.pack('<ii', version, len(body)) + body
+
+    skins = data[ofs_skins:ofs_skins + num_skins * 64].replace(b'.pcx', b'.m8\0')
+    return (chunk('header', 2, struct.pack('<10i', skinwidth, skinheight, framesize, num_skins, num_xyz, num_st,
+                                           num_tris, start, num_frames, len(parts)))
+            + chunk('skin', 1, skins)
+            + chunk('st coord', 1, data[ofs_st:ofs_st + num_st * 4])
+            + chunk('tris', 1, data[ofs_tris:ofs_tris + num_tris * 12])
+            + chunk('frames', 1, data[ofs_frames:ofs_frames + num_frames * framesize])
+            + chunk('glcmds', 1, b''.join(parts))
+            + chunk('mesh nodes', 3, bytes(nodes)))
+
+
 def tga(width, height, pixel):
     """An uncompressed 24-bit TGA, top row first; pixel(x, y) gives (r, g, b)."""
     out = bytearray(struct.pack('<BBBHHBHHHHBB', 0, 0, 2, 0, 0, 0, 0, 0, width, height, 24, 0x20))
@@ -580,6 +628,19 @@ def main():
         files['big.cfg'] = b'echo yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\n' * 2350
         files['default.cfg'] = (b'exec big.cfg\n' + b'echo ' + b'x' * 3000 + b'\n' + words[:1023] + b'\n'
                                 + files['default.cfg'])
+    if mode == 'h2':
+        # (Heretic II's files for the room's own: every wall an .m8, every
+        # model an .fm's chunks with an .m8 for its skin - the picture is
+        # the room's)
+        for name in list(files):
+            if name.startswith('textures/') and name.endswith('.wal'):
+                files[name[:-4] + '.m8'] = wal_to_m8(files.pop(name), palette)
+            elif name.endswith('/tris.md2'):
+                files[name] = md2_to_fm(files[name])
+            elif name.startswith('models/') and name.endswith('/skin.pcx'):
+                del files[name]
+                files[name[:-4] + '.m8'] = m8('skin', 32, 32, [bytes((0x1c if (x // 8 + y // 8) & 1 else 0xe0)
+                                                                   for y in range(32) for x in range(32))], palette)
     directory = bytearray()
     data = bytearray()
     for name, content in files.items():

@@ -190,6 +190,8 @@ model_t *Mod_ForName (char *name, qboolean crash)
 {
 	model_t	*mod;
 	unsigned *buf;
+	void		*filebuf, *flex = NULL;
+	int			flexlen;
 	int		i;
 	
 	if (!name[0])
@@ -245,6 +247,20 @@ model_t *Mod_ForName (char *name, qboolean crash)
 		return NULL;
 	}
 	
+	/* (a Heretic II model is read as the Quake II model its chunks make) */
+	filebuf = buf;
+	if (R_IsFlexModel (buf, modfilelen))
+	{
+		flex = R_FlexToAlias (buf, modfilelen, &flexlen);
+		if (!flex)
+		{
+			ri.FS_FreeFile (filebuf);
+			ri.Sys_Error (ERR_DROP, "Mod_NumForName: %s is not a model", mod->name);
+		}
+		buf = flex;
+		modfilelen = flexlen;
+	}
+
 	refgl_loadmodel = mod;
 
 	/*
@@ -281,7 +297,9 @@ model_t *Mod_ForName (char *name, qboolean crash)
 
 	refgl_loadmodel->extradatasize = Hunk_End ();
 
-	ri.FS_FreeFile (buf);
+	ri.FS_FreeFile (filebuf);
+	if (flex)
+		free (flex);
 
 	return mod;
 }

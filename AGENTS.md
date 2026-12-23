@@ -446,3 +446,18 @@ Build every shape a change can reach, not only the one at hand: Linux,
 Windows 64- and 32-bit (mingw-w64), a build without OpenGL
 (`make HAVE_OPENGL=0`), one without the new renderers
 (`make HAVE_VULKAN=0`) and one with neither.
+
+## Heretic II's files
+
+The renderers read Heretic II's own formats where a Quake II file is
+asked for: a wall `textures/x.wal` that is not there is looked for as
+`x.m8` (and `x.m32` on the hardware renderers), a skin or picture named
+`.m8`/`.m32` is loaded as one, and a model whose file is an `.fm` (its
+first chunk is `header`) is read as the Quake II model its chunks make
+(`R_FlexToAlias`, ref_common/r_image_common.c) - one loader, one set of
+checks, for both. The software renderer maps an `.m8`'s palette to the
+game's. This is the files only: the game itself (its entities, player,
+effects and network protocol) is not in the core.
+`tools/rhitest/run.sh` draws the room from a pack of these (`make_pak.py
+h2`) and holds it to the room's own picture on OpenGL, Vulkan and in
+software.

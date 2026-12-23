@@ -515,3 +515,305 @@ void R_ImageForgetMissing (void)
 {
 	missing_image_count = 0;
 }
+
+/*
+=================================================================
+
+HERETIC II'S FILES
+
+A wall texture or skin is an .m8 (8 bits, sixteen mip levels, a palette
+of its own) or an .m32 (32 bits); a model is an .fm, the same frames,
+texture coordinates, triangles and draw commands a Quake II model has,
+each in a chunk with a name.
+
+=================================================================
+*/
+
+#define M8_HEADER	1040	/* version, name[32], 16 widths, heights and offsets, animname[32], palette, flags, contents, value */
+#define M32_HEADER	968
+
+static unsigned h2_long (const byte *p)
+{
+	return p[0] | (p[1] << 8) | (p[2] << 16) | ((unsigned)p[3] << 24);
+}
+
+/*
+==============
+LoadM8
+
+The first mip level and the texture's palette (768 bytes), as LoadPCX
+gives a picture.
+==============
+*/
+void LoadM8 (char *name, byte **pic, byte **palette, int *width, int *height)
+{
+	byte		*raw;
+	int			len;
+	unsigned	w, h, ofs;
+
+	*pic = NULL;
+	if (palette)
+		*palette = NULL;
+
+	len = ri.FS_LoadFile (name, (void **)&raw);
+	if (!raw)
+		return;
+
+	if (len >= M8_HEADER && h2_long (raw) == 2)
+	{
+		w = h2_long (raw + 36);
+		h = h2_long (raw + 36 + 64);
+		ofs = h2_long (raw + 36 + 128);
+		if (w >= 1 && h >= 1 && w <= 4096 && h <= 4096
+			&& ofs >= M8_HEADER && ofs <= (unsigned)len && w*h <= (unsigned)len - ofs)
+		{
+			*pic = (byte *)malloc (w*h);
+			if (*pic)
+			{
+				memcpy (*pic, raw + ofs, w*h);
+				if (palette && (*palette = (byte *)malloc (768)) != NULL)
+					memcpy (*palette, raw + 36 + 192 + 32, 768);
+				*width = (int)w;
+				*height = (int)h;
+			}
+		}
+	}
+	if (!*pic)
+		ri.Con_Printf (PRINT_ALL, "LoadM8: %s is not a texture\n", name);
+
+	ri.FS_FreeFile (raw);
+}
+
+/*
+==============
+LoadM8RGBA
+
+The same in 32 bits, by the texture's palette.
+==============
+*/
+void LoadM8RGBA (char *name, byte **pic, int *width, int *height)
+{
+	byte	*pic8, *pal, *out;
+	int		i, count;
+
+	*pic = NULL;
+	LoadM8 (name, &pic8, &pal, width, height);
+	if (pic8 && pal)
+	{
+		count = *width * *height;
+		out = (byte *)malloc (count * 4);
+		if (out)
+		{
+			for (i = 0; i < count; i++)
+			{
+				out[i*4+0] = pal[pic8[i]*3+0];
+				out[i*4+1] = pal[pic8[i]*3+1];
+				out[i*4+2] = pal[pic8[i]*3+2];
+				out[i*4+3] = 255;
+			}
+			*pic = out;
+		}
+	}
+	if (pic8)
+		free (pic8);
+	if (pal)
+		free (pal);
+}
+
+/*
+==============
+LoadM32
+==============
+*/
+void LoadM32 (char *name, byte **pic, int *width, int *height)
+{
+	byte		*raw;
+	int			len;
+	unsigned	w, h, ofs;
+
+	*pic = NULL;
+
+	len = ri.FS_LoadFile (name, (void **)&raw);
+	if (!raw)
+		return;
+
+	if (len >= M32_HEADER && h2_long (raw) == 4)
+	{
+		w = h2_long (raw + 516);
+		h = h2_long (raw + 516 + 64);
+		ofs = h2_long (raw + 516 + 128);
+		if (w >= 1 && h >= 1 && w <= 4096 && h <= 4096
+			&& ofs >= M32_HEADER && ofs <= (unsigned)len && w*h <= ((unsigned)len - ofs) / 4)
+		{
+			*pic = (byte *)malloc (w*h*4);
+			if (*pic)
+			{
+				memcpy (*pic, raw + ofs, w*h*4);
+				*width = (int)w;
+				*height = (int)h;
+			}
+		}
+	}
+	if (!*pic)
+		ri.Con_Printf (PRINT_ALL, "LoadM32: %s is not a texture\n", name);
+
+	ri.FS_FreeFile (raw);
+}
+
+/*
+==============
+R_FlexToAlias
+
+A Quake II model made of an .fm's chunks, for the loaders there are: NULL
+when the file is not one, or says more than it holds. The model's draw
+commands are those of its mesh nodes, one list after the other. (The
+loaders check what the tables say, as they do a model's of their own.)
+==============
+*/
+static const byte *flex_chunk (const byte *buf, int len, const char *name, int version, int *size)
+{
+	int		pos = 0, csize;
+	char	cname[32];
+
+	while (len - pos >= 40)
+	{
+		memcpy (cname, buf + pos, 32);
+		cname[31] = 0;
+		csize = (int)h2_long (buf + pos + 36);
+		if (csize < 0 || csize > len - pos - 40)
+			return NULL;
+		if (!strcmp (cname, name))
+		{
+			if ((int)h2_long (buf + pos + 32) != version)
+				return NULL;
+			*size = csize;
+			return buf + pos + 40;
+		}
+		pos += 40 + csize;
+	}
+	return NULL;
+}
+
+qboolean R_IsFlexModel (const void *buf, int len)
+{
+	return len >= 40 && !memcmp (buf, "header\0", 7);
+}
+
+/* (a number as the file has it, whatever the machine's order is) */
+static void flex_put (int *to, int value)
+{
+	byte	*b = (byte *)to;
+
+	b[0] = value & 255;
+	b[1] = (value >> 8) & 255;
+	b[2] = (value >> 16) & 255;
+	b[3] = (value >> 24) & 255;
+}
+
+void *R_FlexToAlias (const void *in, int len, int *outlen)
+{
+	const byte	*buf = (const byte *)in;
+	const byte	*head, *skins, *st, *tris, *frames, *cmds, *nodes;
+	int			headsize, skinsize = 0, stsize, trisize, framesize, cmdsize, nodesize = 0;
+	int			num[10], i, n, total, start, count, numcmds;
+	dmdl_t		*out;
+	int			*outcmd;
+
+	head = flex_chunk (buf, len, "header", 2, &headsize);
+	if (!head || headsize < 40)
+		return NULL;
+	/* skinwidth, skinheight, framesize, then the counts of skins, xyz, st,
+	 * tris, glcmds, frames and mesh nodes */
+	for (i = 0; i < 10; i++)
+	{
+		num[i] = (int)h2_long (head + i*4);
+		if (num[i] < 0 || num[i] > 0x100000)
+			return NULL;
+	}
+
+	skins  = flex_chunk (buf, len, "skin", 1, &skinsize);
+	st     = flex_chunk (buf, len, "st coord", 1, &stsize);
+	tris   = flex_chunk (buf, len, "tris", 1, &trisize);
+	frames = flex_chunk (buf, len, "frames", 1, &framesize);
+	cmds   = flex_chunk (buf, len, "glcmds", 1, &cmdsize);
+	nodes  = flex_chunk (buf, len, "mesh nodes", 3, &nodesize);
+	if (!st || !tris || !frames || !cmds)
+		return NULL;
+	if (!skins)
+		num[3] = 0;
+	if (num[3] > skinsize / MAX_SKINNAME || num[5] > stsize / 4 || num[6] > trisize / 12
+		|| num[7] > cmdsize / 4 || num[2] < 1 || num[8] > framesize / num[2])
+		return NULL;
+	if (!nodes || nodesize / 516 < num[9])
+		num[9] = 0;
+
+	/* (the draw commands and one to end them; a model of 16 MB is none) */
+	if (num[8] > 0x1000000 / num[2])
+		return NULL;
+	total = (int)sizeof(dmdl_t) + num[3]*MAX_SKINNAME + num[5]*4 + num[6]*12
+		+ num[8]*num[2] + (num[7] + 1)*4;
+	out = (dmdl_t *)malloc (total);
+	if (!out)
+		return NULL;
+
+	flex_put (&out->ident, IDALIASHEADER);
+	flex_put (&out->version, ALIAS_VERSION);
+	flex_put (&out->skinwidth, num[0]);
+	flex_put (&out->skinheight, num[1]);
+	flex_put (&out->framesize, num[2]);
+	flex_put (&out->num_skins, num[3]);
+	flex_put (&out->num_xyz, num[4]);
+	flex_put (&out->num_st, num[5]);
+	flex_put (&out->num_tris, num[6]);
+	flex_put (&out->num_frames, num[8]);
+
+	n = (int)sizeof(dmdl_t);
+	flex_put (&out->ofs_skins, n);
+	if (num[3])
+		memcpy ((byte *)out + n, skins, num[3]*MAX_SKINNAME);
+	n += num[3]*MAX_SKINNAME;
+	flex_put (&out->ofs_st, n);
+	memcpy ((byte *)out + n, st, num[5]*4);
+	n += num[5]*4;
+	flex_put (&out->ofs_tris, n);
+	memcpy ((byte *)out + n, tris, num[6]*12);
+	n += num[6]*12;
+	flex_put (&out->ofs_frames, n);
+	memcpy ((byte *)out + n, frames, num[8]*num[2]);
+	n += num[8]*num[2];
+	flex_put (&out->ofs_glcmds, n);
+
+	outcmd = (int *)((byte *)out + n);
+	numcmds = 0;
+	if (num[9])
+	{
+		for (i = 0; i < num[9]; i++)
+		{
+			/* (a node: 256 bytes of its triangles, 256 of its vertices,
+			 * then where its commands start and how many they are) */
+			start = nodes[i*516 + 512] | (nodes[i*516 + 513] << 8);
+			count = nodes[i*516 + 514] | (nodes[i*516 + 515] << 8);
+			if (start + count > num[7] || numcmds + count > num[7])
+			{
+				free (out);
+				return NULL;
+			}
+			if (count && !h2_long (cmds + (start + count - 1)*4))
+				count--;	/* (its end is not the model's) */
+			memcpy (outcmd + numcmds, cmds + start*4, count*4);
+			numcmds += count;
+		}
+	}
+	else
+	{
+		memcpy (outcmd, cmds, num[7]*4);
+		numcmds = num[7];
+	}
+	outcmd[numcmds++] = 0;
+	n += numcmds*4;
+
+	flex_put (&out->num_glcmds, numcmds);
+	flex_put (&out->ofs_end, n);
+	*outlen = n;
+	return out;
+}

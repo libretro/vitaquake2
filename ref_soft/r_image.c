@@ -189,6 +189,98 @@ image_t *R_LoadWal (char *name)
 
 
 /*
+================
+R_LoadM8
+
+A Heretic II texture, its colours those of the game's palette nearest
+its own: a wall with the four mip levels a wall has here, anything else
+a picture of its first.
+================
+*/
+static image_t	*R_FindImageLoad (char *name, imagetype_t type);
+
+static image_t *R_LoadM8 (char *name, imagetype_t type)
+{
+	byte		*raw;
+	byte		remap[256];
+	image_t		*image;
+	int			len, i, j, best, bestdist, dist, dr, dg, db;
+	unsigned	w, h, lw, lh, ofs, size, c;
+	const byte	*pal, *in;
+	byte		*out;
+
+	len = ri.FS_LoadFile (name, (void **)&raw);
+	if (!raw)
+		return NULL;
+
+	w = h = 0;
+	if (len >= 1040 && raw[0] == 2 && !raw[1] && !raw[2] && !raw[3])
+	{
+		w = raw[36] | (raw[37] << 8) | (raw[38] << 16) | ((unsigned)raw[39] << 24);
+		h = raw[100] | (raw[101] << 8) | (raw[102] << 16) | ((unsigned)raw[103] << 24);
+	}
+	if (w < 1 || h < 1 || w > 4096 || h > 4096)
+	{
+		ri.Con_Printf (PRINT_ALL, "R_LoadM8: %s is not a texture\n", name);
+		ri.FS_FreeFile ((void *)raw);
+		return NULL;
+	}
+
+	pal = raw + 260;
+	for (i=0 ; i<256 ; i++)
+	{
+		best = 0;
+		bestdist = 0x7fffffff;
+		for (j=0 ; j<255 ; j++)
+		{
+			c = d_refsoft_8to24table[j];
+			dr = (int)pal[i*3+0] - (int)(c & 255);
+			dg = (int)pal[i*3+1] - (int)((c >> 8) & 255);
+			db = (int)pal[i*3+2] - (int)((c >> 16) & 255);
+			dist = dr*dr + dg*dg + db*db;
+			if (dist < bestdist)
+			{
+				bestdist = dist;
+				best = j;
+			}
+		}
+		remap[i] = (byte)best;
+	}
+
+	image = R_FindFreeImage ();
+	strcpy (image->name, name);
+	image->width = (int)w;
+	image->height = (int)h;
+	image->type = type;
+	image->registration_sequence = refsoft_registration_sequence;
+	image->transparent = false;
+
+	size = w*h * (256+64+16+4)/256;
+	image->pixels[0] = malloc (size);
+	image->pixels[1] = image->pixels[0] + w*h;
+	image->pixels[2] = image->pixels[1] + w*h/4;
+	image->pixels[3] = image->pixels[2] + w*h/16;
+	memset (image->pixels[0], 0, size);
+
+	/* (a level the file does not hold is left black) */
+	for (i=0 ; i<4 ; i++)
+	{
+		lw = w >> i;
+		lh = h >> i;
+		ofs = raw[164+i*4] | (raw[165+i*4] << 8) | (raw[166+i*4] << 16) | ((unsigned)raw[167+i*4] << 24);
+		if (!lw || !lh || ofs < 1040 || ofs > (unsigned)len || lw*lh > (unsigned)len - ofs)
+			continue;
+		in = raw + ofs;
+		out = image->pixels[i];
+		for (c=0 ; c<lw*lh ; c++)
+			out[c] = remap[in[c]];
+	}
+
+	ri.FS_FreeFile ((void *)raw);
+	return image;
+}
+
+/*
 ===============
 R_FindImage
 
@@ -232,7 +324,26 @@ static image_t	*R_FindImageLoad (char *name, imagetype_t type)
 	}
 	else if (!strcmp(name+len-4, ".wal"))
 	{
-		image = R_LoadWal (name);
+		image = NULL;
+		if (ri.FS_LoadFile (name, NULL) < 0)
+		{
+			/* (Heretic II's walls: the name with .m8) */
+			char	s[128];
+
+			strncpy (s, name, sizeof(s) - 1);
+			s[sizeof(s) - 1] = 0;
+			if (len < (int)sizeof(s))
+			{
+				s[len-3] = 'm'; s[len-2] = '8'; s[len-1] = 0;
+				image = R_FindImageLoad (s, type);
+			}
+		}
+		if (!image)
+			image = R_LoadWal (name);
+	}
+	else if (!strcmp(name+len-3, ".m8"))
+	{
+		image = R_LoadM8 (name, type);
 	}
 	else if (!strcmp(name+len-4, ".tga"))
 		return NULL;	// ri.Sys_Error (ERR_DROP, "R_FindImage: can't load %s in software renderer", name);

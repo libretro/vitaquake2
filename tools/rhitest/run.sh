@@ -296,6 +296,13 @@ linux() {
    check "core on Vulkan: ...is the core's OpenGL picture, spark for spark" same "$WORK/fire_gl.rgba" "$WORK/fire_vk.rgba" 960 544 0.2 0.001
    check "core on Vulkan: the room, a context lost on the way" env RHITEST_AUDIO=900 "$WORK/host_vulkan" "$WORK/core_vk.rgba" 120 plain "$CORE" "$WORK/data/baseq2/pak0.pak"
    check "core on Vulkan: ...is the core's OpenGL picture" same "$WORK/core_gl.rgba" "$WORK/core_vk.rgba" 960 544 0.5 0.005
+   # (Heretic II's files - .m8 walls and skins, .fm models - for the room's
+   # own: the room is the same room)
+   python3 $T/make_pak.py "$WORK/h2" h2 || fails=$((fails + 1))
+   check "core on OpenGL: the room of Heretic II's files (.m8, .fm)" env RHITEST_RENDERER=opengl "$WORK/host_gl" "$WORK/core_h2gl.rgba" 120 "$CORE" "$WORK/h2/baseq2/pak0.pak"
+   check "core on OpenGL: ...is the room" same "$WORK/core_gl.rgba" "$WORK/core_h2gl.rgba" 960 544 0.5 0.005
+   check "core on Vulkan: the room of Heretic II's files (.m8, .fm)" "$WORK/host_vulkan" "$WORK/core_h2vk.rgba" 120 plain "$CORE" "$WORK/h2/baseq2/pak0.pak"
+   check "core on Vulkan: ...is the room" same "$WORK/core_vk.rgba" "$WORK/core_h2vk.rgba" 960 544 0.5 0.005
    check "core on Vulkan: drawn for an upscaler" "$WORK/host_vulkan" "$WORK/core_vku.rgba" 120 upscaler "$CORE" "$WORK/data/baseq2/pak0.pak"
    check "core on Vulkan: the console" "$WORK/host_vulkan" "$WORK/console_vk.rgba" 20 plain "$CORE" "$WORK/console/baseq2/pak0.pak"
    check "core on OpenGL: the console" env RHITEST_RENDERER=opengl "$WORK/host_gl" "$WORK/console_gl.rgba" 20 "$CORE" "$WORK/console/baseq2/pak0.pak"
@@ -491,6 +498,12 @@ linux() {
    }
    check "core: keyboard and mouse - console, weapon keys, wheel, walking, menu" keyboard
    soft_in() { dir=$1; shift; "$WORK/host_soft" "$CORE" "$WORK/$dir/baseq2/pak0.pak" "$@"; }
+   h2_soft() {
+      want=$("$WORK/host_soft" "$CORE" "$WORK/data/baseq2/pak0.pak" 120 960x544 960 544 2>&1 | grep "^picture hash") || return 1
+      got=$("$WORK/host_soft" "$CORE" "$WORK/h2/baseq2/pak0.pak" 120 960x544 960 544 2>&1 | grep "^picture hash") || return 1
+      [ "$want" = "$got" ] || { echo "the room of Heretic II's files is another picture: $got, not $want"; return 1; }
+   }
+   check "core in software: the room of Heretic II's files (.m8, .fm) is the room" h2_soft
    check "core: a game loaded from the menu over the opening film is played, not paused under a menu" menu_load soft_in attract
    check "core: a game loaded on a lift has the lift; a door's slab in the player is moved clear" mover_load soft_in mover
    check "core: the autosave of a level come back to is that level ten seconds on, as it was" hub_load soft_in hubload
