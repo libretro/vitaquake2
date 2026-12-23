@@ -114,7 +114,7 @@ references() { # OpenGL's pictures of the scene, and of the core
    python3 $T/make_pak.py "$WORK/door" door || return 1
    python3 $T/make_pak.py "$WORK/heavy" heavy || return 1
    for film in cin cincut cinheader; do python3 $T/make_pak.py "$WORK/$film" $film || return 1; done
-   for link in linkhost linkjoin linkmenu; do python3 $T/make_pak.py "$WORK/$link" $link || return 1; done
+   for link in linkhost linkjoin linkmenu menustart; do python3 $T/make_pak.py "$WORK/$link" $link || return 1; done
    for game in $GAMES; do
       [ $game = baseq2 ] && continue
       mkdir -p "$WORK/data/$game" "$WORK/save/$game"
@@ -250,6 +250,7 @@ linux() {
    link "the joiner's console goes: the host runs on" joingone
    link "garbage on the bus is survived, and the game goes on" garbage
    link "a frontend without a link bus: nothing is joined, nothing breaks" play RHITEST_NO_LINK=1
+   check "core: a menu opened with no level up is drawn" "$WORK/host_soft" "$CORE" "$WORK/menustart/baseq2/pak0.pak" 60 960x544 960 544
    check "link: the multiplayer and join menus without a link bus" "$WORK/host_soft" "$CORE" "$WORK/linkmenu/baseq2/pak0.pak" 180 960x544 960 544
    check "core: two runs are the same sample for sample, pixel for pixel" same_run env RHITEST_AUDIO=900 "$WORK/host_soft" "$CORE" "$WORK/data/baseq2/pak0.pak" 300 960x544 960 544
    # (no allocation in a frame of play: counted by a preloaded malloc,

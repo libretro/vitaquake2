@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""make_pak.py OUT_DIR [console|save|load|longline|door|cin|cincut|cinheader|heavy|linkhost|linkjoin|linkmenu]
+"""make_pak.py OUT_DIR [console|save|load|longline|door|cin|cincut|cinheader|heavy|linkhost|linkjoin|linkmenu|menustart]
 
 A stand-in for Quake II's data, enough for the core to start and draw:
 OUT_DIR/baseq2/pak0.pak with a palette and colour map (pics/colormap.pcx), console
@@ -429,6 +429,8 @@ def main():
              'linkjoin': b'set name joinman;menu_joinserver;w10;w10;connect link:0',
              # (the multiplayer menu over the room, which says what the
              # link bus has, and then the menu of games to join)
+             # (a menu with no level behind it and none coming)
+             'menustart': b'menu_multiplayer',
              'linkmenu': b'map box;w10;menu_multiplayer;w100;menu_joinserver',
              'cincut': b'map rhitest.cin+box',
              'cinheader': b'map rhitest.cin+box',

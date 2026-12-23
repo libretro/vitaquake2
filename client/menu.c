@@ -121,6 +121,12 @@ void M_PushMenu ( void (*draw) (void), const char *(*key) (int k) )
 	m_entersound = true;
 
 	cls.key_dest = key_menu;
+
+	/* The screen is held back from the core's start until something is
+	 * up to be shown. With nothing connected a menu is that something:
+	 * it is not left undrawn behind a level that is not coming. */
+	if (cls.state == ca_disconnected)
+		SCR_EndLoadingPlaque ();
 }
 
 void M_ForceMenuOff (void)
