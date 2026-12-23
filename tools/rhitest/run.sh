@@ -290,6 +290,17 @@ linux() {
       [ "$(grep -a -c "Sys_Error" "$WORK/fatal.txt")" -eq 1 ] && grep -a -q "rhitest-fatal" "$WORK/fatal.txt"
    }
    check "core: an error that ends the game ends it once, and nothing runs after" fatal
+   # (a button that is up and was up is no event: nothing is queued and
+   # run for it each frame. One pressed for three frames is pressed once
+   # and let go once)
+   keyup() {
+      python3 $T/make_pak.py "$WORK/keyup" keyup || return 1
+      RHITEST_VERBOSE=1 RHITEST_PAD=60:10 "$WORK/host_soft" "$CORE" "$WORK/keyup/baseq2/pak0.pak" 120 960x544 960 544 > "$WORK/keyup.txt" 2>&1 || return 1
+      n=$(grep -a -c 'Unknown command "-rhitest' "$WORK/keyup.txt")
+      p=$(grep -a -c 'Unknown command "+rhitest' "$WORK/keyup.txt")
+      [ "$n" -eq 1 ] && [ "$p" -eq 1 ] || { echo "a button pressed once was pressed $p times and let go $n times"; return 1; }
+   }
+   check "core: a button runs its command when pressed and when let go, and none while left alone" keyup
    soft_in() { dir=$1; shift; "$WORK/host_soft" "$CORE" "$WORK/$dir/baseq2/pak0.pak" "$@"; }
    check "core: a game loaded from the menu over the opening film is played, not paused under a menu" menu_load soft_in attract
    check "core: reads no clock" no_clock

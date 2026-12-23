@@ -196,7 +196,9 @@ next one a whole copy (`SV_AutosaveStale`).
 The frontend's pad and keys are read each frame as held or not
 (`Sys_SendKeyEvents`), and a press is the frame one goes down. Clearing
 the key state (`Key_ClearStates`: a menu closing) lets go of what the
-game held but does not make a button still down a new press. A load is
+game held but does not make a button still down a new press. One that is up
+and was up is no event at all (`Key_Event`): no "-command" is written,
+queued and run for it. A load is
 over within a frame or two, well inside one press of the button that
 asked for it, so what the client knew of the server before - a film
 playing, a demo's "any key is the menu" - ends when the server says it

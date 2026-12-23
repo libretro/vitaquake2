@@ -747,6 +747,15 @@ void Key_Event (int key, qboolean down, unsigned time)
 	char	*kb;
 	char	cmd[1024];
 
+	/* (the frontend's keys are told every frame, held or not: one that is
+	 * up and was up is no event, and its "-command" is not written, queued
+	 * and run each frame for every button there is) */
+	if (!down && !keydown[key])
+	{
+		key_repeats[key] = 0;
+		return;
+	}
+
 	// hack for modal presses
 	if (key_waiting == -1)
 	{

@@ -461,6 +461,9 @@ def main():
              # left and brings the autosave slot up to date)
              'hub': b'map box;w100;gamemap box2;w100;gamemap box;w100;gamemap box2',
              'linkmenu': b'map box;w10;menu_multiplayer;w100;menu_joinserver',
+             # (a pad button bound to a command there is not: its release,
+             # "-rhitest", is unknown, and said to be each time it is run)
+             'keyup': b'map box;w10;bind AUX3 +rhitest',
              # (the room, and then an error nothing can go on after)
              'fatal': b'map box;w10;w10;error rhitest-fatal',
              # (what the game starts with: a film as a demo, behind which

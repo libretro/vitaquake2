@@ -1372,8 +1372,10 @@ void utf2ascii(char* dst, uint16_t* src)
 
 void Sys_DefaultConfig(void)
 {
-   Cbuf_AddText ("lookstrafe \"1.000000\"\n");
-   Cbuf_AddText ("lookspring \"0.000000\"\n");
+   /* ("set": the variables are not there yet for their names to be
+    * commands) */
+   Cbuf_AddText ("set lookstrafe \"1.000000\"\n");
+   Cbuf_AddText ("set lookspring \"0.000000\"\n");
 }
 
 extern menufield_s s_maxclients_field;
