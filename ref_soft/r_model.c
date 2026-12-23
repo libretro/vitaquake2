@@ -45,6 +45,8 @@ static model_t	mod_inline[MAX_MOD_KNOWN];
 
 int		refsoft_registration_sequence;
 static int		modfilelen;
+/* (a level's lumps, copied to where they can be read: see QCheck_Realign) */
+static byte		*mod_realigned;
 
 //===============================================================================
 
@@ -961,6 +963,23 @@ void Mod_LoadBrushModel (model_t *mod, void *buffer)
 		if (wrong)
 			ri.Sys_Error (ERR_DROP, "Mod_LoadBrushModel: %s %s", mod->name, wrong);
 	}
+	/* (lumps at odd places: read from a copy where none is) */
+	if (mod_realigned)
+	{
+		free (mod_realigned);
+		mod_realigned = NULL;
+	}
+	if (QCheck_LumpsMisplaced (header))
+	{
+		int room = QCheck_RealignedSize (header);
+		if (room > 0)
+			mod_realigned = (byte *)malloc (room);
+		if (!mod_realigned)
+			ri.Sys_Error (ERR_DROP, "Mod_LoadBrushModel: no room to realign %s", mod->name);
+		QCheck_Realign ((const byte *)buffer, header, mod_realigned);
+		header = (dheader_t *)mod_realigned;
+		mod_base = mod_realigned;
+	}
 
 // load into heap
 	
@@ -976,6 +995,11 @@ void Mod_LoadBrushModel (model_t *mod, void *buffer)
 	Mod_LoadLeafs (&header->lumps[LUMP_LEAFS]);
 	Mod_LoadNodes (&header->lumps[LUMP_NODES]);
 	Mod_LoadSubmodels (&header->lumps[LUMP_MODELS]);
+	if (mod_realigned)
+	{
+		free (mod_realigned);
+		mod_realigned = NULL;
+	}
 	r_numvisleafs = 0;
 	R_NumberLeafs (loadmodel->nodes);
 	

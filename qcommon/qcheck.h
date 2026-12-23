@@ -36,6 +36,50 @@ static INLINE const char *QCheck_Lumps(const dheader_t *h, int filelen)
 	return NULL;
 }
 
+/* The loaders read a lump where it lies, as an array of its records:
+ * ints and floats, which some machines fault on at an odd address.  The
+ * game's own tools put every lump on a four-byte boundary; a level from
+ * one that did not is copied to where they all are (QCheck_Realign)
+ * before it is read.  These are for a header QCheck_Lumps has passed. */
+static INLINE int QCheck_LumpsMisplaced(const dheader_t *h)
+{
+	int i;
+	for (i = 0; i < HEADER_LUMPS; i++)
+		if (h->lumps[i].filelen && (h->lumps[i].fileofs & 3))
+			return 1;
+	return 0;
+}
+
+/* The room such a copy takes, or -1 for more than can be asked for. */
+static INLINE int QCheck_RealignedSize(const dheader_t *h)
+{
+	int i, room = (int)sizeof(*h);
+	for (i = 0; i < HEADER_LUMPS; i++)
+	{
+		const int len = (h->lumps[i].filelen + 3) & ~3;
+		if (len < 0 || len > 0x7fffffff - room)
+			return -1;
+		room += len;
+	}
+	return room;
+}
+
+/* Copies the header and each lump there, and gives `h` (in the host's
+ * byte order, as the copy's header then is) the lumps' new places. */
+static INLINE void QCheck_Realign(const byte *src, dheader_t *h, byte *dst)
+{
+	int i, at = (int)sizeof(*h);
+	for (i = 0; i < HEADER_LUMPS; i++)
+	{
+		const int len = h->lumps[i].filelen;
+		memcpy (dst + at, src + h->lumps[i].fileofs, len);
+		memset (dst + at + len, 0, ((len + 3) & ~3) - len);
+		h->lumps[i].fileofs = at;
+		at += (len + 3) & ~3;
+	}
+	memcpy (dst, h, sizeof(*h));
+}
+
 /* A model's header, its fields already in the host's byte order. */
 static INLINE const char *QCheck_AliasHeader(const dmdl_t *h, int filelen)
 {

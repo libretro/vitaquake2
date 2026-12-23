@@ -355,6 +355,9 @@ message.
   shut the core down.
 - A decoder stops at the end of its input and of its output (see
   `LoadPCX`, `LoadTGA`).
+- A lump is read where it lies, as an array of ints and floats: one
+  at an address that is not a multiple of four is copied first
+  (`QCheck_Realign`), never read in place and never refused.
 - `tools/rhitest/run.sh` runs damaged copies of each kind
   (`damaged_files.py`), in software and on OpenGL: the hardware
   loaders are their own copies. Add the kind when adding a loader.

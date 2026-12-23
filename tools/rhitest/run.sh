@@ -133,6 +133,12 @@ damaged() { # damaged RUN NAME COUNT: the core survives COUNT damaged copies of 
    [ -z "$bad" ] || { echo "the core did not survive:$bad"; return 1; }
 }
 
+plays_same() { # plays_same RUN DIR: host_soft draws $WORK/DIR's data as it draws $WORK/data's
+   want=$("$1" "$CORE" "$WORK/data/baseq2/pak0.pak" 120 320x240 320 240 2>&1 | grep "^picture hash") || return 1
+   got=$("$1" "$CORE" "$WORK/$2/baseq2/pak0.pak" 120 320x240 320 240 2>&1 | grep "^picture hash") || return 1
+   [ -n "$want" ] && [ "$want" = "$got" ] || { echo "$2: $got, the level it was made from: $want"; return 1; }
+}
+
 mover_load() { # mover_load RUN DIR: RUN DIR FRAMES... runs host_soft on $WORK/DIR's data
    python3 $T/make_pak.py "$WORK/$2" cage || return 1
    out=$(RHITEST_VERBOSE=1; export RHITEST_VERBOSE; $1 $2 700 960x544 960 544 2>&1)
@@ -198,6 +204,7 @@ references() { # OpenGL's pictures of the scene, and of the core
    python3 $T/make_pak.py "$WORK/longline" longline || return 1
    python3 $T/make_pak.py "$WORK/door" door || return 1
    python3 $T/make_pak.py "$WORK/heavy" heavy || return 1
+   python3 $T/unalign_bsp.py "$WORK/data/baseq2/pak0.pak" "$WORK/unaligned" || return 1
    for film in cin cincut cinheader; do python3 $T/make_pak.py "$WORK/$film" $film || return 1; done
    for link in linkhost linkjoin linkjoin1 linkjoin2 linkcoop linkcoopsave linkidle linkmenu menustart hub; do python3 $T/make_pak.py "$WORK/$link" $link || return 1; done
    for game in $GAMES; do
@@ -262,6 +269,8 @@ linux() {
    check "core on Vulkan: drawn for an upscaler" "$WORK/host_vulkan" "$WORK/core_vku.rgba" 120 upscaler "$CORE" "$WORK/data/baseq2/pak0.pak"
    check "core on Vulkan: the console" "$WORK/host_vulkan" "$WORK/console_vk.rgba" 20 plain "$CORE" "$WORK/console/baseq2/pak0.pak"
    check "core on OpenGL: the console" env RHITEST_RENDERER=opengl "$WORK/host_gl" "$WORK/console_gl.rgba" 20 "$CORE" "$WORK/console/baseq2/pak0.pak"
+   check "core on OpenGL: a level with lumps at odd addresses" env RHITEST_RENDERER=opengl "$WORK/host_gl" "$WORK/unaligned_gl.rgba" 120 "$CORE" "$WORK/unaligned/baseq2/pak0.pak"
+   check "core on OpenGL: ...is the room" same "$WORK/core_gl.rgba" "$WORK/unaligned_gl.rgba" 960 544 0.5 0.005
    # (the hardware loaders have their own copies of the level, model and
    # picture code: the same damaged files go through them)
    for f in maps/box.bsp models/objects/barrels/tris.md2 textures/rhitest/wall.wal pics/conchars.pcx pics/colormap.pcx env/rhitestrt.tga; do
@@ -309,6 +318,11 @@ linux() {
    for f in maps/box.bsp models/objects/barrels/tris.md2 textures/rhitest/wall.wal pics/conchars.pcx pics/colormap.pcx env/rhitestrt.pcx env/rhitestrt.tga; do
       check "core in software: damaged $f is survived" damaged "$WORK/host_soft" $f 120
    done
+   # A level whose lumps are at odd addresses (a tool that does not pad
+   # them): the loaders read ints and floats where a lump lies, which
+   # some machines fault on, so such a level is copied to where they can.
+   # (Under UBSan, as CI also runs this, a read at an odd address ends the run.)
+   check "core in software: a level with lumps at odd addresses plays as the level" plays_same "$WORK/host_soft" unaligned
    check "core in software: a resolution above its limit is brought down" "$WORK/host_soft" "$CORE" "$WORK/data/baseq2/pak0.pak" 60 3840x2160 1920 1200
    check "core in software: frames it is told are skipped are not drawn" env RHITEST_SKIP=3 RHITEST_HINT=1 "$WORK/host_soft" "$CORE" "$WORK/data/baseq2/pak0.pak" 120 960x544 960 544
    # (sound: the room's are low tones - loops, and cries cut off by their

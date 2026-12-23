@@ -567,6 +567,8 @@ A map that fails is dropped, and left as no map.
 ==================
 */
 static int cm_check_left;
+/* (a level's lumps, copied to where they can be read: see QCheck_Realign) */
+static byte *cmod_realigned;
 
 static void CMod_Bad (const char *what)
 {
@@ -726,6 +728,22 @@ cmodel_t *CM_LoadMap (char *name, qboolean clientload, unsigned *checksum)
 	}
 
 	cmod_base = (byte *)buf;
+	/* (lumps at odd places: read from a copy where none is) */
+	if (cmod_realigned)
+	{
+		free (cmod_realigned);
+		cmod_realigned = NULL;
+	}
+	if (QCheck_LumpsMisplaced (&header))
+	{
+		int room = QCheck_RealignedSize (&header);
+		if (room > 0)
+			cmod_realigned = (byte *)malloc (room);
+		if (!cmod_realigned)
+			Com_Error (ERR_DROP, "CMod_LoadBrushModel: no room to realign %s", name);
+		QCheck_Realign ((const byte *)buf, &header, cmod_realigned);
+		cmod_base = cmod_realigned;
+	}
 
 	// load into heap
 	CMod_LoadSurfaces (&header.lumps[LUMP_TEXINFO]);
@@ -742,6 +760,11 @@ cmodel_t *CM_LoadMap (char *name, qboolean clientload, unsigned *checksum)
 	CMod_LoadEntityString (&header.lumps[LUMP_ENTITIES]);
 
 	FS_FreeFile (buf);
+	if (cmod_realigned)
+	{
+		free (cmod_realigned);
+		cmod_realigned = NULL;
+	}
 
 	CMod_CheckMap ();
 
