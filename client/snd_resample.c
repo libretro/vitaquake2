@@ -9,6 +9,7 @@
 #include <string.h>
 
 #include "snd_resample.h"
+#define SK_STREAM
 #define SK_OUTPUT
 #include "snd_kernel.h"
 
@@ -786,9 +787,7 @@ int S_StreamPaint(s_stream_t *st, int *acc, int frames, int gain)
       const short *s = st->buf + at * 2;
       if (!dg)
       {
-         const int g8 = gain << (S_ACC_SHIFT - 8);
-         for (i = 0; i < n * 2; i++)
-            acc[i] += s[i] * g8;
+         sk_add(acc, s, n * 2, gain << (S_ACC_SHIFT - 8));
       }
       else
       {
@@ -811,6 +810,9 @@ int S_StreamPaint(s_stream_t *st, int *acc, int frames, int gain)
       const short *s = st->buf + (at - (st->reach - 1)) * 2;
       int l = 0, r = 0;
       unsigned next;
+      /* (sixty-four products a frame out, or twice that: the compiler
+       * makes eight an instruction of these loops as they stand, and a
+       * loop written out for it measured no faster) */
       if (st->reach == RS_NZ)
       {
          const short *k = rs_bank[frac >> 24];

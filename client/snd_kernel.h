@@ -48,8 +48,8 @@
  * that a sample times it is in the accumulator's units as it stands. */
 #define SK_GAIN(g) ((g) >> (16 - S_ACC_SHIFT))
 
-/* Define SK_MIXER, SK_OUTPUT or both before including, for the half
- * that is wanted. */
+/* Define SK_MIXER, SK_STREAM, SK_OUTPUT or any of them before
+ * including, for the parts that are wanted. */
 
 #if defined(SK_MIXER)
 /* ------------------------------------------------------------------ */
@@ -175,6 +175,48 @@ static void sk_mix_ramp(int *acc, const short *s, int n, int *g, const int *dg)
 }
 
 #endif /* SK_MIXER */
+
+#if defined(SK_STREAM)
+/* ------------------------------------------------------------------ */
+/* A stream into the accumulator                                        */
+/* ------------------------------------------------------------------ */
+
+/* @n values of a stream at the output's rate, each times @g (which fits
+ * 16 bits with its sign), added to the accumulator */
+static void sk_add_plain(int *acc, const short *s, int n, int g)
+{
+   int i;
+   for (i = 0; i < n; i++)
+      acc[i] += s[i] * g;
+}
+
+static void sk_add(int *acc, const short *s, int n, int g)
+{
+#if defined(SK_SSE2)
+   const __m128i zero = _mm_setzero_si128(), gv = _mm_set1_epi32(g);
+   for (; n >= 8; n -= 8, s += 8, acc += 8)
+   {
+      const __m128i x = _mm_loadu_si128((const __m128i *)s);
+      _mm_storeu_si128((__m128i *)acc, _mm_add_epi32(
+               _mm_madd_epi16(_mm_unpacklo_epi16(x, zero), gv),
+               _mm_loadu_si128((const __m128i *)acc)));
+      _mm_storeu_si128((__m128i *)(acc + 4), _mm_add_epi32(
+               _mm_madd_epi16(_mm_unpackhi_epi16(x, zero), gv),
+               _mm_loadu_si128((const __m128i *)(acc + 4))));
+   }
+#elif defined(SK_NEON)
+   const int16x4_t gv = vdup_n_s16((short)g);
+   for (; n >= 8; n -= 8, s += 8, acc += 8)
+   {
+      const int16x8_t x = vld1q_s16(s);
+      vst1q_s32(acc,     vmlal_s16(vld1q_s32(acc),     vget_low_s16(x),  gv));
+      vst1q_s32(acc + 4, vmlal_s16(vld1q_s32(acc + 4), vget_high_s16(x), gv));
+   }
+#endif
+   sk_add_plain(acc, s, n, g);
+}
+
+#endif /* SK_STREAM */
 
 #if defined(SK_OUTPUT)
 /* ------------------------------------------------------------------ */

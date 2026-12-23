@@ -19,6 +19,7 @@
 #include "../../client/cdaudio.h"
 #include "../../client/snd_resample.h"
 #define SK_MIXER
+#define SK_STREAM
 #define SK_OUTPUT
 #include "../../client/snd_kernel.h"
 #include "../../ref_common/r_image_common.h"
@@ -500,6 +501,22 @@ static void sound_loops(void)
          if (q1 && memcmp(f1, f2, (size_t)run * sizeof(float)))
             ok_f = 0;
       }
+   }
+   /* a stream at the output's rate */
+   {
+      int ok_add = 1;
+      for (t = 0; t < 2000; t++)
+      {
+         int n = (int)(loops_rand() % 300), g = (int)(loops_rand() % 1025), off = (int)(loops_rand() & 3);
+         const short *s = pcm + (loops_rand() & 7);
+         for (i = 0; i < N * 2 + 16; i++)
+            a[i] = b[i] = (int)loops_rand() - (1 << 23);
+         sk_add(a + off, s, n, g);
+         sk_add_plain(b + off, s, n, g);
+         if (memcmp(a, b, sizeof(a)))
+            ok_add = 0;
+      }
+      check(ok_add, "sound: a stream at the output's rate goes in the same by every loop");
    }
    check(ok_mix, "sound: a voice goes in the same by every loop");
    check(ok_ramp, "sound: ...and with its gain on the move");
