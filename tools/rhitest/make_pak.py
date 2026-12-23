@@ -453,7 +453,9 @@ def main():
              'linkjoin1': b'set name joinman;menu_joinserver;w10;w10;connect link:1',
              # (a cooperative game hosted across the link, and taken to
              # the unit's other level with the joiner in it)
-             'linkcoop': b'set name hostman;set hostname rhitest;set deathmatch 0;set coop 1;set maxclients 4;map box;l2;w10;gamemap box2;l3',
+             'linkcoop': b'l1c;map box;l2;w10;gamemap box2;l3',
+             # (...and saved and loaded with the joiner in it)
+             'linkcoopsave': b'l1c;map box;l2;w10;save coop1;w10;w10;load coop1;l3',
              # (...and one that joins the same game a little after)
              'linkjoin2': b'set name thirdman;menu_joinserver;w10;w10;w10;w10;connect link:0',
              'linkidle': b'set name idleman;menu_multiplayer',
@@ -481,6 +483,7 @@ def main():
              'save': b'map box;' + later + b';save rhitest;' + later + b';load rhitest',
              'load': b'map box;' + later + b';load rhitest'}.get(mode, b'map box')
     files['default.cfg'] = (b'alias l1 "set name hostman;set hostname rhitest;set deathmatch 1;set maxclients 4"\n'
+                            + b'alias l1c "set name hostman;set hostname rhitest;set deathmatch 0;set coop 1;set maxclients 4"\n'
                             + b'alias l2 "w100;w100;say hello-host;status"\n'
                             + b'alias l3 "w100;w100;w100;say again-host;status"\n'
                             + b'alias w10 "' + b'wait;' * 9 + b'wait"\n'

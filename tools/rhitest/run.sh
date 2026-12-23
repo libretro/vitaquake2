@@ -133,7 +133,7 @@ references() { # OpenGL's pictures of the scene, and of the core
    python3 $T/make_pak.py "$WORK/door" door || return 1
    python3 $T/make_pak.py "$WORK/heavy" heavy || return 1
    for film in cin cincut cinheader; do python3 $T/make_pak.py "$WORK/$film" $film || return 1; done
-   for link in linkhost linkjoin linkjoin1 linkjoin2 linkcoop linkidle linkmenu menustart hub; do python3 $T/make_pak.py "$WORK/$link" $link || return 1; done
+   for link in linkhost linkjoin linkjoin1 linkjoin2 linkcoop linkcoopsave linkidle linkmenu menustart hub; do python3 $T/make_pak.py "$WORK/$link" $link || return 1; done
    for game in $GAMES; do
       [ $game = baseq2 ] && continue
       mkdir -p "$WORK/data/$game" "$WORK/save/$game"
@@ -325,6 +325,7 @@ linux() {
    # (a cooperative game: the host takes it to the unit's other level and
    # the joiner is in it two frames on, both by their names)
    check "link: a cooperative game changes level with the joiner in it" "$WORK/host_link" "$WORK/link_a.so" "$WORK/link_b.so" "$WORK/linkcoop/baseq2/pak0.pak" "$WORK/linkjoin/baseq2/pak0.pak" coop
+   check "link: a cooperative game is saved and loaded with the joiner in it" "$WORK/host_link" "$WORK/link_a.so" "$WORK/link_b.so" "$WORK/linkcoopsave/baseq2/pak0.pak" "$WORK/linkjoin/baseq2/pak0.pak" coop
    check "link: a game of three, both joiners in it" "$WORK/host_link" "$WORK/link_a.so" "$WORK/link_b.so" "$WORK/linkhost/baseq2/pak0.pak" "$WORK/linkjoin/baseq2/pak0.pak" three "$WORK/link_c.so" "$WORK/linkjoin2/baseq2/pak0.pak"
    check "core: a menu opened with no level up is drawn" "$WORK/host_soft" "$CORE" "$WORK/menustart/baseq2/pak0.pak" 60 960x544 960 544
    check "link: the multiplayer and join menus without a link bus" "$WORK/host_soft" "$CORE" "$WORK/linkmenu/baseq2/pak0.pak" 180 960x544 960 544
@@ -423,6 +424,8 @@ windows() {
    check "link: a game of three, both joiners in it" wlinkthree
    wlinkcoop() { ( cd "$WORK" && timeout 600 "$WINE" host_link.exe "Z:$WORK/link_a.dll" "Z:$WORK/link_b.dll" "Z:$WORK/linkcoop/baseq2/pak0.pak" "Z:$WORK/linkjoin/baseq2/pak0.pak" coop ); }
    check "link: a cooperative game changes level with the joiner in it" wlinkcoop
+   wlinkcoopsave() { ( cd "$WORK" && timeout 600 "$WINE" host_link.exe "Z:$WORK/link_a.dll" "Z:$WORK/link_b.dll" "Z:$WORK/linkcoopsave/baseq2/pak0.pak" "Z:$WORK/linkjoin/baseq2/pak0.pak" coop ); }
+   check "link: a cooperative game is saved and loaded with the joiner in it" wlinkcoopsave
    check "core's film: its sound is whole" wfilm cin 200 300
    check "core's film: one cut short ends and the room follows" wfilm cincut 300 900
 }

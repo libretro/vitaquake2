@@ -266,7 +266,8 @@ message.
 - `tools/rhitest/host_link.c` is a frontend with up to three consoles
   and the part of the bus consoles of one frame rate need;
   `tools/rhitest/run.sh` plays a game on it, plays one of three, takes a
-  cooperative game to another level with the joiner in it, takes a
+  cooperative game to another level and through a save and a load with
+  the joiner in it, takes a
   console away, takes
   away a third that was not in the game so the two that are move on the
   bus, and puts garbage on the bus. The core has no save states, so the link

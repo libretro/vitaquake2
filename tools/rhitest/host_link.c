@@ -14,6 +14,7 @@
  *    garbage   ...with messages on the bus that are no game's
  *    coop      GAME_A is "linkcoop": a cooperative game, which the host
  *              takes to another level with the joiner in it
+ *              ("linkcoopsave": ...saves, and loads again)
  *    bystander CORE_C GAME_C
  *              a third console, first on the bus, with only its
  *              multiplayer menu up ("linkidle"; GAME_B is "linkjoin1").
@@ -816,7 +817,7 @@ int main(int argc, char **argv)
        * and says and asks again 300 frames on) */
       printf("link: the joiner entered %u times, read the host %u and %u times\n", b->entered, b->said_host, b->again_host);
       expect(b->again_host >= 1 && a->statuses >= 2 && a->heard_ago <= 200, "the joiner was not in the game after the change of level");
-      expect(b->entered >= 3 && !b->nameless, "a player was not in the new level by name");
+      expect(b->entered >= 2 && !a->nameless && !b->nameless, "a player was not in the new level by name");
       expect(a->runs == total && b->runs == total, "a console stopped");
       expect(!a->left && !b->left, "the game ended at the change of level");
    }
