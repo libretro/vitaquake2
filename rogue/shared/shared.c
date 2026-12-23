@@ -727,6 +727,13 @@ COM_FilePath(const char *in, char *out)
 {
 	const char *s;
 
+	/* (no name: no path, and nothing before it to look through) */
+	if (!*in)
+	{
+		out[0] = 0;
+		return;
+	}
+
 	s = in + strlen(in) - 1;
 
 	while (s != in && *s != '/')

@@ -38,6 +38,12 @@ void Draw_InitLocal (void)
 {
 	/* load console characters (don't bilerp characters) */
 	refgl_draw_chars = GL_FindImage ("pics/conchars.pcx", it_pic, false);
+	/* (none, or one that would not load: the stand-in for any picture
+	 * that is not there) */
+	if (!refgl_draw_chars)
+		refgl_draw_chars = r_notexture;
+	if (!refgl_draw_chars)
+		return;
 	GL_Bind( refgl_draw_chars->texnum );
 	qglTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
 	qglTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);

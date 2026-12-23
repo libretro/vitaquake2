@@ -880,6 +880,8 @@ static void core_gl_unbind(void)
 }
 #endif
 
+extern bool shutdown_core;
+
 static void context_destroy(void) 
 {
 #ifdef HAVE_RHI
@@ -904,7 +906,9 @@ static void context_reset(void)
       if (!rhi_context_reset(environ_cb, log_cb))
          return;
       /* (the textures went with the context, and its state) */
-      if (!first_reset)
+      /* (a game that ended on a fatal error has a renderer half made:
+       * there is nothing of it to bring back) */
+      if (!first_reset && !shutdown_core)
       {
          restore_textures();
          GL_RestoreLightmaps();
@@ -919,7 +923,9 @@ static void context_reset(void)
    if (!is_soft_render) {
       initialize_gl();
       core_gl_resolve();
-      if (!first_reset)
+      /* (a game that ended on a fatal error has a renderer half made:
+       * there is nothing of it to bring back) */
+      if (!first_reset && !shutdown_core)
       {
          restore_textures();
          GL_RestoreLightmaps();

@@ -356,7 +356,10 @@ message.
 - A decoder stops at the end of its input and of its output (see
   `LoadPCX`, `LoadTGA`).
 - `tools/rhitest/run.sh` runs damaged copies of each kind
-  (`damaged_files.py`); add the kind when adding a loader.
+  (`damaged_files.py`), in software and on OpenGL: the hardware
+  loaders are their own copies. Add the kind when adding a loader.
+- A game that ended on a fatal error has a renderer half made: what
+  the frontend calls afterwards (a frame, a context reset) does nothing.
 
 ## C89
 

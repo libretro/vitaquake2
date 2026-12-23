@@ -118,12 +118,15 @@ menu_load() { # menu_load RUN DIR: RUN DIR FRAMES... runs host_soft on $WORK/DIR
 # was saved, and so is the rider. A door's slab with the player in its
 # solid is moved to where it is open, said so once, and the player, who
 # could not take a step before, walks)
-damaged() { # damaged RUN NAME COUNT: RUN CORE PAK FRAMES... survives COUNT damaged copies of the pack's NAME
+damaged() { # damaged RUN NAME COUNT: the core survives COUNT damaged copies of the pack's NAME, run by host_soft or (RUN ending in host_gl) on OpenGL
    rm -rf "$WORK/damaged"
    python3 $T/damaged_files.py "$WORK/data/baseq2/pak0.pak" "$2" "$3" "$WORK/damaged" 11 baseq2 > /dev/null || return 1
    bad=""
    for d in "$WORK"/damaged/*; do
-      timeout 60 "$1" "$CORE" "$d/baseq2/pak0.pak" 60 320x240 320 240 > /dev/null 2>&1
+      case "$1" in
+         *host_gl) RHITEST_RENDERER=opengl timeout 60 "$1" "$WORK/damaged.rgba" 30 "$CORE" "$d/baseq2/pak0.pak" > /dev/null 2>&1 ;;
+         *) timeout 60 "$1" "$CORE" "$d/baseq2/pak0.pak" 60 320x240 320 240 > /dev/null 2>&1 ;;
+      esac
       [ $? -le 1 ] || bad="$bad ${d##*/}"
    done
    rm -rf "$WORK/damaged"
@@ -259,6 +262,11 @@ linux() {
    check "core on Vulkan: drawn for an upscaler" "$WORK/host_vulkan" "$WORK/core_vku.rgba" 120 upscaler "$CORE" "$WORK/data/baseq2/pak0.pak"
    check "core on Vulkan: the console" "$WORK/host_vulkan" "$WORK/console_vk.rgba" 20 plain "$CORE" "$WORK/console/baseq2/pak0.pak"
    check "core on OpenGL: the console" env RHITEST_RENDERER=opengl "$WORK/host_gl" "$WORK/console_gl.rgba" 20 "$CORE" "$WORK/console/baseq2/pak0.pak"
+   # (the hardware loaders have their own copies of the level, model and
+   # picture code: the same damaged files go through them)
+   for f in maps/box.bsp models/objects/barrels/tris.md2 textures/rhitest/wall.wal pics/conchars.pcx pics/colormap.pcx env/rhitestrt.tga; do
+      check "core on OpenGL: damaged $f is survived" damaged "$WORK/host_gl" $f 60
+   done
    check "core on Vulkan: ...is the core's OpenGL console" same "$WORK/console_gl.rgba" "$WORK/console_vk.rgba" 960 544 0.5 0.005
    check "core on Vulkan: asked for by name" env RHITEST_RENDERER=vulkan "$WORK/host_vulkan" "$WORK/core_vkn.rgba" 20 plain "$CORE" "$WORK/console/baseq2/pak0.pak"
    check "core on Vulkan: config lines longer than a command line" "$WORK/host_vulkan" "$WORK/core_long.rgba" 120 plain "$CORE" "$WORK/longline/baseq2/pak0.pak"

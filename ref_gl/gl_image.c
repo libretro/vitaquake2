@@ -1245,7 +1245,12 @@ void restore_textures()
 	image_t	*image;
 	int		x,y;
 	byte	data[8][8][4];
-	
+
+	/* (a start that ended before the renderer had its own textures has
+	 * none to bring back) */
+	if (!r_particletexture || !r_notexture)
+		return;
+
 	for (i=0, image=gltextures ; i<numgltextures ; i++, image++)
 	{
 		if (image->texnum) {
@@ -1284,7 +1289,8 @@ void restore_textures()
 	}
 	GL_ReloadPic((byte*)data, 32, r_notexture);
 	
-	GL_ReuploadImage(refgl_draw_chars);
+	if (refgl_draw_chars && refgl_draw_chars != r_notexture)
+		GL_ReuploadImage(refgl_draw_chars);
 }
 
 /*
