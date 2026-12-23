@@ -39,6 +39,9 @@ SYSTEM_COMM = \
 
 ifneq ($(STATIC_LINKING), 1)
 	SYSTEM += $(SYSTEM_COMM)
+else ifneq ($(filter ctr wiiu,$(platform)),)
+	# CD audio requires the decoder in these static core archives.
+	SYSTEM += $(LIBRETRO_COMM_DIR)/formats/vorbis/rvorbis.c
 endif
 
 CLIENT = \
