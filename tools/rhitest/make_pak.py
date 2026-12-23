@@ -396,7 +396,7 @@ def main():
     files['textures/rhitest/wall.wal'] = wal('rhitest/wall', 64, lambda x, y: 0x12 if ((x ^ y) & 16) else 0x2d + (x >> 3 & 3))
     files['textures/rhitest/door.wal'] = wal('rhitest/door', 64, lambda x, y: 0xc7)
     files['maps/box.bsp'] = box_map(sys.argv[2] if len(sys.argv) > 2 else '')
-    if len(sys.argv) > 2 and sys.argv[2] == 'hub':
+    if len(sys.argv) > 2 and sys.argv[2] in ('hub', 'attract'):
         files['maps/box2.bsp'] = files['maps/box.bsp']
     # what the room's entities and the view weapon are drawn from
     skin = pcx(32, 32, bytes((0x1c if (x // 8 + y // 8) & 1 else 0xe0) for y in range(32) for x in range(32)), palette)
@@ -433,6 +433,8 @@ def main():
                                                          100 + index, 8 if index % 2 else 16)
     if mode == 'cin':
         files['video/rhitest.cin'] = cin(5)
+    elif mode == 'attract':
+        files['video/rhitest.cin'] = cin(8)
     elif mode in ('cincut', 'cinheader'):
         files['video/rhitest.cin'] = cin_bad(mode[3:])
     start = {'console': b'toggleconsole',
@@ -459,6 +461,11 @@ def main():
              # left and brings the autosave slot up to date)
              'hub': b'map box;w100;gamemap box2;w100;gamemap box;w100;gamemap box2',
              'linkmenu': b'map box;w10;menu_multiplayer;w100;menu_joinserver',
+             # (what the game starts with: a film as a demo, behind which
+             # any key is the menu. run.sh works the menu from there with
+             # the pad, to the autosave a run of 'hub' left in this
+             # directory)
+             'attract': b'demomap rhitest.cin',
              'cincut': b'map rhitest.cin+box',
              'cinheader': b'map rhitest.cin+box',
              'save': b'map box;' + later + b';save rhitest;' + later + b';load rhitest',

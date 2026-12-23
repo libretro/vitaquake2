@@ -140,10 +140,42 @@ static void RETRO_CALLCONV video(const void *data, unsigned w, unsigned h, size_
 static void RETRO_CALLCONV audio(int16_t left, int16_t right) { (void)left; (void)right; }
 static size_t RETRO_CALLCONV audio_batch(const int16_t *data, size_t count) { audio_take(data, count); return count; }
 static void RETRO_CALLCONV input_poll(void) { }
+/* RHITEST_PAD="run:button[:runs],...": the first pad's button (a
+ * RETRO_DEVICE_ID_JOYPAD_ number) held from that run on, for three runs
+ * or as many as given - a menu worked as a player works it. */
 static int16_t RETRO_CALLCONV input_state(unsigned port, unsigned device, unsigned index, unsigned id)
 {
-   (void)port; (void)device; (void)index; (void)id;
-   return 0;
+   const char *script = getenv("RHITEST_PAD");
+   int16_t mask = 0;
+   /* RHITEST_STICK="run:runs": the left stick held forward from that run
+    * on, for that many */
+   if (!port && device == RETRO_DEVICE_ANALOG && index == RETRO_DEVICE_INDEX_ANALOG_LEFT
+         && id == RETRO_DEVICE_ID_ANALOG_Y && getenv("RHITEST_STICK"))
+   {
+      unsigned at = 0, held = 0;
+      sscanf(getenv("RHITEST_STICK"), "%u:%u", &at, &held);
+      return (runs >= at && runs < at + held) ? -32767 : 0;
+   }
+   if (!script || port || device != RETRO_DEVICE_JOYPAD)
+      return 0;
+   while (*script)
+   {
+      unsigned at = (unsigned)strtoul(script, (char **)&script, 10);
+      unsigned button = 0, held = 3;
+      if (*script == ':')
+         button = (unsigned)strtoul(script + 1, (char **)&script, 10);
+      if (*script == ':')
+         held = (unsigned)strtoul(script + 1, (char **)&script, 10);
+      if (runs >= at && runs < at + held && button < 15)
+         mask |= (int16_t)(1 << button);
+      if (*script == ',')
+         script++;
+      else
+         break;
+   }
+   if (id == RETRO_DEVICE_ID_JOYPAD_MASK)
+      return mask;
+   return (id < 15 && (mask & (1 << id))) ? 1 : 0;
 }
 
 int main(int argc, char **argv)

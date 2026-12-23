@@ -85,6 +85,25 @@ static_memory() { # static_memory CORE MB: the core's zero-initialised data is n
    [ -n "$bss" ] && [ "$bss" -le $(($2 * 1048576)) ]
 }
 
+# (a game loaded from the menu as a player loads one when the core has
+# just started: over the film the game opens with, by the pad, the button
+# held for three frames. What is loaded is played: with the stick forward
+# the player walks, and no menu is up again with the game paused under it -
+# the picture is not the one of a stick left alone)
+menu_load() { # menu_load RUN DIR: RUN DIR FRAMES... runs host_soft on $WORK/DIR's data
+   python3 $T/make_pak.py "$WORK/$2" hub || return 1
+   $1 $2 420 960x544 960 544 > /dev/null || return 1
+   python3 $T/make_pak.py "$WORK/$2" attract || return 1
+   RHITEST_PAD="20:3,30:8,40:5,50:5,60:5,70:8,80:8"; export RHITEST_PAD
+   walked=$(RHITEST_VERBOSE=1; RHITEST_STICK=140:100; export RHITEST_VERBOSE RHITEST_STICK; $1 $2 260 960x544 960 544 2>&1)
+   stood=$($1 $2 260 960x544 960 544 2>&1)
+   unset RHITEST_PAD
+   echo "$walked" | grep -a -q "Loading game" || { echo "no game was loaded"; return 1; }
+   walked=$(echo "$walked" | grep -a "picture hash")
+   stood=$(echo "$stood" | grep -a "picture hash")
+   [ -n "$walked" ] && [ "$walked" != "$stood" ] || { echo "the player did not move: $walked"; return 1; }
+}
+
 shaders() {
    cc -std=c89 -pedantic -Wall -Wextra -Werror -Wno-long-long -Itools/shadergen tools/shadergen/shadergen.c \
       tools/shadergen/spirv_gen.c tools/shadergen/dxbc_gen.c tools/shadergen/dxil_gen.c -o "$WORK/shadergen" || { fails=$((fails + 1)); return; }
@@ -253,6 +272,8 @@ linux() {
       [ $n -eq 6 ] && [ "$(ls "$WORK/hub/baseq2/save/save0" | wc -l)" -eq 6 ]
    }
    check "core: levels changed back and forth in two frames each, the autosave slot the game in progress" hub
+   soft_in() { dir=$1; shift; "$WORK/host_soft" "$CORE" "$WORK/$dir/baseq2/pak0.pak" "$@"; }
+   check "core: a game loaded from the menu over the opening film is played, not paused under a menu" menu_load soft_in attract
    check "core: reads no clock" no_clock
    check "core: prints nothing itself and ends nothing" no_stdio
    # (two consoles of the core on a link bus, tools/rhitest/host_link.c:
@@ -353,6 +374,8 @@ windows() {
    ws() { ( cd "$WORK" && timeout 600 "$WINE" host_soft.exe "Z:$WORK/core.dll" "Z:$WORK/data/baseq2/pak0.pak" "$@" ); }
    check "core in software, no context to be had: the room" ws 60 960x544 960 544
    check "core in software: a resolution above its limit is brought down" ws 60 3840x2160 1920 1200
+   wsoft_in() { dir=$1; shift; ( cd "$WORK" && timeout 600 "$WINE" host_soft.exe "Z:$WORK/core.dll" "Z:$WORK/$dir/baseq2/pak0.pak" "$@" ); }
+   check "core: a game loaded from the menu over the opening film is played, not paused under a menu" menu_load wsoft_in attract_win
    wsnd() { RHITEST_AUDIO=900 ws "$@"; }
    check "core's sound: ten seconds without a click, to the frame" wsnd 600 960x544 960 544
    wfilm() { ( cd "$WORK" && RHITEST_AUDIO=$3 timeout 600 "$WINE" host_soft.exe "Z:$WORK/core.dll" "Z:$WORK/$1/baseq2/pak0.pak" $2 960x544 960 544 ); }

@@ -936,10 +936,16 @@ void Key_ClearStates (void)
 
 	for (i=0 ; i<256 ; i++)
 	{
-		if ( keydown[i] || key_repeats[i] )
+		qboolean	held = keydown[i] || key_repeats[i];
+
+		if ( held )
 			Key_Event( i, false, 0 );
 		keydown[i] = 0;
-		key_repeats[i] = 0;
+		/* (a key still held is not pressed anew: the frontend's keys are
+		 * read as held or not every frame, and the one that chose a menu's
+		 * item would be a first press again in the next - with a demo
+		 * behind the menu, the press that brings the menu up) */
+		key_repeats[i] = held ? 1 : 0;
 	}
 }
 

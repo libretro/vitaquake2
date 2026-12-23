@@ -167,6 +167,19 @@ alone while the slot is known to hold the rest (`SV_UpdateAutosave`);
 anything else that empties or fills `save/current` or `save0` makes the
 next one a whole copy (`SV_AutosaveStale`).
 
+## Keys are held or not, every frame
+
+The frontend's pad and keys are read each frame as held or not
+(`Sys_SendKeyEvents`), and a press is the frame one goes down. Clearing
+the key state (`Key_ClearStates`: a menu closing) lets go of what the
+game held but does not make a button still down a new press. A load is
+over within a frame or two, well inside one press of the button that
+asked for it, so what the client knew of the server before - a film
+playing, a demo's "any key is the menu" - ends when the server says it
+is another (`svc_reconnect`), not when the new one is first read.
+`tools/rhitest/run.sh` loads a game from the menu over the opening film
+with the pad and fails when the player then cannot walk.
+
 ## Link play
 
 Two or more consoles of this core that a frontend runs in one session

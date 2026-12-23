@@ -714,6 +714,11 @@ void CL_ParseServerMessage (void)
 				rfclose (cls.download);
 				cls.download = NULL;
 			}
+			/* (the server is another: what was shown of the one before - a
+			 * film, a demo's "any key is the menu" - is over now, not when
+			 * the new one's first word is read) */
+			SCR_StopCinematic ();
+			cl.attractloop = false;
 			cls.state = ca_connecting;
 			cls.connect_time = -99999;	// CL_CheckForResend() will fire immediately
 			break;
