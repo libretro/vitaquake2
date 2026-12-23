@@ -634,6 +634,7 @@ const rhi_backend_t rhi_backend_d3d11 =
    d3d11_reset,
    d3d11_destroy,
    d3d11_frame_begin,
+   NULL,
    d3d11_frame_end,
    d3d11_texture_image,
    d3d11_texture_sub,

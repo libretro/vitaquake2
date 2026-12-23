@@ -128,6 +128,9 @@ typedef struct rhi_backend
    bool (*reset)(retro_environment_t env, retro_log_printf_t log);
    void (*destroy)(void);
    bool (*frame_begin)(rhi_frame_t *frame);
+   /* NULL, or whether frame_begin would start a frame without waiting for
+    * the GPU. Asked before a frame of play is drawn; never waits. */
+   bool (*frame_ready)(void);
    /* Submits and, with @picture, hands the picture (and, with @inputs,
     * the upscaler's images in inputs->depth and motion_vectors) to the
     * frontend; the caller then calls retro_video_refresh_t. Without
@@ -176,6 +179,9 @@ bool rhi_context_ready(void);
  * rhi_frame_end returns false when there is no picture to show. */
 void rhi_frame_begin(unsigned width, unsigned height, float frame_time_ms);
 bool rhi_frame_end(unsigned *width, unsigned *height);
+/* False while the GPU still has every frame the renderer can record: one
+ * drawn now would wait for it. Never waits. */
+bool rhi_frame_ready(void);
 
 /* ref_gl tells what it draws, for motion vectors: the view just set up
  * (@world: the map's own, not a model preview), and the entity the draws

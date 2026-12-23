@@ -86,6 +86,14 @@ static unsigned skip_frames, skip_count, held_count, owned_count, held_violation
 static struct { VkCommandBuffer cmd; VkFence fence; } held[HELD_MAX];
 static struct { VkCommandBuffer cmd; VkCommandPool pool; } owned[HELD_MAX];
 
+/* RHITEST_STALL=from:to: over those runs the GPU does nothing at all -
+ * every submission is held - and a core that waits for it then has
+ * stopped: its frame is late and so is its sound. Waits are counted
+ * (and let through, or the run would never end). */
+static unsigned core_runs;
+static unsigned stall_from, stall_to, stall_waits;
+static int stalled(void) { return stall_to && core_runs >= stall_from && core_runs < stall_to; }
+
 static void held_release(void)
 {
    unsigned i;
@@ -114,8 +122,11 @@ static VKAPI_ATTR VkResult VKAPI_CALL h_AllocateCommandBuffers(VkDevice d, const
 static VKAPI_ATTR VkResult VKAPI_CALL h_QueueSubmit(VkQueue q, uint32_t count, const VkSubmitInfo *submits, VkFence fence)
 {
    uint32_t i, j;
-   if (!skip_frames)
+   if (!skip_frames && !stalled())
+   {
+      held_release();
       return D(QueueSubmit)(q, count, submits, fence);
+   }
    for (i = 0; i < count; i++)
       for (j = 0; j < submits[i].commandBufferCount && held_count < HELD_MAX; j++)
       {
@@ -129,6 +140,8 @@ static VKAPI_ATTR VkResult VKAPI_CALL h_QueueSubmit(VkQueue q, uint32_t count, c
 static VKAPI_ATTR VkResult VKAPI_CALL h_GetFenceStatus(VkDevice d, VkFence fence)
 {
    unsigned i;
+   if (!skip_frames && !stalled())
+      held_release();
    for (i = 0; i < held_count; i++)
       if (held[i].fence == fence)
          return VK_NOT_READY;
@@ -136,6 +149,8 @@ static VKAPI_ATTR VkResult VKAPI_CALL h_GetFenceStatus(VkDevice d, VkFence fence
 }
 static VKAPI_ATTR VkResult VKAPI_CALL h_WaitForFences(VkDevice d, uint32_t count, const VkFence *fences, VkBool32 all, uint64_t timeout)
 {
+   if (stalled())
+      stall_waits++;
    held_release();
    return D(WaitForFences)(d, count, fences, all, timeout);
 }
@@ -200,6 +215,8 @@ static void frame_shown(void);
 #define CORE_CONTEXT RETRO_HW_CONTEXT_VULKAN
 #define core_log logger
 #define core_frame_shown frame_shown
+static void run_done(void);
+#define core_run_done run_done
 #include "core_host.h"
 
 static void frame_shown(void)
@@ -208,8 +225,24 @@ static void frame_shown(void)
    frame_height = core_height;
    if (skip_frames && ++skip_count % (skip_frames + 1))
       return;
+   if (stalled())
+      return;
    held_release();
    sync_index = (sync_index + 1) % SYNC_COUNT;
+}
+
+/* A frame's time passes: at a frontend that shows every frame the GPU
+ * has done its work by the next - a core that draws only what the GPU
+ * has room for would otherwise outrun the software one here; one that
+ * skips shows a frame in n + 1, and a stalled GPU does nothing. */
+static void run_done(void)
+{
+   if (stalled())
+      return;
+   if (skip_frames && core_runs % (skip_frames + 1))
+      return;
+   held_release();
+   D(QueueWaitIdle)(queue);
 }
 
 static void queue_idle(void)
@@ -423,6 +456,8 @@ int main(int argc, char **argv)
    iface.device = device;
    iface.get_device_proc_addr = host_gdpa;
    skip_frames = getenv("RHITEST_SKIP") ? (unsigned)atoi(getenv("RHITEST_SKIP")) : 0;
+   if (getenv("RHITEST_STALL"))
+      sscanf(getenv("RHITEST_STALL"), "%u:%u", &stall_from, &stall_to);
    iface.get_instance_proc_addr = gipa;
    iface.queue = queue;
    iface.queue_index = family;
@@ -454,6 +489,13 @@ int main(int argc, char **argv)
       }
       if (skip_frames)
          printf("core: %u frames at most recorded ahead of the GPU\n", held_most);
+      if (stall_to)
+         printf("core: %u waits for the GPU while it did nothing\n", stall_waits);
+      if (stall_waits)
+      {
+         fprintf(stderr, "host_vulkan: the core waited for the GPU in a frame of play\n");
+         fails++;
+      }
       if (held_violations)
       {
          fprintf(stderr, "host_vulkan: %u command buffers begun again while still on the queue\n", held_violations);

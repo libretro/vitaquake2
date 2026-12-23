@@ -555,6 +555,7 @@ const rhi_backend_t rhi_backend_d3d9 =
    d3d9_reset,
    d3d9_destroy,
    d3d9_frame_begin,
+   NULL,
    d3d9_frame_end,
    d3d9_texture_image,
    d3d9_texture_sub,

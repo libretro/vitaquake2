@@ -1117,6 +1117,13 @@ void rhi_frame_begin(unsigned width, unsigned height, float ms)
    }
 }
 
+bool rhi_frame_ready(void)
+{
+   if (!backend || frame_open || !backend->frame_ready)
+      return true;
+   return backend->frame_ready();
+}
+
 bool rhi_frame_end(unsigned *width, unsigned *height)
 {
    pending_flush();

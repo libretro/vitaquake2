@@ -1012,9 +1012,6 @@ void D_SolidSurf (surf_t *s)
 		if ( pface->flags & SURF_PLANEBACK )
 			dot = -dot;
 
-		if ( dot > 0 )
-			printf( "blah" );
-
 		miplevel = D_MipLevelForScale(s->nearzi * scale_for_mip * pface->texinfo->mipadjust);
 	}
 #endif

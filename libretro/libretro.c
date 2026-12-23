@@ -1180,8 +1180,6 @@ static void LOG_FILE(const char *format, ...)
    va_end(arg);
    if (log_cb)
       log_cb(RETRO_LOG_DEBUG, "LOG2FILE: %s", msg);
-   else
-      fprintf(stderr, "LOG2FILE: %s\n", msg);
 }
 
 void Sys_Error (char *error, ...)
@@ -2746,6 +2744,12 @@ void retro_run(void)
    scr_skip_frame = libretro_can_dupe
       && environ_cb(RETRO_ENVIRONMENT_GET_AUDIO_VIDEO_ENABLE, &av_enable)
       && !(av_enable & RETRO_AV_ENABLE_VIDEO);
+#ifdef HAVE_RHI
+   /* ...nor is one the GPU has no room for: it would be waited for, and
+    * the frame is run, heard and not drawn instead */
+   if (hw_backend && libretro_can_dupe && !rhi_frame_ready())
+      scr_skip_frame = true;
+#endif
    scr_frame_drawn = false;
 #ifdef HAVE_RHI
    if (hw_backend)
@@ -3019,9 +3023,6 @@ void VID_Printf (int print_level, char *fmt, ...)
    va_start(argptr,fmt);
    vsnprintf (msg, sizeof(msg),fmt,argptr);
    va_end(argptr);
-#ifdef DEBUG
-   printf("%s", msg);
-#endif
    if (print_level == PRINT_ALL)
       Com_Printf("%s", msg);
    else
@@ -3036,9 +3037,6 @@ void VID_Error (int err_level, char *fmt, ...)
    va_start (argptr,fmt);
    vsnprintf (msg, sizeof(msg),fmt,argptr);
    va_end (argptr);
-#ifdef DEBUG
-   printf("%s", msg);
-#endif
    Com_Error (err_level, "%s", msg);
 }
 

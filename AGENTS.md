@@ -131,9 +131,20 @@ New files are C89 that MSVC compiles: declarations at the top of a block,
 `/* */` comments, no designated initializers, compound literals or VLAs.
 `ref_gl/rhi` and `tools/` build with `-std=c89 -pedantic`.
 
-## No abort, exit or stderr
+## No abort, exit or stdio
 
-New core code reports through the frontend's log callback and carries on.
+Core code reports through the frontend's log callback (`Com_Printf`) and
+carries on: no `printf`, `fprintf`, `abort` or `exit` anywhere in it.
+`tools/rhitest/run.sh` checks.
+
+## Nothing waits in a frame of play
+
+`retro_run` returns promptly. Before a frame of play is drawn the renderer
+is asked whether the GPU has room for it (`rhi_frame_ready`, a backend's
+`frame_ready`: fences read, never waited on); when it has none the frame
+is run and heard and not drawn, as one the frontend skips is. The waits
+left are for a context going away or resized, and for uploads while a
+level loads with every recording set still out.
 
 ## libretro-common
 

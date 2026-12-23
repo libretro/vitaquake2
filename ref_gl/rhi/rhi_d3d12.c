@@ -367,8 +367,9 @@ static void slot_free(d3d12_slot *s)
 /* One the GPU is done with, asked of the fence without waiting. The
  * frontend's index says nothing of that: it stays where it is over every
  * frame the frontend skips. Only with every one still out is the oldest
- * waited for - a GPU that many frames behind is what holds the core
- * back, as it has to be. */
+ * waited for, and a frame of play is not begun then (d3d12_frame_ready):
+ * what is left to wait is a level loading or a menu, whose uploads
+ * cannot be put off. */
 static d3d12_slot *slot_take(void)
 {
    UINT64 done = ID3D12Fence_GetCompletedValue(dx.fence);
@@ -392,6 +393,24 @@ static d3d12_slot *slot_take(void)
       return slot_make(&dx.slots[0]) ? &dx.slots[0] : NULL;
    fence_wait(oldest->fence_value);
    return oldest;
+}
+
+static bool d3d12_frame_ready(void)
+{
+   UINT64 done;
+   unsigned i, made = 0;
+   if (!dx.fence)
+      return true;
+   done = ID3D12Fence_GetCompletedValue(dx.fence);
+   for (i = 0; i < MAX_SYNC; i++)
+   {
+      if (!dx.slots[i].made)
+         continue;
+      made++;
+      if (done >= dx.slots[i].fence_value)
+         return true;
+   }
+   return !made;
 }
 
 static bool d3d12_frame_begin(rhi_frame_t *frame)
@@ -1096,6 +1115,7 @@ const rhi_backend_t rhi_backend_d3d12 =
    d3d12_reset,
    d3d12_destroy,
    d3d12_frame_begin,
+   d3d12_frame_ready,
    d3d12_frame_end,
    d3d12_texture_image,
    d3d12_texture_sub,

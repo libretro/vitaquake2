@@ -716,8 +716,9 @@ static void sync_wait_all(void)
 
 /* One the GPU is done with. The frontend's index says nothing of that:
  * it stays where it is over every frame the frontend skips. Only with
- * every one still out is the oldest waited for - a GPU that many frames
- * behind is what holds the core back, as it has to be. */
+ * every one still out is the oldest waited for, and a frame of play is
+ * not begun then (vulkan_frame_ready): what is left to wait is a level
+ * loading or a menu, whose uploads cannot be put off. */
 static vk_sync *sync_take(void)
 {
    unsigned i;
@@ -743,6 +744,20 @@ static vk_sync *sync_take(void)
    vk.f.ResetFences(vk.device, 1, &oldest->fence);
    oldest->pending = false;
    return oldest;
+}
+
+static bool vulkan_frame_ready(void)
+{
+   unsigned i, made = 0;
+   for (i = 0; i < MAX_SYNC; i++)
+   {
+      if (!vk.sync[i].made)
+         continue;
+      made++;
+      if (sync_idle(&vk.sync[i]))
+         return true;
+   }
+   return !made;
 }
 
 static bool vulkan_frame_begin(rhi_frame_t *frame)
@@ -1352,6 +1367,7 @@ const rhi_backend_t rhi_backend_vulkan =
    vulkan_reset,
    vulkan_destroy,
    vulkan_frame_begin,
+   vulkan_frame_ready,
    vulkan_frame_end,
    vulkan_texture_image,
    vulkan_texture_sub,

@@ -56,9 +56,6 @@ uint32_t	scaled[1024*1024];
 
 qboolean GL_Upload32 (uint32_t *data, int width, int height,  qboolean mipmap)
 {
-#ifdef DEBUG
-	printf("GL_Upload32\n");
-#endif
 	int			samples;
 	
 	int			scaled_width, scaled_height;
@@ -159,9 +156,6 @@ done:
 
 qboolean GL_Upload8 (byte *data, int width, int height,  qboolean mipmap, qboolean is_sky )
 {
-#ifdef DEBUG
-	printf("GL_Upload8\n");
-#endif
 	
 	int			i, s;
 	int			p;
@@ -1096,7 +1090,6 @@ void GL_ReloadWal (image_t *image)
 
 	ofs = LittleLong (mt->offsets[0]);
 
-	printf("Reuploading %s\n", image->name);
 	GL_ReloadPic ((byte *)mt + ofs, 8, image);
 
 	ri.FS_FreeFile ((void *)mt);
@@ -1117,7 +1110,6 @@ void GL_ReuploadImage(image_t *image)
 		LoadTGA (image->name, &pic, &width, &height);
 		if (!pic)
 			return; /* ri.Sys_Error (ERR_DROP, "GL_FindImage: can't load %s", name); */
-		printf("Reuploading %s\n", image->name);
 		GL_ReloadPic (pic, 32, image);
 	}
 	else if (!strcmp((image->name)+len-4, ".jpg"))
@@ -1125,7 +1117,6 @@ void GL_ReuploadImage(image_t *image)
 		LoadJPG(image->name, &pic, &width, &height);
 		if (!pic)
 			return; /* ri.Sys_Error (ERR_DROP, "GL_FindImage: can't load %s", name); */
-		printf("Reuploading %s\n", image->name);
 		GL_ReloadPic (pic, 32, image);
 	}
 	else if (!strcmp((image->name)+len-4, ".pcx") || !strcmp(image->name+len-4, ".wal"))
@@ -1134,7 +1125,6 @@ void GL_ReuploadImage(image_t *image)
 			LoadPCX (image->name, &pic, &palette, &width, &height);
 			if (!pic)
 				return; /* ri.Sys_Error (ERR_DROP, "GL_FindImage: can't load %s", name); */
-			printf("Reuploading %s\n", image->name);
 			GL_ReloadPic (pic, 8, image);
 		} else if (!strcmp((image->name)+len-4, ".wal")) {
 			GL_ReloadWal (image);
@@ -1162,7 +1152,6 @@ void restore_textures()
 	{
 		if (image->texnum) {
 			if ((!strcmp(image->name, "***r_notexture***"))||(!strcmp(image->name, "***particle***"))) continue;
-			printf("Restoring texture %d (%s)\n", image->texnum, image->name);
 			GL_ReuploadImage(image);
 		}
 	}

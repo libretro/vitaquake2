@@ -102,7 +102,18 @@ static void frame_shown(void);
 #define CORE_CONTEXT RETRO_HW_CONTEXT_D3D12
 #define core_log logger
 #define core_frame_shown frame_shown
+static void run_done(void);
+#define core_run_done run_done
 #include "core_host.h"
+
+/* A frame's time passes: the GPU has done its work by the next frame
+ * the frontend shows (one in n + 1 when it skips). */
+static void run_done(void)
+{
+   if (skip_frames && core_runs % (skip_frames + 1))
+      return;
+   queue_wait();
+}
 
 static void frame_shown(void)
 {

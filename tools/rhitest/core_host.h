@@ -184,6 +184,10 @@ static int core_run(const char *who, const char *core, const char *game, int fra
       if (rhitest_alloc_arm && i == frames - frames / 4)
          rhitest_alloc_arm(1);
       run();
+#ifdef core_run_done
+      /* (a frame's time passes at the frontend) */
+      core_run_done();
+#endif
    }
    if (rhitest_alloc_count)
    {

@@ -65,6 +65,14 @@ no_clock() {
       | grep -vE '^[^:]+:[0-9]+:[[:space:]]*(/\*|\*|//)')
    [ -z "$found" ] || { echo "$found"; return 1; }
 }
+# (what the core has to say goes to the frontend's log, and nothing of the
+# core's own ends the process)
+no_stdio() {
+   found=$(grep -rnE '(^|[^_a-zA-Z0-9.>])(printf|fprintf|vprintf|vfprintf|puts|fputs|putchar|perror|abort|exit|_exit) *\(' \
+      --include='*.c' --include='*.h' client game libretro qcommon ref_common ref_gl ref_soft rogue server xatrix zaero \
+      | grep -vE '^[^:]+:[0-9]+:[[:space:]]*(/\*|\*|//)')
+   [ -z "$found" ] || { echo "$found"; return 1; }
+}
 # (...and so two runs are the same to the sample and the pixel)
 same_run() { # same_run COMMAND...: twice
    "$@" | grep hash > "$WORK/run1.txt"; "$@" | grep hash > "$WORK/run2.txt"
@@ -173,6 +181,9 @@ linux() {
    door OpenGL "$WORK/door_gl.rgba"
    check "core on Vulkan: frames the frontend skips, the GPU behind" env RHITEST_SKIP=3 "$WORK/host_vulkan" "$WORK/core_skip.rgba" 120 plain "$CORE" "$WORK/data/baseq2/pak0.pak"
    check "core on Vulkan: ...and the room is drawn all the same" same "$WORK/core_vk.rgba" "$WORK/core_skip.rgba" 960 544 0.5 0.005
+   # (a GPU that stops for a third of a second: the frames it has no room
+   # for are run and heard, not waited for)
+   check "core on Vulkan: the GPU stalled, no frame of play waits for it" env RHITEST_STALL=150:170 RHITEST_AUDIO=900 "$WORK/host_vulkan" "$WORK/core_stall.rgba" 240 plain "$CORE" "$WORK/data/baseq2/pak0.pak"
    check "core on Vulkan: more skipped than there is to record with" env RHITEST_SKIP=7 "$WORK/host_vulkan" "$WORK/core_skip7.rgba" 120 plain "$CORE" "$WORK/data/baseq2/pak0.pak"
    check "core on Vulkan: ...and the room is drawn all the same" same "$WORK/core_vk.rgba" "$WORK/core_skip7.rgba" 960 544 0.5 0.005
    # (...and told which frames those are, as RetroArch tells: not drawn)
@@ -212,6 +223,7 @@ linux() {
    film "one cut short ends and the room follows" cincut 300 900
    film "one with a header that lies is not played" cinheader 300 900
    check "core: reads no clock" no_clock
+   check "core: prints nothing itself and ends nothing" no_stdio
    check "core: two runs are the same sample for sample, pixel for pixel" same_run env RHITEST_AUDIO=900 "$WORK/host_soft" "$CORE" "$WORK/data/baseq2/pak0.pak" 300 960x544 960 544
    # (no allocation in a frame of play: counted by a preloaded malloc,
    # which a sanitizer's own preload leaves no room for)
