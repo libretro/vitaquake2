@@ -355,6 +355,14 @@ linux() {
       done
    }
    check "core: a walk is as long at 600 frames a second as at 60" walk
+   # (the Options menu's "always run": turned on with the pad, the
+   # variable is on and the frontend's option is told)
+   autorun() {
+      python3 $T/make_pak.py "$WORK/autorun" autorun || return 1
+      RHITEST_VERBOSE=1 RHITEST_PAD=60:7 "$WORK/host_soft" "$CORE" "$WORK/autorun/baseq2/pak0.pak" 200 960x544 960 544 > "$WORK/autorun.txt" 2>&1 || return 1
+      grep -a -q '"cl_run" is "1"' "$WORK/autorun.txt" && grep -a -q "the core set vitaquakeii_cl_run to enabled" "$WORK/autorun.txt"
+   }
+   check "core: always run is turned on from the Options menu, and the frontend's option with it" autorun
    soft_in() { dir=$1; shift; "$WORK/host_soft" "$CORE" "$WORK/$dir/baseq2/pak0.pak" "$@"; }
    check "core: a game loaded from the menu over the opening film is played, not paused under a menu" menu_load soft_in attract
    check "core: a game loaded on a lift has the lift; a door's slab in the player is moved clear" mover_load soft_in mover

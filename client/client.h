@@ -483,6 +483,9 @@ extern 	kbutton_t 	in_strafe;
 extern 	kbutton_t 	in_speed;
 
 void CL_InitInput (void);
+/* Running by default, on or off: the variable and the frontend's option of
+ * it (libretro.c) */
+void Sys_SetAutoRun (int on);
 void CL_SendCmd (void);
 /* (whether the command of this frame was held back, to go with the next) */
 extern qboolean	cl_cmd_held;

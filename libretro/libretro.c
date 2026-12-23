@@ -1984,6 +1984,20 @@ static void clamp_software_resolution(void)
    }
 }
 
+/* The game's own Options menu turns running by default on or off: the
+ * variable is set and the frontend's option with it, where the frontend
+ * takes that (elsewhere the menu's choice holds until the options are next
+ * read). */
+void Sys_SetAutoRun (int on)
+{
+   struct retro_variable var;
+
+   Cvar_SetValue ("cl_run", on ? 1 : 0);
+   var.key   = "vitaquakeii_cl_run";
+   var.value = on ? "enabled" : "disabled";
+   environ_cb (RETRO_ENVIRONMENT_SET_VARIABLE, &var);
+}
+
 static void update_variables(bool startup)
 {
    struct retro_variable var;

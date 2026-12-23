@@ -1128,7 +1128,9 @@ static void UseGyroFunc( void *unused )
 
 static void AlwaysRunFunc( void *unused )
 {
-	Cvar_SetValue( "cl_run", s_options_alwaysrun_box.curvalue );
+	/* (the frontend's "Auto Run" option is the same setting: told of it,
+	 * so that neither says another thing than the other) */
+	Sys_SetAutoRun( s_options_alwaysrun_box.curvalue );
 }
 
 /*static void MouseSpeedFunc( void *unused )
@@ -1570,6 +1572,9 @@ void Options_MenuInit( void )
 	Menu_AddItem( &s_options_menu, ( void * ) &s_options_crosshair_box );
 	Menu_AddItem( &s_options_menu, ( void * ) &s_options_rumble_box );
 	Menu_AddItem( &s_options_menu, ( void * ) &s_options_specular_box );
+#else
+	s_options_alwaysrun_box.generic.y	= 140;
+	Menu_AddItem( &s_options_menu, ( void * ) &s_options_alwaysrun_box );
 #endif
 	Menu_AddItem( &s_options_menu, ( void * ) &s_options_customize_options_action );
 	Menu_AddItem( &s_options_menu, ( void * ) &s_options_defaults_action );

@@ -106,6 +106,14 @@ static bool RETRO_CALLCONV environment(unsigned cmd, void *data)
          *(int *)data = RETRO_AV_ENABLE_AUDIO | ((runs + 1) % (skip + 1) ? 0 : RETRO_AV_ENABLE_VIDEO);
          return true;
       }
+      case RETRO_ENVIRONMENT_SET_VARIABLE:
+      {
+         /* (an option the core sets itself: said, for run.sh to read) */
+         const struct retro_variable *set = (const struct retro_variable *)data;
+         if (set && set->key && set->value)
+            printf("host_soft: the core set %s to %s\n", set->key, set->value);
+         return true;
+      }
       case RETRO_ENVIRONMENT_GET_VARIABLE:
       {
          struct retro_variable *var = (struct retro_variable *)data;

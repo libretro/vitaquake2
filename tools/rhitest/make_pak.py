@@ -530,6 +530,9 @@ def main():
              # a quarter of a second with the stick, at one frame rate and
              # another)
              'walk': b'map box;w1000;w1000;viewpos',
+             # (the Options menu up over the room: run.sh turns "always run"
+             # on with the pad, and the variable says what it is after)
+             'autorun': b'map box;w10;menu_options;w100;w100;cl_run',
              # (the room, and then an error nothing can go on after)
              'fatal': b'map box;w10;w10;error rhitest-fatal',
              # (what the game starts with: a film as a demo, behind which
