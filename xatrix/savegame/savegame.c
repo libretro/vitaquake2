@@ -542,6 +542,27 @@ WriteField2(RFILE *f, field_t *field, byte *base)
 	}
 }
 
+/*
+ * What a savegame is read with: all of what is asked for, or the load
+ * ends there (a file cut short would leave the rest as it was in
+ * memory). And what it is refused with: the file closed first.
+ */
+static void
+SaveBad(RFILE *f, const char *what)
+{
+	rfclose(f);
+	gi.error("Savegame %s.\n", what);
+}
+
+static void
+SaveRead(RFILE *f, void *p, size_t size)
+{
+	if (rfread(p, size, 1, f) != 1)
+	{
+		SaveBad(f, "is cut short");
+	}
+}
+
 /* ========================================================= */
 
 /*
@@ -584,8 +605,14 @@ ReadField(RFILE *f, field_t *field, byte *base)
 			}
 			else
 			{
+				if ((len < 0) || (len > 0x10000))
+				{
+					SaveBad(f, "has a string of no length a string has");
+				}
+
 				*(char **)p = gi.TagMalloc(32 + len, TAG_LEVEL);
-				rfread(*(char **)p, len, 1, f);
+				SaveRead(f, *(char **)p, len);
+				(*(char **)p)[len - 1] = 0;
 			}
 
 			break;
@@ -598,6 +625,11 @@ ReadField(RFILE *f, field_t *field, byte *base)
 			}
 			else
 			{
+				if ((index < 0) || (index >= game.maxentities))
+				{
+					SaveBad(f, "names an entity there is not");
+				}
+
 				*(edict_t **)p = &g_edicts[index];
 			}
 
@@ -611,6 +643,11 @@ ReadField(RFILE *f, field_t *field, byte *base)
 			}
 			else
 			{
+				if ((index < 0) || (index >= game.maxclients))
+				{
+					SaveBad(f, "names a client there is not");
+				}
+
 				*(gclient_t **)p = &game.clients[index];
 			}
 
@@ -624,6 +661,11 @@ ReadField(RFILE *f, field_t *field, byte *base)
 			}
 			else
 			{
+				if ((index < 0) || (index >= game.num_items))
+				{
+					SaveBad(f, "names an item there is not");
+				}
+
 				*(gitem_t **)p = &itemlist[index];
 			}
 
@@ -643,7 +685,8 @@ ReadField(RFILE *f, field_t *field, byte *base)
 							  (int)sizeof(funcStr));
 				}
 
-				rfread (funcStr, len, 1, f);
+				SaveRead(f, funcStr, len);
+				funcStr[len - 1] = 0;
 
 				if ( !(*(byte **)p = FindFunctionByName (funcStr)) )
 				{
@@ -667,7 +710,8 @@ ReadField(RFILE *f, field_t *field, byte *base)
 							  (int)sizeof(funcStr));
 				}
 
-				rfread (funcStr, len, 1, f);
+				SaveRead(f, funcStr, len);
+				funcStr[len - 1] = 0;
 
 				if ( !(*(mmove_t **)p = FindMmoveByName (funcStr)) )
 				{
@@ -719,7 +763,7 @@ ReadClient(RFILE *f, gclient_t *client, short save_ver)
 {
 	field_t *field;
 
-	rfread(client, sizeof(*client), 1, f);
+	SaveRead(f, client, sizeof(*client));
 
 	for (field = clientfields; field->name; field++)
 	{
@@ -732,6 +776,18 @@ ReadClient(RFILE *f, gclient_t *client, short save_ver)
 	if (save_ver < 3)
 	{
 		InitClientResp(client);
+	}
+
+	/* (the items the HUD draws by, held to the items there are) */
+	if ((client->pers.selected_item < -1) ||
+		(client->pers.selected_item >= game.num_items))
+	{
+		client->pers.selected_item = -1;
+	}
+
+	if ((client->ammo_index < 0) || (client->ammo_index >= game.num_items))
+	{
+		client->ammo_index = 0;
 	}
 }
 
@@ -824,10 +880,10 @@ ReadGame(const char *filename)
 	}
 
 	/* Sanity checks */
-	rfread(str_ver, sizeof(str_ver), 1, f);
-	rfread(str_game, sizeof(str_game), 1, f);
-	rfread(str_os, sizeof(str_os), 1, f);
-	rfread(str_arch, sizeof(str_arch), 1, f);
+	SaveRead(f, str_ver, sizeof(str_ver));
+	SaveRead(f, str_game, sizeof(str_game));
+	SaveRead(f, str_os, sizeof(str_os));
+	SaveRead(f, str_arch, sizeof(str_arch));
 
 	if (!strcmp(str_ver, SAVEGAMEVER))
 	{
@@ -916,7 +972,8 @@ ReadGame(const char *filename)
 	 * build's file) */
 	if ((rfread(&saved, sizeof(saved), 1, f) != 1) ||
 		(saved.maxclients != game.maxclients) ||
-		(saved.maxentities != game.maxentities))
+		(saved.maxentities != game.maxentities) ||
+		(saved.num_items != game.num_items))
 	{
 		rfclose(f);
 		gi.error("Savegame from another architecture.\n");
@@ -1054,7 +1111,7 @@ ReadEdict(RFILE *f, edict_t *ent)
 {
 	field_t *field;
 
-	rfread(ent, sizeof(*ent), 1, f);
+	SaveRead(f, ent, sizeof(*ent));
 
 	for (field = fields; field->name; field++)
 	{
@@ -1073,7 +1130,7 @@ ReadLevelLocals(RFILE *f)
 {
 	field_t *field;
 
-	rfread(&level, sizeof(level), 1, f);
+	SaveRead(f, &level, sizeof(level));
 
 	for (field = levelfields; field->name; field++)
 	{
@@ -1114,7 +1171,7 @@ ReadLevel(const char *filename)
 	globals.num_edicts = maxclients->value + 1;
 
 	/* check edict size */
-	rfread(&i, sizeof(i), 1, f);
+	SaveRead(f, &i, sizeof(i));
 
 	if (i != sizeof(edict_t))
 	{

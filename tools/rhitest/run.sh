@@ -166,14 +166,44 @@ other_arch() { # other_arch RUN: a game file as a build of another word size wri
    python3 $T/make_pak.py "$WORK/arch" save && python3 $T/make_pak.py "$WORK/arch2" load || return 1
    $1 arch 400 960x544 960 544 > /dev/null 2>&1 || return 1
    rm -rf "$WORK/arch2/baseq2/save" && cp -r "$WORK/arch/baseq2/save" "$WORK/arch2/baseq2/" || return 1
-   # (the pointer among the game's fields, four bytes wide)
+   # (the pointer among the game's fields, four bytes wide, and no seal
+   # for the file to be held to: the game's own check is what refuses it)
    python3 -c "
 import sys
 b = open(sys.argv[1], 'rb').read()
 o = 128 + 512 + 512 + 8
-open(sys.argv[1], 'wb').write(b[:o] + b[o + 4:])" "$WORK/arch2/baseq2/save/rhitest/game.ssv" || return 1
+assert b[-8:-4] == b'Q2SL'
+open(sys.argv[1], 'wb').write(b[:o] + b[o + 4:-8])" "$WORK/arch2/baseq2/save/rhitest/game.ssv" || return 1
    out=$(RHITEST_VERBOSE=1; export RHITEST_VERBOSE; $1 arch2 400 960x544 960 544 2>&1) || { echo "$out" | tail -3; return 1; }
    echo "$out" | grep -a -q "Savegame from another architecture" || { echo "the game file was taken"; return 1; }
+}
+
+damaged_saves() { # damaged_saves RUN: damaged copies of a saved game's two files are refused or survived, and the whole one loads
+   python3 $T/make_pak.py "$WORK/dsave" save && python3 $T/make_pak.py "$WORK/dload" load || return 1
+   $1 dsave 400 960x544 960 544 > /dev/null 2>&1 || return 1
+   for f in game.ssv box.sav; do
+      rm -rf "$WORK/dvar" && mkdir -p "$WORK/dvar" || return 1
+      python3 -c "
+import random, sys
+sys.path.insert(0, sys.argv[1])
+from damaged_files import variants
+data = open(sys.argv[2], 'rb').read()
+assert data[-8:-4] == b'Q2SL'
+out = [v for v in variants(data, random.Random(5), 16) if v != data]
+# (and as a build before the seal wrote it, cut short)
+out += [data[:-8][:n] for n in (len(data) // 3, len(data) - 40)]
+for i, v in enumerate(out):
+    open('%s/%02d' % (sys.argv[3], i), 'wb').write(v)" $T "$WORK/dsave/baseq2/save/rhitest/$f" "$WORK/dvar" || return 1
+      for v in "$WORK"/dvar/*; do
+         rm -rf "$WORK/dload/baseq2/save" && cp -r "$WORK/dsave/baseq2/save" "$WORK/dload/baseq2/" && cp "$v" "$WORK/dload/baseq2/save/rhitest/$f" || return 1
+         out=$(RHITEST_VERBOSE=1; export RHITEST_VERBOSE; $1 dload 120 960x544 960 544 2>&1) || { echo "damaged $f $(basename "$v"):"; echo "$out" | tail -4; return 1; }
+         echo "$out" | grep -a -q "saved game is damaged\|Savegame \|Game Error" || { echo "damaged $f $(basename "$v") was loaded"; return 1; }
+      done
+   done
+   rm -rf "$WORK/dload/baseq2/save" && cp -r "$WORK/dsave/baseq2/save" "$WORK/dload/baseq2/" || return 1
+   out=$(RHITEST_VERBOSE=1; export RHITEST_VERBOSE; $1 dload 120 960x544 960 544 2>&1) || return 1
+   echo "$out" | grep -a -q "damaged\|Game Error" && { echo "the whole save was refused"; return 1; }
+   return 0
 }
 
 shaders() {
@@ -465,6 +495,7 @@ linux() {
    check "core: a game loaded on a lift has the lift; a door's slab in the player is moved clear" mover_load soft_in mover
    check "core: the autosave of a level come back to is that level ten seconds on, as it was" hub_load soft_in hubload
    check "core: a saved game of a build of another word size is refused" other_arch soft_in
+   check "core: damaged saved games are refused, the whole one loaded" damaged_saves soft_in
    check "core: reads no clock" no_clock
    check "core: prints nothing itself and ends nothing" no_stdio
    check "core: its random numbers are its own" no_libc_rand
@@ -581,6 +612,7 @@ windows() {
    check "core: a game loaded from the menu over the opening film is played, not paused under a menu" menu_load wsoft_in attract_win
    check "core: a game loaded on a lift has the lift; a door's slab in the player is moved clear" mover_load wsoft_in mover_win
    check "core: the autosave of a level come back to is that level ten seconds on, as it was" hub_load wsoft_in hubload_win
+   check "core: damaged saved games are refused, the whole one loaded" damaged_saves wsoft_in
    wsnd() { RHITEST_AUDIO=900 ws "$@"; }
    check "core's sound: ten seconds without a click, to the frame" wsnd 600 960x544 960 544
    wfilm() { ( cd "$WORK" && RHITEST_AUDIO=$3 timeout 600 "$WINE" host_soft.exe "Z:$WORK/core.dll" "Z:$WORK/$1/baseq2/pak0.pak" $2 960x544 960 544 ); }

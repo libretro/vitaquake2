@@ -276,6 +276,17 @@ A game file is the game's own structures as they are in memory, so a
 it only if it is the game that was started (its client and entity counts);
 it is otherwise refused by name, with nothing of it used.
 
+The game's two files (`game.ssv`, a level's `.sav`) are closed by the
+server with a seal, eight bytes after the game's own: `Q2SL` and a
+checksum of all before them (`SV_SealSaveFile`, server/sv_ccmds.c). A file
+whose seal is not its own is damaged and is not given to the game
+(`SV_CheckSaveFile`); one with no seal is of a build before the seal. The
+game's readers take nothing on trust either way: every read is whole or
+the load ends (`SaveRead`), and a string's length and an entity's, a
+client's and an item's index are held to what there is. A new field read
+from a save is read with `SaveRead`. `tools/rhitest/run.sh` loads damaged
+copies of both files.
+
 ## Link play
 
 Two or more consoles of this core that a frontend runs in one session

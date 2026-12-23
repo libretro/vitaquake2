@@ -358,6 +358,89 @@ void SV_CopySaveGame (char *src, char *dst)
 
 /*
 ================
+A save file's seal
+
+The game's two files (game.ssv, a level's .sav) are its structures as
+they are in memory, and a byte of them changed is a pointer, an index or
+a count changed. Each is closed with eight bytes of ours: "Q2SL" and a
+checksum of all that is before them, which the game's reader does not
+read. A file that ends in a seal which is not its own is damaged and is
+not given to the game; one with no seal is of a build before this, and
+the game's own checks are what it has.
+================
+*/
+static unsigned SV_SaveFileSum (RFILE *f, int length)
+{
+	static byte	buffer[4 + 65536];
+	unsigned	sum = 0;
+	int			l;
+
+	while (length > 0)
+	{
+		l = (length > 65536) ? 65536 : length;
+		if (rfread (buffer + 4, 1, l, f) != l)
+			return ~sum;
+		buffer[0] = sum & 255;
+		buffer[1] = (sum >> 8) & 255;
+		buffer[2] = (sum >> 16) & 255;
+		buffer[3] = (sum >> 24) & 255;
+		sum = Com_BlockChecksum (buffer, 4 + l);
+		length -= l;
+	}
+	return sum;
+}
+
+static void SV_SealSaveFile (char *name)
+{
+	RFILE		*f;
+	unsigned	sum;
+	byte		seal[8];
+
+	f = rfopen (name, "rb");
+	if (!f)
+		return;
+	sum = SV_SaveFileSum (f, (int)filestream_get_size (f));
+	rfclose (f);
+
+	f = rfopen (name, "ab");
+	if (!f)
+		return;
+	memcpy (seal, "Q2SL", 4);
+	seal[4] = sum & 255;
+	seal[5] = (sum >> 8) & 255;
+	seal[6] = (sum >> 16) & 255;
+	seal[7] = (sum >> 24) & 255;
+	rfwrite (seal, 1, 8, f);
+	rfclose (f);
+}
+
+static void SV_CheckSaveFile (char *name)
+{
+	RFILE		*f;
+	unsigned	sum;
+	byte		seal[8];
+	int			length;
+	qboolean	sound = true;
+
+	f = rfopen (name, "rb");
+	if (!f)
+		return;		/* (the game says so) */
+	length = (int)filestream_get_size (f);
+	if (length >= 8 && rfseek (f, length - 8, SEEK_SET) == 0
+		&& rfread (seal, 1, 8, f) == 8 && !memcmp (seal, "Q2SL", 4))
+	{
+		rfseek (f, 0, SEEK_SET);
+		sum = SV_SaveFileSum (f, length - 8);
+		sound = (seal[4] | (seal[5] << 8) | (seal[6] << 16) | ((unsigned)seal[7] << 24)) == sum;
+	}
+	rfclose (f);
+
+	if (!sound)
+		Com_Error (ERR_DROP, "The saved game is damaged: %s", COM_SkipPath (name));
+}
+
+/*
+================
 SV_UpdateAutosave
 
 save0 from save/current: all of it, or what has changed when the rest is
@@ -426,6 +509,7 @@ void SV_WriteLevelFile (void)
 
 	Com_sprintf (name, sizeof(name), "%s/save/current/%s.sav", savedir, sv.name);
 	ge->WriteLevel (name);
+	SV_SealSaveFile (name);
 
 	/* Record that this level legitimately exists in save/current this session
 	 * so SV_CheckForSavegame() will restore it on a backtrack (rather than
@@ -463,6 +547,7 @@ void SV_ReadLevelFile (void)
 	rfclose (f);
 
 	Com_sprintf (name, sizeof(name), "%s/save/current/%s.sav", savedir, sv.name);
+	SV_CheckSaveFile (name);
 	ge->ReadLevel (name);
 }
 
@@ -541,6 +626,7 @@ void SV_WriteServerFile (qboolean autosave)
 	// write game state
 	Com_sprintf (name, sizeof(name), "%s/save/current/game.ssv", savedir);
 	ge->WriteGame (name, autosave);
+	SV_SealSaveFile (name);
 }
 
 /*
@@ -611,6 +697,7 @@ void SV_ReadServerFile (void)
 
 	// read game state
 	Com_sprintf (name, sizeof(name), "%s/save/current/game.ssv", savedir);
+	SV_CheckSaveFile (name);
 	ge->ReadGame (name);
 }
 
