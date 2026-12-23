@@ -752,6 +752,34 @@ SV_Frame
 
 ==================
 */
+/*
+==================
+SV_LocalConnect
+
+A client that is connecting is answered now, not with the next tenth of
+a second's frame: what a level starts with - its configstrings and
+baselines, a packet each way a turn - is a matter of turns, not of time.
+==================
+*/
+void SV_LocalConnect (void)
+{
+	int			i;
+	client_t	*c;
+
+	if (!svs.initialized || sv.state != ss_game)
+		return;
+
+	SV_ReadPackets ();
+
+	for (i=0, c = svs.clients ; i<maxclients->value; i++, c++)
+	{
+		if (c->state != cs_connected || c->netchan.message.overflowed)
+			continue;
+		if (c->netchan.message.cursize)
+			Netchan_Transmit (&c->netchan, 0, NULL);
+	}
+}
+
 void SV_Frame (int msec)
 {
 	// if server is not active, do nothing

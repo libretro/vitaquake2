@@ -13,6 +13,8 @@
 static unsigned long audio_frames;
 static int           audio_peak, audio_step, audio_last[2];
 static unsigned long audio_step_at;
+/* (the first frame that is not silence: the level is in play) */
+static unsigned long audio_first = ~0ul;
 /* (of every sample: two runs that read no clock have the same) */
 static unsigned      audio_hash = 2166136261u;
 
@@ -33,6 +35,8 @@ static void audio_take(const int16_t *data, size_t frames)
          }
          if (abs(v) > audio_peak)
             audio_peak = abs(v);
+         if (v && audio_first == ~0ul)
+            audio_first = audio_frames;
          audio_last[c] = v;
          audio_hash    = (audio_hash ^ (unsigned)(v & 0xffff)) * 16777619u;
       }
@@ -53,6 +57,17 @@ static int audio_report(const char *who, double rate, double fps, unsigned runs)
    printf("audio: %lu frames at %.0f Hz, peak %d, largest step %d (at %lu)\n",
          audio_frames, rate, audio_peak, audio_step, audio_step_at);
    printf("audio hash: %08x\n", audio_hash);
+   /* RHITEST_LOAD=ms: the level is heard within that of the core's start */
+   if (getenv("RHITEST_LOAD") && rate > 0.0)
+   {
+      double ms = audio_first == ~0ul ? -1.0 : (double)audio_first * 1000.0 / rate;
+      printf("level in play after %.0f ms\n", ms);
+      if (ms < 0.0 || ms > atof(getenv("RHITEST_LOAD")))
+      {
+         fprintf(stderr, "%s: the level took %.0f ms to be in play\n", who, ms);
+         fails++;
+      }
+   }
    if (audio_frames != expected)
    {
       fprintf(stderr, "%s: %lu frames of sound for %u frames at %.3f fps, not %lu\n", who, audio_frames, runs, fps, expected);

@@ -225,14 +225,62 @@ static unsigned FS_HashPakName (const char *name, int hashsize)
 	return h & (unsigned)(hashsize - 1);
 }
 
-int FS_FOpenFile (char *filename, RFILE **file)
+/* Names no search path has: an asset asked for again - a model's skin in
+ * another format, a player's sound that falls back to the male one - is
+ * not looked for on disk again in every directory of the path. Only the
+ * kinds of file the game never writes are kept, so nothing that comes to
+ * be in a session (a config, a save) is ever taken for missing. Emptied
+ * when the path changes. */
+#define FS_MISS_SLOTS 1024
+static char		fs_miss[FS_MISS_SLOTS][MAX_QPATH];
+static int		fs_miss_count;
+
+static qboolean FS_MissKind (const char *name)
+{
+	static const char *kinds[] = { ".wal", ".pcx", ".tga", ".jpg", ".png",
+		".md2", ".sp2", ".wav", ".ogg", ".bsp", ".cin" };
+	size_t	len = strlen (name);
+	int		i;
+
+	if (len < 5 || len >= MAX_QPATH)
+		return false;
+	for (i = 0; i < (int)(sizeof(kinds) / sizeof(kinds[0])); i++)
+		if (!Q_strcasecmp ((char *)name + len - 4, (char *)kinds[i]))
+			return true;
+	return false;
+}
+
+/* The name's slot, or the empty one it would take */
+static char *FS_MissSlot (const char *name)
+{
+	unsigned	at = FS_HashPakName (name, FS_MISS_SLOTS);
+	int			i;
+
+	for (i = 0; i < FS_MISS_SLOTS; i++, at = (at + 1) & (FS_MISS_SLOTS - 1))
+		if (!fs_miss[at][0] || !Q_strcasecmp (fs_miss[at], (char *)name))
+			return fs_miss[at];
+	return NULL;
+}
+
+static void FS_MissClear (void)
+{
+	memset (fs_miss, 0, sizeof(fs_miss));
+	fs_miss_count = 0;
+}
+
+/* Where @filename is: in a pak (*pak and *index set, nothing opened) or
+ * a file of its own (*file opened). Returns its length, -1 without it. */
+static int FS_Locate (char *filename, RFILE **file, pack_t **pak_out, int *index)
 {
 	searchpath_t	*search;
 	char			netpath[MAX_OSPATH];
 	pack_t			*pak;
 	filelink_t		*link;
+	qboolean		kind;
+	char			*slot = NULL;
 
-	file_from_pak = 0;
+	*file = NULL;
+	*pak_out = NULL;
 
 	// check for links first
 	for (link = fs_links ; link ; link=link->next)
@@ -250,6 +298,10 @@ int FS_FOpenFile (char *filename, RFILE **file)
 		}
 	}
 
+	kind = FS_MissKind (filename);
+	if (kind)
+		slot = FS_MissSlot (filename);
+
 //
 // search through the path, one element at a time
 //
@@ -259,7 +311,7 @@ int FS_FOpenFile (char *filename, RFILE **file)
 		if (search->pack)
 		{
 		// look up in the pak's hash index
-			int	idx, found = -1;
+			int	idx;
 			pak = search->pack;
 			for (idx = pak->hash_heads[FS_HashPakName (filename, pak->hashsize)];
 			     idx != -1;
@@ -267,23 +319,14 @@ int FS_FOpenFile (char *filename, RFILE **file)
 			{
 				if (!Q_strcasecmp (pak->files[idx].name, filename))
 				{
-					found = idx;
-					break;
+					Com_DPrintf ("PackFile: %s : %s\n",pak->filename, filename);
+					*pak_out = pak;
+					*index = idx;
+					return pak->files[idx].filelen;
 				}
 			}
-			if (found != -1)
-			{	// found it!
-				file_from_pak = 1;
-				Com_DPrintf ("PackFile: %s : %s\n",pak->filename, filename);
-			// open a new file on the pakfile
-				*file = rfopen (pak->filename, "rb");
-				if (!*file)
-					Com_Error (ERR_FATAL, "Couldn't reopen %s", pak->filename);
-				rfseek (*file, pak->files[found].filepos, SEEK_SET);
-				return pak->files[found].filelen;
-			}
 		}
-		else
+		else if (!slot || !slot[0])
 		{		
 	// check a file in the directory tree
 			
@@ -301,9 +344,32 @@ int FS_FOpenFile (char *filename, RFILE **file)
 	}
 	
 	Com_DPrintf ("FindFile: can't find %s\n", filename);
-	
-	*file = NULL;
+
+	if (slot && !slot[0] && fs_miss_count < FS_MISS_SLOTS / 2)
+	{
+		strcpy (slot, filename);
+		fs_miss_count++;
+	}
 	return -1;
+}
+
+int FS_FOpenFile (char *filename, RFILE **file)
+{
+	pack_t	*pak;
+	int		index = 0;
+	int		len = FS_Locate (filename, file, &pak, &index);
+
+	file_from_pak = 0;
+	if (pak)
+	{
+		file_from_pak = 1;
+	// open a new file on the pakfile
+		*file = rfopen (pak->filename, "rb");
+		if (!*file)
+			Com_Error (ERR_FATAL, "Couldn't reopen %s", pak->filename);
+		rfseek (*file, pak->files[index].filepos, SEEK_SET);
+	}
+	return len;
 }
 
 
@@ -367,13 +433,32 @@ a null buffer will just return the file length without loading
 int FS_LoadFile (char *path, void **buffer)
 {
 	RFILE	*h;
+	pack_t	*pak;
 	byte	*buf;
+	int		index = 0;
 	int		len;
 
-	buf = NULL;	// quiet compiler warning
-
 // look for it in the filesystem or pack files
-	len = FS_FOpenFile (path, &h);
+	len = FS_Locate (path, &h, &pak, &index);
+	file_from_pak = pak != NULL;
+	if (pak)
+	{
+		/* in a pak: read through the handle the pak is held open by -
+		 * no file is opened and closed for each one a level loads, and
+		 * none at all to learn that it is there */
+		if (!buffer)
+			return len;
+		buf = Z_MallocUnset(len);
+		rfseek (pak->handle, pak->files[index].filepos, SEEK_SET);
+		if (rfread (buf, 1, len, pak->handle) != (int64_t)len)
+		{
+			Z_Free (buf);
+			*buffer = NULL;
+			return -1;
+		}
+		*buffer = buf;
+		return len;
+	}
 	if (!h)
 	{
 		if (buffer)
@@ -387,7 +472,7 @@ int FS_LoadFile (char *path, void **buffer)
 		return len;
 	}
 
-	buf = Z_Malloc(len);
+	buf = Z_MallocUnset(len);
 	*buffer = buf;
 
 	FS_Read (buf, len, h);
@@ -549,6 +634,7 @@ void FS_AddGameDirectory (char *dir)
 	char			pakfile[MAX_OSPATH];
 	
 	strcpy (fs_gamedir, dir);
+	FS_MissClear ();
 
 	//
 	// add the directory to the search path
@@ -624,6 +710,8 @@ void FS_SetGamedir (char *dir)
 		Com_Printf ("Gamedir should be a single filename, not a path\n");
 		return;
 	}
+
+	FS_MissClear ();
 
 	//
 	// free up any current game dir info

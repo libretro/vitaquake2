@@ -1187,7 +1187,7 @@ void Z_FreeTags (int tag)
 Z_TagMalloc
 ========================
 */
-void *Z_TagMalloc (int size, int tag)
+static void *Z_Alloc (int size, int tag, qboolean clear)
 {
 	zhead_t	*z;
 	
@@ -1195,7 +1195,10 @@ void *Z_TagMalloc (int size, int tag)
 	z = malloc(size);
 	if (!z)
 		Com_Error (ERR_FATAL, "Z_Malloc: failed on allocation of %i bytes",size);
-	memset (z, 0, size);
+	if (clear)
+		memset (z, 0, size);
+	else
+		memset (z, 0, sizeof(zhead_t));
 	z_count++;
 	z_bytes += size;
 	z->magic = Z_MAGIC;
@@ -1208,6 +1211,18 @@ void *Z_TagMalloc (int size, int tag)
 	z_chain.next = z;
 
 	return (void *)(z+1);
+}
+
+void *Z_TagMalloc (int size, int tag)
+{
+	return Z_Alloc (size, tag, true);
+}
+
+/* For memory that is written whole before it is read (a file's): not
+ * cleared first */
+void *Z_MallocUnset (int size)
+{
+	return Z_Alloc (size, 0, false);
 }
 
 /*
@@ -1561,6 +1576,8 @@ void Qcommon_Frame (int msec)
 	Cbuf_Execute ();
 
 	SV_Frame (msec);
+
+	CL_LocalConnect ();
 
 	CL_Frame (msec);
 }

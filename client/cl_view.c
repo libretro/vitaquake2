@@ -264,14 +264,14 @@ void CL_PrepRefresh (void)
 	mapname[strlen(mapname)-4] = 0;		// cut off ".bsp"
 
 	// register models, pics, and skins
+	/* (a level is loaded within the frame: nothing drawn or polled on the
+	 * way could be shown or acted on before it is in) */
 	Com_Printf ("Map: %s\r", mapname); 
-	SCR_UpdateScreen ();
 	re.BeginRegistration (mapname);
 	Com_Printf ("                                     \r");
 
 	// precache status bar pics
 	Com_Printf ("pics\r"); 
-	SCR_UpdateScreen ();
 	SCR_TouchPics ();
 	Com_Printf ("                                     \r");
 
@@ -286,8 +286,6 @@ void CL_PrepRefresh (void)
 		name[37] = 0;	// never go beyond one line
 		if (name[0] != '*')
 			Com_Printf ("%s\r", name); 
-		SCR_UpdateScreen ();
-		Sys_SendKeyEvents ();	// pump message loop
 		if (name[0] == '#')
 		{
 			// special player weapon model
@@ -311,11 +309,9 @@ void CL_PrepRefresh (void)
 	}
 
 	Com_Printf ("images\r", i); 
-	SCR_UpdateScreen ();
 	for (i=1 ; i<MAX_IMAGES && cl.configstrings[CS_IMAGES+i][0] ; i++)
 	{
 		cl.image_precache[i] = re.RegisterPic (cl.configstrings[CS_IMAGES+i]);
-		Sys_SendKeyEvents ();	// pump message loop
 	}
 	
 	Com_Printf ("                                     \r");
@@ -324,8 +320,6 @@ void CL_PrepRefresh (void)
 		if (!cl.configstrings[CS_PLAYERSKINS+i][0])
 			continue;
 		Com_Printf ("client %i\r", i); 
-		SCR_UpdateScreen ();
-		Sys_SendKeyEvents ();	// pump message loop
 		CL_ParseClientinfo (i);
 		Com_Printf ("                                     \r");
 	}
@@ -334,7 +328,6 @@ void CL_PrepRefresh (void)
 
 	// set sky textures and speed
 	Com_Printf ("sky\r", i); 
-	SCR_UpdateScreen ();
 	rotate = atof (cl.configstrings[CS_SKYROTATE]);
 	sscanf (cl.configstrings[CS_SKYAXIS], "%f %f %f", 
 		&axis[0], &axis[1], &axis[2]);
@@ -347,7 +340,6 @@ void CL_PrepRefresh (void)
 	// clear any lines of console text
 	Con_ClearNotify ();
 
-	SCR_UpdateScreen ();
 	cl.refresh_prepped = true;
 	cl.force_refdef = true;	// make sure we have a valid refdef
 

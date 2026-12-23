@@ -183,6 +183,7 @@ linux() {
    check "core on Vulkan: ...and the room is drawn all the same" same "$WORK/core_vk.rgba" "$WORK/core_skip.rgba" 960 544 0.5 0.005
    # (a GPU that stops for a third of a second: the frames it has no room
    # for are run and heard, not waited for)
+   check "core on Vulkan: a level is in play within a twentieth of a second" env RHITEST_AUDIO=900 RHITEST_LOAD=50 "$WORK/host_vulkan" "$WORK/core_load.rgba" 120 plain "$CORE" "$WORK/data/baseq2/pak0.pak"
    check "core on Vulkan: the GPU stalled, no frame of play waits for it" env RHITEST_STALL=150:170 RHITEST_AUDIO=900 "$WORK/host_vulkan" "$WORK/core_stall.rgba" 240 plain "$CORE" "$WORK/data/baseq2/pak0.pak"
    check "core on Vulkan: more skipped than there is to record with" env RHITEST_SKIP=7 "$WORK/host_vulkan" "$WORK/core_skip7.rgba" 120 plain "$CORE" "$WORK/data/baseq2/pak0.pak"
    check "core on Vulkan: ...and the room is drawn all the same" same "$WORK/core_vk.rgba" "$WORK/core_skip7.rgba" 960 544 0.5 0.005
@@ -206,6 +207,10 @@ linux() {
    # rate, whatever the two are)
    snd() { on=$1; shift; check "core's sound: $on" env RHITEST_AUDIO=900 "$@" "$WORK/host_soft" "$CORE" "$WORK/data/baseq2/pak0.pak" 600 960x544 960 544; }
    snd "ten seconds without a click, to the frame"
+   # (a level is in play - heard - two frames after it is asked for: its
+   # connection is a matter of turns between client and server, all taken
+   # in the frame, where each took a tenth of a second; 817 ms before)
+   check "core: a level is in play within a twentieth of a second" env RHITEST_AUDIO=900 RHITEST_LOAD=50 "$WORK/host_soft" "$CORE" "$WORK/data/baseq2/pak0.pak" 120 960x544 960 544
    snd "...as float samples" RHITEST_FLOAT=1
    snd "...at 144 fps and 48 kHz" RHITEST_FPS=144 RHITEST_RATE=48000
    snd "...at 240 fps and 44.1 kHz" RHITEST_FPS=240 RHITEST_RATE=44100

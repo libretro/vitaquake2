@@ -252,6 +252,11 @@ void SV_Begin_f (void)
 	// call the game begin function
 	ge->ClientBegin (sv_player);
 
+	/* the level's first frame goes to it with the next one run, not up
+	 * to a tenth of a second on */
+	if (svs.realtime < sv.time)
+		svs.realtime = sv.time;
+
 	Cbuf_InsertFromDefer ();
 }
 

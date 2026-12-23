@@ -604,6 +604,14 @@ void S_ResampleMono(short *out, const unsigned char *in, int inlength, int inwid
             for (j = 0; j < RS_TAPS; j++)
                acc += k[j] * s[j];
          }
+         else if (inwidth == 1 && base >= RS_NZ - 1 && base <= inlength - (RS_NZ + 1))
+         {
+            /* bytes, their eight bits put back after the sum */
+            const unsigned char *s = in + base - (RS_NZ - 1);
+            for (j = 0; j < RS_TAPS; j++)
+               acc += k[j] * ((int)s[j] - 128);
+            acc *= 256;
+         }
          else
          {
             for (j = 0; j < RS_TAPS; j++)

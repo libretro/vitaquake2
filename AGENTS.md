@@ -125,6 +125,19 @@ out or plays counts in it. Nothing reads the machine's clock or the date
 two runs fed the same input are the same to the sample and the pixel.
 `tools/rhitest/run.sh` checks both.
 
+## A level loads within the frame
+
+Nothing about loading waits for time to pass. The client's connection to
+the server in the same process - challenge, configstrings, baselines,
+precache, `begin` - is run to its end in one `retro_run`
+(`CL_LocalConnect`, `SV_LocalConnect`), a packet each way a turn, and the
+level's first frame goes out with the next. Nothing is drawn or polled in
+the middle of a load: it could not be shown or acted on before the load
+is over. Files in a pak are read through the handle the pak is held open
+by (`FS_LoadFile`), and an asset no search path has is not looked for on
+disk twice (`FS_Locate`'s miss list). `tools/rhitest/run.sh` fails when
+the test level takes more than a twentieth of a second to be heard.
+
 ## C89
 
 New files are C89 that MSVC compiles: declarations at the top of a block,

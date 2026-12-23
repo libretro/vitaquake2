@@ -862,8 +862,6 @@ void CL_Skins_f (void)
 		if (!cl.configstrings[CS_PLAYERSKINS+i][0])
 			continue;
 		Com_Printf ("client %i: %s\n", i, cl.configstrings[CS_PLAYERSKINS+i]);
-		SCR_UpdateScreen ();
-		Sys_SendKeyEvents ();	// pump message loop
 		CL_ParseClientinfo (i);
 	}
 }
@@ -1704,8 +1702,10 @@ void CL_Frame (int msec)
 
 	extratime += msec;
 
-	if (cls.state == ca_connected && extratime < 100)
-		return;			// don.t flood packets out while connecting
+	/* (packets to a server elsewhere are not flooded out while
+	 * connecting; the one in this process is talked to in CL_LocalConnect) */
+	if (cls.state == ca_connected && extratime < 100 && !Com_ServerState ())
+		return;
 
 	// let the mouse activate or deactivate
 	IN_Frame ();
@@ -1756,6 +1756,40 @@ void CL_Frame (int msec)
 
 }
 
+
+/*
+==================
+CL_LocalConnect
+
+Connecting to the server in this process: the whole exchange - the
+challenge, the level's configstrings and baselines, the precache it ends
+in and the "begin" after it - is run to its end here, a packet each way
+a turn, where it took a tenth of a second a turn. It stops when neither
+side has more to say.
+==================
+*/
+void CL_LocalConnect (void)
+{
+	int		turns;
+
+	if (dedicated->value || !Com_ServerState ())
+		return;
+
+	for (turns = 0; turns < 1024; turns++)
+	{
+		unsigned	sent = net_loop_sent;
+
+		if (cls.state != ca_connecting && cls.state != ca_connected)
+			break;
+		SV_LocalConnect ();
+		cls.realtime = curtime;
+		CL_ReadPackets ();
+		Cbuf_Execute ();
+		CL_SendCmd ();
+		if (sent == net_loop_sent)
+			break;
+	}
+}
 
 //============================================================================
 

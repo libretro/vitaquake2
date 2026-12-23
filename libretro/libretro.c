@@ -1040,6 +1040,9 @@ typedef struct
 } loopback_t;
 
 loopback_t	loopbacks[2];
+/* Packets put on the loop, either way: what tells a connection that is
+ * still talking from one that waits (CL_LocalConnect) */
+unsigned	net_loop_sent;
 
 qboolean	NET_GetLoopPacket (netsrc_t sock, netadr_t *net_from, sizebuf_t *net_message)
 {
@@ -1074,6 +1077,7 @@ void NET_SendLoopPacket (netsrc_t sock, int length, void *data, netadr_t to)
 
    i = loop->send & (MAX_LOOPBACK-1);
    loop->send++;
+   net_loop_sent++;
 
    memcpy (loop->msgs[i].data, data, length);
    loop->msgs[i].datalen = length;
