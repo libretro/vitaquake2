@@ -4,8 +4,9 @@
  * step to the samples the frontend takes.
  *
  * Everything is mixed into one accumulator of ints, a stereo pair a
- * frame, in which a 16-bit sample at full volume is the sample << 8
- * (S_ACC_SHIFT). Nothing here allocates or copies a buffer on: sources
+ * frame, in which a 16-bit sample at full volume is the sample << 10
+ * (S_ACC_SHIFT): a voice's gain is one part in 1024, a sample times it
+ * is what the accumulator holds, and sixty-four at full scale fit. Nothing here allocates or copies a buffer on: sources
  * are read where they lie and the output is written where the caller
  * says.
  *
@@ -17,7 +18,7 @@
 #ifndef SND_RESAMPLE_H
 #define SND_RESAMPLE_H
 
-#define S_ACC_SHIFT 8
+#define S_ACC_SHIFT 10
 
 /* --- samples loaded whole (sound effects) --- */
 

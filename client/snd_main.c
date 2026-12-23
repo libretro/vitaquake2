@@ -10,6 +10,7 @@
  */
 #include "client.h"
 #include "snd_loc.h"
+#include "snd_kernel.h"
 
 /* only begin attenuating sound volumes when outside the FULLVOLUME range */
 #define		SOUND_FULLVOLUME	80
@@ -329,7 +330,7 @@ void S_VoiceEnd (s_voice_t *v)
 	if (sfx && sfx->samples && v->pos >= 0 && v->pos < sfx->length && !v->start)
 	{
 		int		d = sfx->samples[v->pos];
-		S_DeclickAdd ((d * v->gain[0]) >> 8, (d * v->gain[1]) >> 8);
+		S_DeclickAdd (d * SK_GAIN (v->gain[0]), d * SK_GAIN (v->gain[1]));
 	}
 	memset (v, 0, sizeof(*v));
 }

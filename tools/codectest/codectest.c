@@ -18,6 +18,9 @@
 #include "../../client/ref.h"
 #include "../../client/cdaudio.h"
 #include "../../client/snd_resample.h"
+#define SK_MIXER
+#define SK_OUTPUT
+#include "../../client/snd_kernel.h"
 #include "../../ref_common/r_image_common.h"
 
 #include "fixtures.h"
@@ -401,7 +404,7 @@ static void sound_path(void)
       {
          int     a2[2];
          int16_t o[2];
-         a2[0] = a2[1] = i * 256;
+         a2[0] = a2[1] = i * (1 << S_ACC_SHIFT);
          S_Output16(o, a2, 1, 256, 256);
          S_OutputFloat(fl, a2, 1, 256, 256);
          if (abs(i) <= 24576 && o[0] != i)
@@ -414,7 +417,7 @@ static void sound_path(void)
    check(ok, "sound: output is exact below the knee, monotonic and bounded above it, float as 16-bit");
    /* A gain over the frames: from all of it to none, with no step */
    for (i = 0; i < 1000; i++)
-      acc[i * 2] = acc[i * 2 + 1] = 20000 * 256;
+      acc[i * 2] = acc[i * 2 + 1] = 20000 * (1 << S_ACC_SHIFT);
    S_Output16(pcm, acc, 1000, 256, 0);
    ok = pcm[0] == 20000 && pcm[999 * 2] < 40;
    for (i = 1; i < 1000; i++)
@@ -425,6 +428,83 @@ static void sound_path(void)
       if (pcm[i])
          ok = 0;
    check(ok, "sound: a gain over a frame fades it evenly, to silence");
+}
+
+/* The mixer's loops (client/snd_kernel.h): what is written for SSE2
+ * or NEON gives what the plain loop gives, at any length and wherever
+ * the accumulator lies. */
+static unsigned loops_seed = 12345;
+static unsigned loops_rand(void)
+{
+   loops_seed = loops_seed * 1664525u + 1013904223u;
+   return loops_seed >> 8;
+}
+
+static void sound_loops(void)
+{
+   enum { N = 700 };
+   static int     a[N * 2 + 16], b[N * 2 + 16], noise[SK_DITHER];
+   static short   pcm[N + 16], o1[N * 2 + 16], o2[N * 2 + 16];
+   static float   f1[N * 2 + 16], f2[N * 2 + 16];
+   int t, i, ok_mix = 1, ok_ramp = 1, ok_16 = 1, ok_f = 1, ok_quick = 1;
+
+   sk_dither_fill(noise);
+   for (i = 0; i < N + 16; i++)
+      pcm[i] = (short)loops_rand();
+   for (t = 0; t < 4000; t++)
+   {
+      int n   = (t % 5) ? (int)(loops_rand() % 70) : (int)(loops_rand() % N);
+      int off = (int)(loops_rand() & 3);
+      int gl  = (int)(loops_rand() % 2049) - ((t & 7) ? 0 : 1024);
+      int gr  = (int)(loops_rand() % 2049) - ((t & 7) ? 0 : 1024);
+      int g1[2], g2[2], dg[2];
+      const short *s = pcm + (loops_rand() & 7);
+
+      for (i = 0; i < N * 2 + 16; i++)
+         a[i] = b[i] = (int)loops_rand() - (1 << 23);
+      sk_mix(a + off, s, n, gl, gr);
+      sk_mix_plain(b + off, s, n, gl, gr);
+      if (memcmp(a, b, sizeof(a)))
+         ok_mix = 0;
+
+      g1[0] = g2[0] = (int)(loops_rand() % 1025) << 16;
+      g1[1] = g2[1] = (int)(loops_rand() % 1025) << 16;
+      dg[0] = (((int)(loops_rand() % 1025) << 16) - g1[0]) / (n / SK_RAMP + 1);
+      dg[1] = (((int)(loops_rand() % 1025) << 16) - g1[1]) / (n / SK_RAMP + 1);
+      sk_mix_ramp(a + off, s, n, g1, dg);
+      sk_mix_ramp_plain(b + off, s, n, g2, dg);
+      if (memcmp(a, b, sizeof(a)) || g1[0] != g2[0] || g1[1] != g2[1])
+         ok_ramp = 0;
+
+      /* out: quiet enough for the quick loop, or not; values with
+       * nothing under their 16 bits among them */
+      {
+         int scale = (t % 3) ? 1 : 8, run = n * 2 < SK_RUN ? n * 2 : SK_RUN, q1, q2;
+         for (i = 0; i < run; i++)
+         {
+            a[i] = ((int)loops_rand() - (1 << 23)) * scale;
+            if (!(i % 5))
+               a[i] &= ~((1 << S_ACC_SHIFT) - 1);
+         }
+         q1 = sk_out16_quick(o1, a + 0, run, noise + off * 8);
+         sk_out16_plain(o2, a, run, noise + off * 8);
+         if (q1 && memcmp(o1, o2, (size_t)run * sizeof(short)))
+            ok_16 = 0;
+         for (i = 0, q2 = 1; i < run; i++)
+            if (abs(sk_to_16(a[i], noise[off * 8 + i])) > SK_CLIP_KNEE)
+               q2 = 0;
+         if (q1 != q2)
+            ok_quick = 0;
+         q1 = sk_outf_quick(f1, a, run);
+         sk_outf_plain(f2, a, run);
+         if (q1 && memcmp(f1, f2, (size_t)run * sizeof(float)))
+            ok_f = 0;
+      }
+   }
+   check(ok_mix, "sound: a voice goes in the same by every loop");
+   check(ok_ramp, "sound: ...and with its gain on the move");
+   check(ok_16 && ok_quick, "sound: the quick way out is the careful one's samples, and knows when it is not");
+   check(ok_f, "sound: ...as floats too");
 }
 
 static void music(const char *dir)
@@ -656,6 +736,7 @@ int main(int argc, char **argv)
    jpeg_case("greyscale", f_gray_jpg, sizeof(f_gray_jpg), 1);
    jpeg_bad();
    sound_path();
+   sound_loops();
    music(argv[1]);
 
    if (failures)

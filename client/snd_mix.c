@@ -11,6 +11,8 @@
 #include "client.h"
 #include "cdaudio.h"
 #include "snd_loc.h"
+#define SK_MIXER
+#include "snd_kernel.h"
 
 static int		s_acc[S_MAX_FRAMES * 2];
 
@@ -101,49 +103,11 @@ void S_MixRaw (int samples, int rate, int width, int channels, const byte *data)
 }
 
 /* ====================================================================
- * Voices into the accumulator. The gains are volume (0-255) times master
- * (0-256); a sample times one, >> 8, is in the accumulator's units.
+ * Voices into the accumulator, by snd_kernel.h's loops. A voice's gains
+ * are volume (0-255) times master (0-256); SK_GAIN makes of one the part
+ * in 1024 a sample is multiplied by, and the product is in the
+ * accumulator's units.
  * ==================================================================== */
-
-static void mix_steady (int *acc, const short *s, int n, int gl, int gr)
-{
-	int		i;
-
-	if (gl == gr)
-	{
-		for (i = 0; i < n; i++)
-		{
-			int		v = (s[i] * gl) >> 8;
-			acc[i * 2] += v;
-			acc[i * 2 + 1] += v;
-		}
-		return;
-	}
-	for (i = 0; i < n; i++)
-	{
-		int		d = s[i];
-		acc[i * 2] += (d * gl) >> 8;
-		acc[i * 2 + 1] += (d * gr) >> 8;
-	}
-}
-
-/* @g: the gains << 12, stepped by @dg a frame */
-static void mix_ramp (int *acc, const short *s, int n, int *g, const int *dg)
-{
-	int		i, gl = g[0], gr = g[1];
-	int		dl = dg[0], dr = dg[1];
-
-	for (i = 0; i < n; i++)
-	{
-		int		d = s[i];
-		acc[i * 2] += (d * (gl >> 12)) >> 8;
-		acc[i * 2 + 1] += (d * (gr >> 12)) >> 8;
-		gl += dl;
-		gr += dr;
-	}
-	g[0] = gl;
-	g[1] = gr;
-}
 
 /* The same for a voice that ends @off frames into the frame being
  * mixed: let down from there, and what the frame has no room for left
@@ -244,8 +208,8 @@ static void S_MixVoice (s_voice_t *v, int frames)
 	sfx_t	*sfx = v->sfx;
 	int		off = v->start;
 	int		total = frames - off;
-	qboolean	ramp = v->gain[0] != v->target[0] || v->gain[1] != v->target[1];
-	int		g[2], dg[2];
+	int		from[2], to[2], g[2], dg[2];
+	qboolean	ramp;
 
 	if (off >= frames)
 	{
@@ -254,10 +218,17 @@ static void S_MixVoice (s_voice_t *v, int frames)
 		return;
 	}
 	v->start = 0;
-	g[0] = v->gain[0] << 12;
-	g[1] = v->gain[1] << 12;
-	dg[0] = ((v->target[0] - v->gain[0]) * 4096) / total;
-	dg[1] = ((v->target[1] - v->gain[1]) * 4096) / total;
+	from[0] = SK_GAIN (v->gain[0]);
+	from[1] = SK_GAIN (v->gain[1]);
+	to[0] = SK_GAIN (v->target[0]);
+	to[1] = SK_GAIN (v->target[1]);
+	ramp = from[0] != to[0] || from[1] != to[1];
+	/* (a gain on its way moves a step every SK_RAMP samples: in as many
+	 * steps as the frame has runs of them) */
+	g[0] = from[0] << 16;
+	g[1] = from[1] << 16;
+	dg[0] = ((to[0] - from[0]) * 65536) / ((total + SK_RAMP - 1) / SK_RAMP);
+	dg[1] = ((to[1] - from[1]) * 65536) / ((total + SK_RAMP - 1) / SK_RAMP);
 
 	while (off < frames)
 	{
@@ -268,9 +239,9 @@ static void S_MixVoice (s_voice_t *v, int frames)
 		if (n > 0)
 		{
 			if (ramp)
-				mix_ramp (s_acc + off * 2, sfx->samples + v->pos, n, g, dg);
-			else if (v->gain[0] || v->gain[1])
-				mix_steady (s_acc + off * 2, sfx->samples + v->pos, n, v->gain[0], v->gain[1]);
+				sk_mix_ramp (s_acc + off * 2, sfx->samples + v->pos, n, g, dg);
+			else if (from[0] | from[1])
+				sk_mix (s_acc + off * 2, sfx->samples + v->pos, n, from[0], from[1]);
 			v->pos += n;
 			off += n;
 		}
@@ -285,8 +256,8 @@ static void S_MixVoice (s_voice_t *v, int frames)
 				/* played out: where its last sample left the output is
 				 * let down like any other end */
 				int		d = sfx->samples[sfx->length - 1];
-				S_DeclickFrom (off, frames, (d * (ramp ? g[0] >> 12 : v->gain[0])) >> 8,
-						(d * (ramp ? g[1] >> 12 : v->gain[1])) >> 8);
+				S_DeclickFrom (off, frames, d * (ramp ? g[0] >> 16 : from[0]),
+						d * (ramp ? g[1] >> 16 : from[1]));
 				memset (v, 0, sizeof(*v));
 				return;
 			}
@@ -372,6 +343,17 @@ void S_Render (void *out, int frames, qboolean as_float)
 	S_DeclickTake (frames, &letdown);
 	S_MixStreams (frames);
 
+	/* The voices' samples are asked for before the first is mixed (see
+	 * SK_FETCH) */
+	for (i = 0, v = s_voices; i < S_MAX_VOICES; i++, v++)
+		if (v->sfx && v->sfx->samples && v->start < frames)
+		{
+			const char	*p = (const char *)(v->sfx->samples + v->pos);
+			int			k, bytes = (frames - v->start) * (int)sizeof(short);
+
+			for (k = 0; k < bytes; k += 64)
+				SK_FETCH (p + k);
+		}
 	for (i = 0, v = s_voices; i < S_MAX_VOICES; i++, v++)
 		if (v->sfx)
 			S_MixVoice (v, frames);

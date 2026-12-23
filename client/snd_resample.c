@@ -9,6 +9,8 @@
 #include <string.h>
 
 #include "snd_resample.h"
+#define SK_OUTPUT
+#include "snd_kernel.h"
 
 /* Kaiser-windowed sinc, half of it: h(|d|) for d in 1/256ths of a source
  * sample, 16 zero crossings a side, beta 9, cut off at 0.9 of the source's
@@ -784,15 +786,16 @@ int S_StreamPaint(s_stream_t *st, int *acc, int frames, int gain)
       const short *s = st->buf + at * 2;
       if (!dg)
       {
+         const int g8 = gain << (S_ACC_SHIFT - 8);
          for (i = 0; i < n * 2; i++)
-            acc[i] += s[i] * gain;
+            acc[i] += s[i] * g8;
       }
       else
       {
          for (i = 0; i < n; i++, g += dg)
          {
-            acc[i * 2]     += (s[i * 2]     * (g >> 9)) >> 7;
-            acc[i * 2 + 1] += (s[i * 2 + 1] * (g >> 9)) >> 7;
+            acc[i * 2]     += (s[i * 2]     * (g >> 9)) >> (15 - S_ACC_SHIFT);
+            acc[i * 2 + 1] += (s[i * 2 + 1] * (g >> 9)) >> (15 - S_ACC_SHIFT);
          }
       }
       st->at = at + n;
@@ -801,8 +804,8 @@ int S_StreamPaint(s_stream_t *st, int *acc, int frames, int gain)
    if (st->reach == RS_DOWN_NZ)
       rs_build_down(st->step);
    /* What the kernel makes is kept to four bits under a 16-bit sample
-    * (the accumulator has eight), not rounded to 16 and then scaled; the
-    * gain goes on as 8.3, so the product stays an int. */
+    * (the accumulator has S_ACC_SHIFT), not rounded to 16 and then
+    * scaled; the gain goes on as 8.3, so the product stays an int. */
    for (i = 0; i < n; i++, g += dg)
    {
       const short *s = st->buf + (at - (st->reach - 1)) * 2;
@@ -830,8 +833,8 @@ int S_StreamPaint(s_stream_t *st, int *acc, int frames, int gain)
       r = (r + (1 << (RS_ONE_SHIFT - 5))) >> (RS_ONE_SHIFT - 4);
       l = l > 32767 * 16 ? 32767 * 16 : l < -32768 * 16 ? -32768 * 16 : l;
       r = r > 32767 * 16 ? 32767 * 16 : r < -32768 * 16 ? -32768 * 16 : r;
-      acc[i * 2]     += (l * (g >> 13)) >> 7;
-      acc[i * 2 + 1] += (r * (g >> 13)) >> 7;
+      acc[i * 2]     += (l * (g >> 13)) >> (15 - S_ACC_SHIFT);
+      acc[i * 2 + 1] += (r * (g >> 13)) >> (15 - S_ACC_SHIFT);
       next = frac + st->step_frac;
       at += (int)st->step_whole + (next < frac);
       frac = next;
@@ -843,78 +846,21 @@ int S_StreamPaint(s_stream_t *st, int *acc, int frames, int gain)
 
 /* --- out --- */
 
-/* Up to three quarters of full scale a sample goes out as it is; from
- * there a parabola, meeting the line at its slope, takes what is over
- * into the last quarter, reaching full scale at 1.25 of it. Nothing is
- * cut square, and nothing below the knee is touched. */
-#define CLIP_KNEE 24576
-#define CLIP_MAX  32767
-#define CLIP_END  40958
-#define CLIP_DEN  32764
-
-static int soft_clip(int v)
-{
-   int d;
-   if (v >= 0)
-   {
-      if (v <= CLIP_KNEE)
-         return v;
-      if (v >= CLIP_END)
-         return CLIP_MAX;
-      d = CLIP_END - v;
-      return CLIP_MAX - (d * d) / CLIP_DEN;
-   }
-   if (v >= -CLIP_KNEE)
-      return v;
-   if (v <= -CLIP_END)
-      return -32768;
-   d = CLIP_END + v;
-   return -(CLIP_MAX - (d * d) / CLIP_DEN);
-}
-
-static float soft_clip_f(float v)
-{
-   const float knee = CLIP_KNEE / 32768.0f, most = CLIP_MAX / 32768.0f;
-   const float end = CLIP_END / 32768.0f, inv = 32768.0f / CLIP_DEN;
-   float d;
-   if (v >= 0.0f)
-   {
-      if (v <= knee)
-         return v;
-      if (v >= end)
-         return most;
-      d = end - v;
-      return most - d * d * inv;
-   }
-   if (v >= -knee)
-      return v;
-   if (v <= -end)
-      return -1.0f;
-   d = end + v;
-   return -(most - d * d * inv);
-}
-
-/* The accumulator holds eight bits more than a 16-bit sample does.
- * Cut off, they come back as distortion that follows the signal - a
- * quiet tail turns gritty as it fades. So the sample is rounded, with
- * noise of a triangular spread of one step either side added first:
- * the error is then noise, the same whatever is playing. A value with
- * nothing under its 16 bits has nothing to lose and is left as it is,
- * so silence stays silence and a 16-bit source alone at full volume
- * comes out bit for bit. */
+/* The clipper, the rounding and the loops are snd_kernel.h's. */
+static int      out_dither[SK_DITHER];
+static int      out_dither_made;
 static unsigned dither_state = 0x2545f491u;
 
-static int to_16(int v)
+/* Where the next run of noise is read from */
+static const int *dither_run(void)
 {
-   if (v & ((1 << S_ACC_SHIFT) - 1))
+   if (!out_dither_made)
    {
-      unsigned a, b;
-      dither_state = dither_state * 1664525u + 1013904223u;
-      a = (dither_state >> 8) & 0xff;
-      b = (dither_state >> 20) & 0xff;
-      v += (1 << (S_ACC_SHIFT - 1)) + (int)a - (int)b;
+      sk_dither_fill(out_dither);
+      out_dither_made = 1;
    }
-   return v >> S_ACC_SHIFT;
+   dither_state = dither_state * 1664525u + 1013904223u;
+   return out_dither + ((dither_state >> 16) & (SK_DITHER - SK_RUN - 1));
 }
 
 void S_Output16(short *out, const int *acc, int frames, int from, int to)
@@ -922,8 +868,19 @@ void S_Output16(short *out, const int *acc, int frames, int from, int to)
    int i;
    if (from == 256 && to == 256)
    {
-      for (i = 0; i < frames * 2; i++)
-         out[i] = (short)soft_clip(to_16(acc[i]));
+      /* a run at a time: by the quick loop, and again by the careful
+       * one where something in it was over the knee */
+      int n = frames * 2;
+      while (n > 0)
+      {
+         const int run = n < SK_RUN ? n : SK_RUN;
+         const int *noise = dither_run();
+         if (!sk_out16_quick(out, acc, run, noise))
+            sk_out16_plain(out, acc, run, noise);
+         out += run;
+         acc += run;
+         n   -= run;
+      }
       return;
    }
    if (!from && !to)
@@ -936,27 +893,34 @@ void S_Output16(short *out, const int *acc, int frames, int from, int to)
        * the clipper has reached full scale) and still has four of its
        * bits under a 16-bit sample: rounded to 16 after it, not before */
       int g = from << 16, dg = frames > 0 ? ((to - from) * 65536) / frames : 0;
+      const int *noise = dither_run();
       for (i = 0; i < frames; i++, g += dg)
       {
          int m = g >> 13;
-         int l = acc[i * 2] >> 4, r = acc[i * 2 + 1] >> 4;
+         int l = acc[i * 2] >> (S_ACC_SHIFT - 4), r = acc[i * 2 + 1] >> (S_ACC_SHIFT - 4);
          l = l > 65535 * 16 ? 65535 * 16 : l < -65535 * 16 ? -65535 * 16 : l;
          r = r > 65535 * 16 ? 65535 * 16 : r < -65535 * 16 ? -65535 * 16 : r;
-         out[i * 2]     = (short)soft_clip(to_16((l * m) >> 7));
-         out[i * 2 + 1] = (short)soft_clip(to_16((r * m) >> 7));
+         out[i * 2]     = (short)sk_soft_clip(sk_to_16((l * m) >> (15 - S_ACC_SHIFT), noise[(i * 2) & (SK_RUN - 1)]));
+         out[i * 2 + 1] = (short)sk_soft_clip(sk_to_16((r * m) >> (15 - S_ACC_SHIFT), noise[(i * 2 + 1) & (SK_RUN - 1)]));
       }
    }
 }
 
 void S_OutputFloat(float *out, const int *acc, int frames, int from, int to)
 {
-   /* (the accumulator's eight bits under a 16-bit sample are kept) */
-   const float unit = 1.0f / (32768.0f * (float)(1 << S_ACC_SHIFT));
    int i;
    if (from == 256 && to == 256)
    {
-      for (i = 0; i < frames * 2; i++)
-         out[i] = soft_clip_f((float)acc[i] * unit);
+      int n = frames * 2;
+      while (n > 0)
+      {
+         const int run = n < SK_RUN ? n : SK_RUN;
+         if (!sk_outf_quick(out, acc, run))
+            sk_outf_plain(out, acc, run);
+         out += run;
+         acc += run;
+         n   -= run;
+      }
       return;
    }
    if (!from && !to)
@@ -969,8 +933,8 @@ void S_OutputFloat(float *out, const int *acc, int frames, int from, int to)
       float g = (float)from / 256.0f, dg = frames > 0 ? ((float)(to - from) / 256.0f) / (float)frames : 0.0f;
       for (i = 0; i < frames; i++, g += dg)
       {
-         out[i * 2]     = soft_clip_f((float)acc[i * 2] * unit * g);
-         out[i * 2 + 1] = soft_clip_f((float)acc[i * 2 + 1] * unit * g);
+         out[i * 2]     = sk_soft_clip_f((float)acc[i * 2] * SK_UNIT * g);
+         out[i * 2 + 1] = sk_soft_clip_f((float)acc[i * 2 + 1] * SK_UNIT * g);
       }
    }
 }
