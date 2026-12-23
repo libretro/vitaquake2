@@ -133,6 +133,14 @@ mover_load() { # mover_load RUN DIR: RUN DIR FRAMES... runs host_soft on $WORK/D
    [ $# -eq 6 ] && [ "$3" = "$4" ] && [ "$5" != "$6" ] && [ "$n" -eq 1 ] || { echo "a door's slab in the player: $at, moved clear $n times"; return 1; }
 }
 
+hub_load() { # hub_load RUN DIR: the autosave of the way back into a level left with its lift moving
+   python3 $T/make_pak.py "$WORK/$2" hubload || return 1
+   out=$(RHITEST_VERBOSE=1; export RHITEST_VERBOSE; $1 $2 900 960x544 960 544 2>&1) || { echo "$out" | tail -3; return 1; }
+   echo "$out" | grep -a -q "Loading game" || { echo "the autosave was not loaded"; return 1; }
+   echo "$out" | grep -a -q " died" && { echo "the lift came down on the player the load put there"; return 1; }
+   return 0
+}
+
 shaders() {
    cc -std=c89 -pedantic -Wall -Wextra -Werror -Wno-long-long -Itools/shadergen tools/shadergen/shadergen.c \
       tools/shadergen/spirv_gen.c tools/shadergen/dxbc_gen.c tools/shadergen/dxil_gen.c -o "$WORK/shadergen" || { fails=$((fails + 1)); return; }
@@ -402,6 +410,7 @@ linux() {
    soft_in() { dir=$1; shift; "$WORK/host_soft" "$CORE" "$WORK/$dir/baseq2/pak0.pak" "$@"; }
    check "core: a game loaded from the menu over the opening film is played, not paused under a menu" menu_load soft_in attract
    check "core: a game loaded on a lift has the lift; a door's slab in the player is moved clear" mover_load soft_in mover
+   check "core: the autosave of a level come back to is that level ten seconds on, as it was" hub_load soft_in hubload
    check "core: reads no clock" no_clock
    check "core: prints nothing itself and ends nothing" no_stdio
    check "core: its random numbers are its own" no_libc_rand
@@ -517,6 +526,7 @@ windows() {
    wsoft_in() { dir=$1; shift; ( cd "$WORK" && timeout 600 "$WINE" host_soft.exe "Z:$WORK/core.dll" "Z:$WORK/$dir/baseq2/pak0.pak" "$@" ); }
    check "core: a game loaded from the menu over the opening film is played, not paused under a menu" menu_load wsoft_in attract_win
    check "core: a game loaded on a lift has the lift; a door's slab in the player is moved clear" mover_load wsoft_in mover_win
+   check "core: the autosave of a level come back to is that level ten seconds on, as it was" hub_load wsoft_in hubload_win
    wsnd() { RHITEST_AUDIO=900 ws "$@"; }
    check "core's sound: ten seconds without a click, to the frame" wsnd 600 960x544 960 544
    wfilm() { ( cd "$WORK" && RHITEST_AUDIO=$3 timeout 600 "$WINE" host_soft.exe "Z:$WORK/core.dll" "Z:$WORK/$1/baseq2/pak0.pak" $2 960x544 960 544 ); }

@@ -784,6 +784,18 @@ static int dump(const char *kind, const char *in, const char *out)
    return 0;
 }
 
+/* The checksum a level is known by (Com_BlockChecksum, MD4's four words
+ * folded into one): the same number on every system, so a game saved or
+ * hosted on one is the game on another. */
+unsigned Com_BlockChecksum(void *buffer, int length);
+
+static void checksum(void)
+{
+   char text[4] = "abc";
+
+   check(Com_BlockChecksum(text, 3) == 0x5da10e2eu, "checksum: a level's is the same number on every system");
+}
+
 int main(int argc, char **argv)
 {
    ri.FS_LoadFile = test_load;
@@ -805,6 +817,7 @@ int main(int argc, char **argv)
    sound_path();
    sound_loops();
    sound_limit();
+   checksum();
    music(argv[1]);
 
    if (failures)

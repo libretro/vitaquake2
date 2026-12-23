@@ -179,6 +179,8 @@ void SV_CheckForSavegame (void)
 	char     name[MAX_OSPATH];
 	RFILE     *f;
 	int      i;
+	qboolean left;
+	char     mapchecksum[MAX_QPATH];
 	char     *savedir = g_save_dir;
 
 	if (g_save_dir[0] == '\0')
@@ -228,10 +230,25 @@ void SV_CheckForSavegame (void)
 
 	SV_ClearWorld ();
 
+	/* (the checksum is the one of the map that was loaded just now, not
+	 * the one the file was written with) */
+	strcpy (mapchecksum, sv.configstrings[CS_MAPCHECKSUM]);
+
 	// get configstrings and areaportals
 	SV_ReadLevelFile ();
 
-	if (!sv.loadgame)
+	strcpy (sv.configstrings[CS_MAPCHECKSUM], mapchecksum);
+
+	/* A level file with no client in it was written as the level was left,
+	 * and the autosave of the way back in holds it as it was left: loaded,
+	 * it is run for the ten seconds it was run for then, or what was moving
+	 * as the player left is moving where the player is put. */
+	left = true;
+	for (i=0 ; i<maxclients->value ; i++)
+		if (EDICT_NUM(i+1)->inuse)
+			left = false;
+
+	if (!sv.loadgame || left)
 	{	// coming back to a level after being in a different
 		// level, so run it for ten seconds
 

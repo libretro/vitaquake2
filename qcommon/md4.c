@@ -8,12 +8,9 @@ typedef unsigned char *POINTER;
 /* UINT2 defines a two byte word */
 typedef unsigned short int UINT2;
 
-/* UINT4 defines a four byte word */
-#ifdef __alpha__
+/* UINT4 defines a four byte word (a long is eight of them on most 64-bit
+ * systems, and the digest then another one than everywhere else) */
 typedef unsigned int UINT4;
-#else
-typedef unsigned long int UINT4;
-#endif
 
   
 /* MD4.H - header file for MD4C.C */

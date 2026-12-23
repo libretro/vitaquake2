@@ -8,7 +8,7 @@ mkdir -p "$T"
 trap 'rm -rf "$T"' EXIT
 
 LC=libretro-common
-SRC="tools/codectest/codectest.c libretro/libretro_cdaudio.c client/snd_resample.c ref_common/r_image_common.c
+SRC="tools/codectest/codectest.c libretro/libretro_cdaudio.c client/snd_resample.c qcommon/md4.c ref_common/r_image_common.c
  $LC/compat/compat_posix_string.c $LC/compat/compat_snprintf.c $LC/compat/compat_strcasestr.c
  $LC/compat/compat_strl.c $LC/compat/fopen_utf8.c $LC/encodings/encoding_crc32.c
  $LC/encodings/encoding_utf.c $LC/features/features_cpu.c $LC/file/file_path.c

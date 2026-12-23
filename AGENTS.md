@@ -257,6 +257,20 @@ top of its shaft and left the rider at the bottom.
 `tools/rhitest/run.sh` saves and loads in a lift's cage and in a door's
 slab.
 
+A level's file with no client in it was written as the level was left
+(`SV_GameMap_f` takes the clients out first), and the autosave of the way
+back in holds that file as it was left. Coming back runs the level ten
+seconds before anyone is put in it; loading that autosave runs the same
+ten seconds (`SV_CheckForSavegame`), or the lift the player left on is
+still on its way where the player is put, and kills. A file with a client
+in it was saved in the level and is run for nothing.
+
+The checksum a level is known by is MD4 on 32-bit words on every system
+(`qcommon/md4.c`; `tools/codectest` holds it to a known value), so a game
+saved or hosted on one system is the game on another. A level's file
+loaded keeps the checksum of the map as it was loaded just now, not the
+one written into the file.
+
 ## Link play
 
 Two or more consoles of this core that a frontend runs in one session

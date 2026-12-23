@@ -340,9 +340,9 @@ def box_map(mode=''):
     # bounds but in none of its solid; or a door's slab through the player
     # where they stand, which opens to well above them)
     panel_model = None
-    if mode in ('cage', 'crush'):
+    if mode in ('cage', 'crush', 'hubload'):
         slabs = ([((-100.0, -36.0, -64.0), (-28.0, 36.0, -60.0)), ((-100.0, -36.0, 40.0), (-28.0, 36.0, 44.0))]
-                 if mode == 'cage' else [((-80.0, -16.0, -50.0), (-48.0, 16.0, -30.0))])
+                 if mode in ('cage', 'hubload') else [((-80.0, -16.0, -50.0), (-48.0, 16.0, -30.0))])
 
         def slab_tree(blo, bhi):
             first_side = len(brushsides)
@@ -383,7 +383,15 @@ def box_map(mode=''):
         entities = entities.replace(b'{\n"classname" "func_wall"\n"model" "*1"\n}\n',
                                     b'{\n"classname" "func_door"\n"model" "*1"\n"angle" "-1"\n"targetname" "lift"\n"lip" "-70"\n}\n')
         assert b'func_door' in entities
-    if mode in ('door', 'walk'):
+        if mode == 'hubload':
+            # (the cage is sent down a second into the level, slowly, and
+            # does not stop for what is under its roof: left on its way, it
+            # is at the bottom ten seconds later, and on its way if not)
+            entities = entities.replace(b'"targetname" "lift"\n"lip" "-70"\n}\n',
+                                        b'"targetname" "lift"\n"lip" "-70"\n"speed" "20"\n"wait" "-1"\n"dmg" "20"\n}\n'
+                                        b'{\n"classname" "trigger_always"\n"origin" "0 0 0"\n"target" "lift"\n"delay" "1"\n}\n')
+            assert b'trigger_always' in entities
+    if mode in ('door', 'walk', 'hubload'):
         # (the panel's colours are looked for as they are: nothing burns
         # the player, so nothing tints the view)
         entities = entities.replace(b'{\n"classname" "target_laser"\n"origin" "-64 -100 -30"\n"angle" "90"\n"spawnflags" "3"\n}\n', b'')
@@ -524,6 +532,9 @@ def main():
              'fire': b'map box;+attack',
              # (saved and loaded where a mover is about the player: the
              # position before, the load, the position after, and a step)
+             # (the level is left with its cage on the way down and come
+             # back to, and the autosave of the way back in is loaded)
+             'hubload': b'map box;w100;gamemap box2;w10;gamemap box;w100;load save0',
              'cage': b'map box;w100;viewpos;save mover;w10;load mover;w100;viewpos;+forward;w100;viewpos',
              'crush': b'map box;w100;viewpos;+forward;w100;viewpos;-forward;save mover;w10;load mover;w100;viewpos;+forward;w100;viewpos',
              # (where the player stands a good while in: run.sh walks them
