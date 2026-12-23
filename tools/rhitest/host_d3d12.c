@@ -263,6 +263,11 @@ int main(int argc, char **argv)
          fprintf(stderr, "host_d3d12: the core did not draw for the upscaler\n");
          fails++;
       }
+      if (want_upscaler != core_resolution_hidden)
+      {
+         fprintf(stderr, "host_d3d12: the resolution option is %s\n", core_resolution_hidden ? "hidden with no upscaler" : "shown under the upscaler");
+         fails++;
+      }
       return fails ? 1 : 0;
    }
    rhi_install(&rhi_backend_d3d12);

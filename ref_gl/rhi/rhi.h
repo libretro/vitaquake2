@@ -179,6 +179,9 @@ bool rhi_context_ready(void);
  * rhi_frame_end returns false when there is no picture to show. */
 void rhi_frame_begin(unsigned width, unsigned height, float frame_time_ms);
 bool rhi_frame_end(unsigned *width, unsigned *height);
+/* Whether the frame just ended was drawn at the size the frontend's
+ * upscaler asked for, not the one given to rhi_frame_begin. */
+bool rhi_upscaling(void);
 /* False while the GPU still has every frame the renderer can record: one
  * drawn now would wait for it. Never waits. */
 bool rhi_frame_ready(void);

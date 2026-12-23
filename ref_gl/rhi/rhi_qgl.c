@@ -155,6 +155,11 @@ static void matrix_apply(const float *m)
    state_dirty = true;
 }
 
+bool rhi_upscaling(void)
+{
+   return upscaling;
+}
+
 /* --- the frame's lazy start --- */
 
 static void upscaler_poll(void)

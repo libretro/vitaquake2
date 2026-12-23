@@ -26,16 +26,26 @@ static unsigned core_width, core_height;
 static char core_dir[1024];
 
 /* what a core asks beside the render interface */
+/* (whether the core has the option of its drawing resolution hidden: it
+ * is, while the frontend's upscaler says what size to draw at) */
+static bool core_resolution_hidden;
+
 static bool core_environment(unsigned cmd, void *data)
 {
    switch (cmd)
    {
+      case RETRO_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY:
+      {
+         const struct retro_core_option_display *display = (const struct retro_core_option_display *)data;
+         if (display && display->key && !strcmp(display->key, "vitaquakeii_resolution"))
+            core_resolution_hidden = !display->visible;
+         return true;
+      }
       case RETRO_ENVIRONMENT_GET_LOG_INTERFACE:
          ((struct retro_log_callback *)data)->log = core_log;
          return true;
       case RETRO_ENVIRONMENT_SET_PIXEL_FORMAT:
       case RETRO_ENVIRONMENT_SET_INPUT_DESCRIPTORS:
-      case RETRO_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY:
          return true;
       case RETRO_ENVIRONMENT_GET_CAN_DUPE:
          *(bool *)data = true;

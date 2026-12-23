@@ -2814,10 +2814,20 @@ static void retro_run_video(void)
          /* the size drawn at: the option's, or what the frontend's
           * upscaler asked for */
          unsigned width, height;
+         static bool resolution_hidden;
          if (rhi_frame_end(&width, &height))
             video_cb(RETRO_HW_FRAME_BUFFER_VALID, width, height, 0);
          else
             video_cb(NULL, scr_width, scr_height, 0);
+         /* (...and while it does, the option says nothing: hidden) */
+         if (rhi_upscaling() != resolution_hidden)
+         {
+            struct retro_core_option_display option_display;
+            resolution_hidden      = rhi_upscaling();
+            option_display.key     = "vitaquakeii_resolution";
+            option_display.visible = !resolution_hidden;
+            environ_cb(RETRO_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, &option_display);
+         }
          return;
       }
 #endif

@@ -501,6 +501,11 @@ int main(int argc, char **argv)
          fprintf(stderr, "host_vulkan: the core did not draw for the upscaler\n");
          fails++;
       }
+      if (want_upscaler != core_resolution_hidden)
+      {
+         fprintf(stderr, "host_vulkan: the resolution option is %s\n", core_resolution_hidden ? "hidden with no upscaler" : "shown under the upscaler");
+         fails++;
+      }
       if (validation_messages)
       {
          fprintf(stderr, "host_vulkan: %u validation messages\n", validation_messages);
