@@ -41,6 +41,21 @@ image_t *SWR_Draw_FindPic (char *name)
 	{
 		Com_sprintf (fullname, sizeof(fullname), "pics/%s.pcx", name);
 		image = R_FindImage (fullname, it_pic);
+		if (!image)
+		{
+			/* (Heretic II's pictures: an .m32 or .m8, in pics or one of
+			 * its three directories) */
+			static const char	*dirs[] = { "", "misc/", "menu/", "icons/" };
+			static const char	*exts[] = { "m32", "m8" };
+			int		d, e;
+
+			for (d = 0; d < 4 && !image; d++)
+				for (e = 0; e < 2 && !image; e++)
+				{
+					Com_sprintf (fullname, sizeof(fullname), "pics/%s%s.%s", dirs[d], name, exts[e]);
+					image = R_FindImage (fullname, it_pic);
+				}
+		}
 	}
 	else
 		image = R_FindImage (name+1, it_pic);

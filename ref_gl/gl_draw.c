@@ -34,10 +34,12 @@ image_t		*refgl_draw_chars;
 Draw_InitLocal
 ===============
 */
+image_t	*Draw_FindPic (char *name);
+
 void Draw_InitLocal (void)
 {
 	/* load console characters (don't bilerp characters) */
-	refgl_draw_chars = GL_FindImage ("pics/conchars.pcx", it_pic, false);
+	refgl_draw_chars = Draw_FindPic ("conchars");
 	/* (none, or one that would not load: the stand-in for any picture
 	 * that is not there) */
 	if (!refgl_draw_chars)
@@ -127,6 +129,21 @@ image_t	*Draw_FindPic (char *name)
 	{
 		Com_sprintf (fullname, sizeof(fullname), "pics/%s.pcx", name);
 		gl = GL_FindImage (fullname, it_pic, false);
+		if (!gl)
+		{
+			/* (Heretic II's pictures: an .m32 or .m8, in pics or one of
+			 * its three directories) */
+			static const char	*dirs[] = { "", "misc/", "menu/", "icons/" };
+			static const char	*exts[] = { "m32", "m8" };
+			int		d, e;
+
+			for (d = 0; d < 4 && !gl; d++)
+				for (e = 0; e < 2 && !gl; e++)
+				{
+					Com_sprintf (fullname, sizeof(fullname), "pics/%s%s.%s", dirs[d], name, exts[e]);
+					gl = GL_FindImage (fullname, it_pic, false);
+				}
+		}
 	}
 	else
 		gl = GL_FindImage (name+1, it_pic, false);

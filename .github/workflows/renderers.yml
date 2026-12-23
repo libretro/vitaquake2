@@ -21,12 +21,13 @@ jobs:
             libgl-dev libosmesa6-dev mesa-vulkan-drivers libvulkan1 vulkan-validationlayers \
             spirv-tools vkd3d-compiler mingw-w64 wine wine64 xvfb python3
       - name: Core, Linux
-        run: make -j$(nproc)
+        # (a function called undeclared returns an int: a pointer cut in half)
+        run: make -j$(nproc) CC="gcc -Werror=implicit-function-declaration"
       - name: Core, Windows 64-bit
         run: |
           mkdir -p out && cp vitaquake2_libretro.so out/
           make clean
-          make -j$(nproc) platform=win CC=x86_64-w64-mingw32-gcc
+          make -j$(nproc) platform=win CC="x86_64-w64-mingw32-gcc -Werror=implicit-function-declaration"
           cp vitaquake2_libretro.dll out/
       - name: Core, the other shapes build
         run: |

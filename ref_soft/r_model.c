@@ -627,9 +627,15 @@ void CalcSurfaceExtents (msurface_t *s)
 		s->extents[i] = (bmaxs[i] - bmins[i]) * 16;
 		if (s->extents[i] < 16)
 			s->extents[i] = 16;	// take at least one cache block
-		if ( !(tex->flags & (SURF_WARP|SURF_SKY)) && s->extents[i] > 256)
+		if ( !(tex->flags & (SURF_WARP|SURF_SKY)) && s->extents[i] > 1024)
 			ri.Sys_Error (ERR_DROP,"Bad surface extents");
 	}
+	/* (a face is lit through blocklights, 2048 samples: 256 texels a side
+	 * as the game's own levels have, and whatever Heretic II's tall walls
+	 * come to) */
+	if ( !(tex->flags & (SURF_WARP|SURF_SKY))
+		&& ((s->extents[0] >> 4) + 1) * ((s->extents[1] >> 4) + 1) > 2048)
+		ri.Sys_Error (ERR_DROP,"Bad surface extents");
 }
 
 
@@ -685,7 +691,7 @@ void Mod_LoadFaces (lump_t *l)
 		for (i=0 ; i<MAXLIGHTMAPS ; i++)
 			out->styles[i] = in->styles[i];
 		i = LittleLong(in->lightofs);
-		if (i == -1)
+		if (i == -1 || (out->texinfo->flags & SURF_TALL_WALL))
 		{
 			out->samples = NULL;
 			out->samples_rgb = NULL;

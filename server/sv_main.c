@@ -966,10 +966,11 @@ void Master_Shutdown (void)
 {
 	int			i;
 
-	if (!dedicated->value)
+	/* (an error before the server's variables are there ends here too) */
+	if (!dedicated || !dedicated->value)
 		return;		// only dedicated servers send heartbeats
 
-	if (!public_server->value)
+	if (!public_server || !public_server->value)
 		return;		// a private dedicated game
 
 	// send to group master

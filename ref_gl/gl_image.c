@@ -1070,7 +1070,11 @@ int Draw_GetPalette (void)
 
 	/* get the palette */
 
-	LoadPCX ("pics/colormap.pcx", &pic, &pal, &width, &height);
+	pic = pal = NULL;
+	if (ri.FS_LoadFile ("pics/colormap.pcx", NULL) >= 0)
+		LoadPCX ("pics/colormap.pcx", &pic, &pal, &width, &height);
+	else if ((pal = (byte *)malloc (768)) != NULL)
+		R_SynthPalette (pal);	/* (Heretic II has none: one is made) */
 	if (!pal)
 		ri.Sys_Error (ERR_FATAL, "Couldn't load pics/colormap.pcx");
 
@@ -1086,7 +1090,8 @@ int Draw_GetPalette (void)
 
 	d_refgl_8to24table[255] &= LittleLong(0xffffff);	/* 255 is transparent */
 
-	free (pic);
+	if (pic)
+		free (pic);
 	free (pal);
 
 	return 0;

@@ -63,7 +63,7 @@ static void	(*surfmiptableRGB[4])(void) = {
 };
 
 void SWR_BuildLightMap (void);
-extern	unsigned		blocklights[1024*3];	// RGB-wide
+extern	unsigned		blocklights[2048*3];	// RGB-wide
 
 float           surfscale;
 qboolean        r_cache_thrash;         // set if surface cache is thrashing
@@ -558,7 +558,8 @@ surfcache_t     *D_SCAlloc (int width, int size)
 		ri.Sys_Error (ERR_FATAL,"D_SCAlloc: bad cache size %d\n", size);
 	
 	size = (int)(size_t)&((surfcache_t *)0)->data[size];
-	size = (size + 3) & ~3;
+	/* (a block starts where a pointer may: every eight bytes) */
+	size = (size + 7) & ~7;
 	if (size > sc_size)
 		ri.Sys_Error (ERR_FATAL,"D_SCAlloc: %i > cache size of %i",size, sc_size);
 

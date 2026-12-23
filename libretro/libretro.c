@@ -1381,7 +1381,8 @@ static const struct
    { "rogue",  "Quake II - Ground Zero",   rogue_GetGameAPI,  rogue_Swap_Init  },
    { "xatrix", "Quake II - The Reckoning", xatrix_GetGameAPI, xatrix_Swap_Init },
    { "zaero",  "Quake II - Zaero",         zaero_GetGameAPI,  zaero_Swap_Init  },
-   { "ctf",    "Quake II - Capture the Flag", ctf_GetGameAPI,  ctf_Swap_Init    }
+   { "ctf",    "Quake II - Capture the Flag", ctf_GetGameAPI,  ctf_Swap_Init    },
+   { "base",   "Heretic II",               GetGameAPI,        NULL             }
 };
 
 #define GAME_MODULE_COUNT (sizeof(game_modules) / sizeof(game_modules[0]))
@@ -2824,7 +2825,7 @@ bool retro_load_game(const struct retro_game_info *info)
    {
       static const char core_game_error_msg[] =
          "Error: Quake II game files required"
-         " (baseq2, rogue, xatrix, zaero or ctf)";
+         " (baseq2, rogue, xatrix, zaero, ctf or Heretic II's base)";
       unsigned msg_interface_version = 0;
       environ_cb(RETRO_ENVIRONMENT_GET_MESSAGE_INTERFACE_VERSION,
             &msg_interface_version);

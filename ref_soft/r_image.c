@@ -281,6 +281,81 @@ static image_t *R_LoadM8 (char *name, imagetype_t type)
 }
 
 /*
+================
+R_LoadM32
+
+A 32-bit Heretic II picture in the game's palette: each colour the
+nearest there is (found once for each of 32768 and kept), and what is
+less than half there not drawn.
+================
+*/
+static image_t *R_LoadM32 (char *name, imagetype_t type)
+{
+	static short	nearest[32768];
+	static unsigned	nearest_for;
+	byte		*pic, *pic8;
+	image_t		*image;
+	int			width, height, i, j, count, key, best, bestdist, dist, dr, dg, db;
+	unsigned	c, sum;
+
+	LoadM32 (name, &pic, &width, &height);
+	if (!pic)
+		return NULL;
+
+	/* (the table is the palette's: another palette, another table) */
+	for (i=0, sum=1 ; i<256 ; i++)
+		sum = sum*31 + d_refsoft_8to24table[i];
+	if (sum != nearest_for)
+	{
+		for (i=0 ; i<32768 ; i++)
+			nearest[i] = -1;
+		nearest_for = sum;
+	}
+
+	count = width*height;
+	pic8 = (byte *)malloc (count);
+	if (!pic8)
+	{
+		free (pic);
+		return NULL;
+	}
+	for (i=0 ; i<count ; i++)
+	{
+		if (pic[i*4+3] < 128)
+		{
+			pic8[i] = 255;
+			continue;
+		}
+		key = ((pic[i*4+0] >> 3) << 10) | ((pic[i*4+1] >> 3) << 5) | (pic[i*4+2] >> 3);
+		if (nearest[key] < 0)
+		{
+			best = 0;
+			bestdist = 0x7fffffff;
+			for (j=0 ; j<255 ; j++)
+			{
+				c = d_refsoft_8to24table[j];
+				dr = (int)pic[i*4+0] - (int)(c & 255);
+				dg = (int)pic[i*4+1] - (int)((c >> 8) & 255);
+				db = (int)pic[i*4+2] - (int)((c >> 16) & 255);
+				dist = dr*dr + dg*dg + db*db;
+				if (dist < bestdist)
+				{
+					bestdist = dist;
+					best = j;
+				}
+			}
+			nearest[key] = (short)best;
+		}
+		pic8[i] = (byte)nearest[key];
+	}
+
+	image = SWR_LoadPic (name, pic8, width, height, type);
+	free (pic8);
+	free (pic);
+	return image;
+}
+
+/*
 ===============
 R_FindImage
 
@@ -344,6 +419,10 @@ static image_t	*R_FindImageLoad (char *name, imagetype_t type)
 	else if (!strcmp(name+len-3, ".m8"))
 	{
 		image = R_LoadM8 (name, type);
+	}
+	else if (!strcmp(name+len-4, ".m32"))
+	{
+		image = R_LoadM32 (name, type);
 	}
 	else if (!strcmp(name+len-4, ".tga"))
 		return NULL;	// ri.Sys_Error (ERR_DROP, "R_FindImage: can't load %s in software renderer", name);

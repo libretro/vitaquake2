@@ -770,7 +770,13 @@ void *R_FlexToAlias (const void *in, int len, int *outlen)
 	n = (int)sizeof(dmdl_t);
 	flex_put (&out->ofs_skins, n);
 	if (num[3])
+	{
+		/* (the game writes a skin's directories with either slash) */
 		memcpy ((byte *)out + n, skins, num[3]*MAX_SKINNAME);
+		for (i = 0; i < num[3]*MAX_SKINNAME; i++)
+			if (((char *)out)[n + i] == '\\')
+				((char *)out)[n + i] = '/';
+	}
 	n += num[3]*MAX_SKINNAME;
 	flex_put (&out->ofs_st, n);
 	memcpy ((byte *)out + n, st, num[5]*4);
@@ -816,4 +822,96 @@ void *R_FlexToAlias (const void *in, int len, int *outlen)
 	flex_put (&out->ofs_end, n);
 	*outlen = n;
 	return out;
+}
+
+/*
+=================================================================
+
+A PALETTE WHERE THE GAME HAS NONE
+
+Heretic II's pictures each carry a palette of their own and the game has
+no pics/colormap.pcx: the software renderer, and anything drawn by
+palette index, is given a palette made here - a cube of six levels of
+red, green and blue, and greys between them - and the software
+renderer the colour map it lights and blends by.
+
+=================================================================
+*/
+void R_SynthPalette (byte *pal)
+{
+	static const byte	level[6] = { 0, 51, 102, 153, 204, 255 };
+	int		i, r, g, b;
+
+	i = 0;
+	for (r = 0; r < 6; r++)
+		for (g = 0; g < 6; g++)
+			for (b = 0; b < 6; b++)
+			{
+				pal[i*3+0] = level[r];
+				pal[i*3+1] = level[g];
+				pal[i*3+2] = level[b];
+				i++;
+			}
+	/* (39 greys in the steps the cube leaves out; the last index is the
+	 * one pictures use for nothing drawn) */
+	for (; i < 255; i++)
+		pal[i*3+0] = pal[i*3+1] = pal[i*3+2] = (byte)(((i - 216) * 255 + 19) / 39);
+	pal[255*3+0] = pal[255*3+1] = pal[255*3+2] = 0;
+}
+
+static int synth_nearest (const byte *pal, int r, int g, int b)
+{
+	int		i, best = 0, bestdist = 0x7fffffff, dist, dr, dg, db;
+
+	for (i = 0; i < 255; i++)
+	{
+		dr = r - pal[i*3+0];
+		dg = g - pal[i*3+1];
+		db = b - pal[i*3+2];
+		dist = dr*dr + dg*dg + db*db;
+		if (dist < bestdist)
+		{
+			bestdist = dist;
+			best = i;
+		}
+	}
+	return best;
+}
+
+/*
+==============
+R_SynthColormap
+
+256 colours wide: 64 rows of light, from twice as bright to black, then
+256 rows that are each colour mixed with every other. malloc'd, as
+LoadPCX gives the game's own.
+==============
+*/
+byte *R_SynthColormap (const byte *pal)
+{
+	byte	*map = (byte *)malloc (256 * (64 + 256));
+	int		l, c, d, r, g, b;
+
+	if (!map)
+		return NULL;
+
+	for (l = 0; l < 64; l++)
+		for (c = 0; c < 256; c++)
+		{
+			r = pal[c*3+0] * (63 - l) * 2 / 63;
+			g = pal[c*3+1] * (63 - l) * 2 / 63;
+			b = pal[c*3+2] * (63 - l) * 2 / 63;
+			if (r > 255) r = 255;
+			if (g > 255) g = 255;
+			if (b > 255) b = 255;
+			map[l*256 + c] = (c == 255) ? 255 : (byte)synth_nearest (pal, r, g, b);
+		}
+
+	for (c = 0; c < 256; c++)
+		for (d = 0; d < 256; d++)
+			map[(64 + c)*256 + d] = (byte)synth_nearest (pal,
+				(pal[c*3+0] + pal[d*3+0]) >> 1,
+				(pal[c*3+1] + pal[d*3+1]) >> 1,
+				(pal[c*3+2] + pal[d*3+2]) >> 1);
+	return map;
 }

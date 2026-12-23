@@ -782,7 +782,7 @@ static void Mod_LoadFaces (lump_t *l)
       for (i=0 ; i<MAXLIGHTMAPS ; i++)
          out->styles[i] = in->styles[i];
       i = LittleLong(in->lightofs);
-      if (i == -1)
+      if (i == -1 || (out->texinfo->flags & SURF_TALL_WALL))
          out->samples = NULL;
       else
          out->samples = refgl_loadmodel->lightdata + i;

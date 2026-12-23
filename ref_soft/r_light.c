@@ -272,7 +272,7 @@ void SWR_LightPoint (vec3_t p, vec3_t color)
 /*=================================================================== */
 
 
-unsigned		blocklights[1024*3];	/* RGB-wide: mono path uses the first size entries, colored uses size*3 */
+unsigned		blocklights[2048*3];	/* RGB-wide: mono path uses the first size entries, colored uses size*3 */
 
 /* Inverse-palette colour cube: maps a 6-6-6 (RGB>>2) lit colour back to the
  * nearest palette index, so the colored-lighting path can fold an RGB
@@ -483,6 +483,14 @@ void SWR_BuildLightMap (void)
 		return;
 	}
 
+	/* (a Heretic II tall wall has no samples: the texture as it is) */
+	if (!surf->samples && (surf->texinfo->flags & SURF_TALL_WALL))
+	{
+		for (i=0 ; i<size ; i++)
+			blocklights[i] = 32 << 8;
+		return;
+	}
+
    /* clear to no light */
 	for (i=0 ; i<size ; i++)
 		blocklights[i] = 0;
@@ -628,6 +636,13 @@ void SWR_BuildLightMapRGB (void)
 	size = smax*tmax;
 	size3 = size*3;
 
+	if (!surf->samples_rgb && (surf->texinfo->flags & SURF_TALL_WALL)
+		&& !r_fullbright->value && r_refsoft_worldmodel->lightdata)
+	{
+		for (i=0 ; i<size3 ; i++)
+			blocklights[i] = 32768;
+		return;
+	}
 	if (r_fullbright->value || !r_refsoft_worldmodel->lightdata || !surf->samples_rgb)
 	{
 		for (i=0 ; i<size3 ; i++)

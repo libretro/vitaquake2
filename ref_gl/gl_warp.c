@@ -641,6 +641,12 @@ void R_SetSky (char *name, float rotate, vec3_t axis)
 
 		sky_images[i] = GL_FindImage (pathname, it_sky, false);
 		if (!sky_images[i])
+		{
+			/* (Heretic II's skies) */
+			Com_sprintf (pathname, sizeof(pathname), "pics/skies/%s%s.m8", skyname, suf[i]);
+			sky_images[i] = GL_FindImage (pathname, it_sky, false);
+		}
+		if (!sky_images[i])
 			sky_images[i] = r_notexture;
 
 		if (gl_skymip->value || skyrotate)

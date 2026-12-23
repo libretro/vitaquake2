@@ -332,6 +332,11 @@ linux() {
    check "core on OpenGL: ...is the room" same "$WORK/core_gl.rgba" "$WORK/core_h2gl.rgba" 960 544 0.5 0.005
    check "core on Vulkan: the room of Heretic II's files (.m8, .fm)" "$WORK/host_vulkan" "$WORK/core_h2vk.rgba" 120 plain "$CORE" "$WORK/h2/baseq2/pak0.pak"
    check "core on Vulkan: ...is the room" same "$WORK/core_vk.rgba" "$WORK/core_h2vk.rgba" 960 544 0.5 0.005
+   python3 $T/make_pak.py "$WORK/h2base" h2base || fails=$((fails + 1))
+   check "core on OpenGL: Heretic II's own layout (base/Htic2-0.pak, no palette)" env RHITEST_RENDERER=opengl "$WORK/host_gl" "$WORK/core_h2bgl.rgba" 120 "$CORE" "$WORK/h2base/base/Htic2-0.pak"
+   # (the pictures drawn by palette - the numbers, the sky - are of the made
+   # palette's colours; the room is the room)
+   check "core on OpenGL: ...is the room, but for what a palette draws" same "$WORK/core_gl.rgba" "$WORK/core_h2bgl.rgba" 960 544 3.0 0.03
    check "core on Vulkan: drawn for an upscaler" "$WORK/host_vulkan" "$WORK/core_vku.rgba" 120 upscaler "$CORE" "$WORK/data/baseq2/pak0.pak"
    check "core on Vulkan: the console" "$WORK/host_vulkan" "$WORK/console_vk.rgba" 20 plain "$CORE" "$WORK/console/baseq2/pak0.pak"
    check "core on OpenGL: the console" env RHITEST_RENDERER=opengl "$WORK/host_gl" "$WORK/console_gl.rgba" 20 "$CORE" "$WORK/console/baseq2/pak0.pak"
@@ -527,6 +532,18 @@ linux() {
    }
    check "core: keyboard and mouse - console, weapon keys, wheel, walking, menu" keyboard
    soft_in() { dir=$1; shift; "$WORK/host_soft" "$CORE" "$WORK/$dir/baseq2/pak0.pak" "$@"; }
+   # (and laid out as the game itself is - base/Htic2-0.pak, no palette or
+   # colour map, the console's letters in pics/misc: the level is up)
+   python3 $T/make_pak.py "$WORK/h2base" h2base || fails=$((fails + 1))
+   h2_base() {
+      RHITEST_VERBOSE=1 "$WORK/host_soft" "$CORE" "$WORK/h2base/base/Htic2-0.pak" 120 960x544 960 544 > "$WORK/log.txt" 2>&1 || { tail -5 "$WORK/log.txt"; return 1; }
+      grep -a -q "game module base " "$WORK/log.txt" || { echo "the game was not taken for Heretic II"; return 1; }
+      grep -a -q "Added packfile .*Htic2-0.pak" "$WORK/log.txt" || { echo "Htic2-0.pak was not loaded"; return 1; }
+      grep -a -q "models/objects/barrels/tris.md2" "$WORK/log.txt" || { echo "the level was not loaded"; return 1; }
+      grep -a "ERROR\|is not a model\|is not a texture" "$WORK/log.txt" && return 1
+      return 0
+   }
+   check "core in software: Heretic II's own layout (base/Htic2-0.pak, no palette) has its level up" h2_base
    h2_soft() {
       want=$("$WORK/host_soft" "$CORE" "$WORK/data/baseq2/pak0.pak" 120 960x544 960 544 2>&1 | grep "^picture hash") || return 1
       got=$("$WORK/host_soft" "$CORE" "$WORK/h2/baseq2/pak0.pak" 120 960x544 960 544 2>&1 | grep "^picture hash") || return 1

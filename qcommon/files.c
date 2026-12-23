@@ -658,6 +658,27 @@ void FS_AddGameDirectory (char *dir)
 		search->next = fs_searchpaths;
 		fs_searchpaths = search;		
 	}
+
+	/* (Heretic II's packs: Htic2-0.pak, Htic2-1.pak, as the game names
+	 * them or in one case) */
+	for (i=0; i<10; i++)
+	{
+		static const char *names[] = { "Htic2-%i.pak", "htic2-%i.pak", "HTIC2-%i.PAK" };
+		int		n;
+
+		for (n=0, pak=NULL ; n<3 && !pak ; n++)
+		{
+			Com_sprintf (pakfile, sizeof(pakfile), "%s/", dir);
+			Com_sprintf (pakfile + strlen(pakfile), sizeof(pakfile) - strlen(pakfile), names[n], i);
+			pak = FS_LoadPackFile (pakfile);
+		}
+		if (!pak)
+			continue;
+		search = Z_Malloc (sizeof(searchpath_t));
+		search->pack = pak;
+		search->next = fs_searchpaths;
+		fs_searchpaths = search;
+	}
 }
 
 /*

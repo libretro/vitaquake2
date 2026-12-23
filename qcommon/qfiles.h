@@ -46,7 +46,7 @@ typedef struct
 	int		dirlen;
 } dpackheader_t;
 
-#define	MAX_FILES_IN_PACK	4096
+#define	MAX_FILES_IN_PACK	32768	/* (Heretic II's first pack holds 4129) */
 
 
 /*
@@ -88,8 +88,8 @@ typedef struct
 
 #define	MAX_TRIANGLES	4096
 #define MAX_VERTS		2048
-#define MAX_FRAMES		512
-#define MAX_MD2SKINS	32
+#define MAX_FRAMES		2048	/* (Heretic II's longest has 1433) */
+#define MAX_MD2SKINS	64	/* (and its most skinned 44) */
 #define	MAX_SKINNAME	64
 
 typedef struct
@@ -245,7 +245,7 @@ typedef struct miptex_s
 #define	MAX_MAP_EDGES		128000
 #define	MAX_MAP_SURFEDGES	256000
 #define	MAX_MAP_LIGHTING	0x200000
-#define	MAX_MAP_VISIBILITY	0x100000
+#define	MAX_MAP_VISIBILITY	0x200000	/* (a Heretic II level has 1.2 MB of it) */
 
 // key / value pair sizes
 
@@ -374,6 +374,7 @@ typedef struct
 #define	SURF_TRANS66	0x20
 #define	SURF_FLOWING	0x40	// scroll towards angle
 #define	SURF_NODRAW		0x80	// don't bother referencing the texture
+#define	SURF_TALL_WALL	0x400	/* Heretic II: a face of any size, with no light samples of its own */
 
 
 

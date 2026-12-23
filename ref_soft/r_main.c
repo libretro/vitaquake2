@@ -20,6 +20,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 // r_main.c
 
 #include "r_local.h"
+#include "../ref_common/r_image_common.h"
 
 viddef_t	vid;
 
@@ -331,6 +332,9 @@ qboolean SWR_Init( void *hInstance, void *wndProc )
 {
 	R_InitImages ();
 	SWR_Mod_Init ();
+	/* (the palette before any picture: one with colours of its own is
+	 * loaded by it) */
+	Draw_GetPalette ();
 	SWR_Draw_InitLocal ();
 	R_InitTextures ();
 
@@ -349,7 +353,6 @@ qboolean SWR_Init( void *hInstance, void *wndProc )
 	r_aliasuvscale = 1.0;
 
 	SWR_Register ();
-	Draw_GetPalette ();
 	SWimp_Init( hInstance, wndProc );
 
 	// create the window
@@ -1295,6 +1298,12 @@ static void SWR_SetSky (char *name, float rotate, vec3_t axis)
 
 		Com_sprintf (pathname, sizeof(pathname), "env/%s%s.pcx", skyname, suf[r_skysideimage[i]]);
 		r_skytexinfo[i].image = R_FindImage (pathname, it_sky);
+		if (!r_skytexinfo[i].image)
+		{
+			/* (Heretic II's skies) */
+			Com_sprintf (pathname, sizeof(pathname), "pics/skies/%s%s.m8", skyname, suf[r_skysideimage[i]]);
+			r_skytexinfo[i].image = R_FindImage (pathname, it_sky);
+		}
 
 		/* Try a matching truecolor TGA for a high-colour overlay. A missing
 		 * or non-256x256 image simply leaves this face on the paletted path. */
@@ -1304,6 +1313,12 @@ static void SWR_SetSky (char *name, float rotate, vec3_t axis)
 
 			Com_sprintf (pathname, sizeof(pathname), "env/%s%s.tga", skyname, suf[r_skysideimage[i]]);
 			LoadTGA (pathname, &pic, &w, &h);
+			if (!pic && ri.FS_LoadFile (pathname, NULL) < 0)
+			{
+				Com_sprintf (pathname, sizeof(pathname), "pics/skies/%s%s.m8", skyname, suf[r_skysideimage[i]]);
+				if (ri.FS_LoadFile (pathname, NULL) >= 0)
+					LoadM8RGBA (pathname, &pic, &w, &h);
+			}
 			if (pic && w == 256 && h == 256)
 			{
 				int	n = w * h, p;
@@ -1339,8 +1354,23 @@ static void Draw_GetPalette (void)
 	int		width, height;
 
 	// get the palette and colormap
-	LoadPCX ("pics/colormap.pcx", &vid.colormap, &pal, &width, &height);
-	if (!vid.colormap || ((width * height) < (256 * VID_GRADES) + (256 * 256)))
+	vid.colormap = NULL;
+	pal = NULL;
+	if (ri.FS_LoadFile ("pics/colormap.pcx", NULL) >= 0)
+		LoadPCX ("pics/colormap.pcx", &vid.colormap, &pal, &width, &height);
+	else
+	{
+		/* (Heretic II has none: a palette and colour map are made) */
+		pal = (byte *)malloc (768);
+		if (pal)
+		{
+			R_SynthPalette (pal);
+			vid.colormap = R_SynthColormap (pal);
+			width = 256;
+			height = VID_GRADES + 256;
+		}
+	}
+	if (!vid.colormap || !pal || ((width * height) < (256 * VID_GRADES) + (256 * 256)))
 		ri.Sys_Error (ERR_FATAL, "Couldn't load pics/colormap.pcx");
 
 	vid.alphamap = vid.colormap + (256 * VID_GRADES);

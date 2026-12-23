@@ -13,6 +13,11 @@ void LoadM8 (char *name, byte **pic, byte **palette, int *width, int *height);
 void LoadM8RGBA (char *name, byte **pic, int *width, int *height);
 void LoadM32 (char *name, byte **pic, int *width, int *height);
 qboolean R_IsFlexModel (const void *buf, int len);
+
+/* a palette (768 bytes) and the software renderer's colour map for a
+ * game that has no pics/colormap.pcx */
+void R_SynthPalette (byte *pal);
+byte *R_SynthColormap (const byte *pal);
 void *R_FlexToAlias (const void *in, int len, int *outlen);
 
 /* Names an image was looked for under and not found, so that asking again

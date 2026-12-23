@@ -464,8 +464,23 @@ asked for: a wall `textures/x.wal` that is not there is looked for as
 first chunk is `header`) is read as the Quake II model its chunks make
 (`R_FlexToAlias`, ref_common/r_image_common.c) - one loader, one set of
 checks, for both. The software renderer maps an `.m8`'s palette to the
-game's. This is the files only: the game itself (its entities, player,
-effects and network protocol) is not in the core.
+game's. The game's own layout is taken too: its packs are `Htic2-0.pak`,
+`Htic2-1.pak` in a directory named `base`; it has no
+`pics/colormap.pcx`, so a palette and the software renderer's colour map
+are made (`R_SynthPalette`, `R_SynthColormap`); its pictures are an
+`.m32` or `.m8` in `pics`, `pics/misc`, `pics/menu` or `pics/icons`, the
+console's letters among them; its skies are `pics/skies/<name><side>.m8`.
+Its levels and models are larger than Quake II's in places, and the
+limits are theirs: 32768 files in a pack, 2 MB of visibility, 2048 frames
+and 64 skins in a model. A face with `SURF_TALL_WALL` (0x400) has no
+light samples and may be any size: it is drawn unlit, and the software
+renderer bounds a face by the light samples it comes to (2048), not by
+256 texels. `base` is run by the base game's module
+for now: the levels load and can be walked, and nothing of Heretic II's
+own game (its entities, player, weapons, effects, scripts) is there yet.
+A function called with no declaration in sight returns an `int`: the
+colour map's pointer came back cut in half that way. CI builds with
+`-Werror=implicit-function-declaration`.
 `tools/rhitest/run.sh` draws the room from a pack of these (`make_pak.py
-h2`) and holds it to the room's own picture on OpenGL, Vulkan and in
+h2`, and `h2base` in the game's own layout) and holds it to the room's own picture on OpenGL, Vulkan and in
 software.

@@ -477,7 +477,8 @@ def box_map(mode=''):
 
 
 def main():
-    out = os.path.join(sys.argv[1], 'baseq2')
+    # (Heretic II's own layout: base/Htic2-0.pak)
+    out = os.path.join(sys.argv[1], 'base' if (len(sys.argv) > 2 and sys.argv[2] == 'h2base') else 'baseq2')
     os.makedirs(out, exist_ok=True)
     palette = []
     for i in range(256):
@@ -628,7 +629,7 @@ def main():
         files['big.cfg'] = b'echo yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\n' * 2350
         files['default.cfg'] = (b'exec big.cfg\n' + b'echo ' + b'x' * 3000 + b'\n' + words[:1023] + b'\n'
                                 + files['default.cfg'])
-    if mode == 'h2':
+    if mode in ('h2', 'h2base'):
         # (Heretic II's files for the room's own: every wall an .m8, every
         # model an .fm's chunks with an .m8 for its skin - the picture is
         # the room's)
@@ -641,12 +642,28 @@ def main():
                 del files[name]
                 files[name[:-4] + '.m8'] = m8('skin', 32, 32, [bytes((0x1c if (x // 8 + y // 8) & 1 else 0xe0)
                                                                    for y in range(32) for x in range(32))], palette)
+    if mode == 'h2base':
+        # (and as the game itself is laid out: no palette or colour map, the
+        # console's letters a 32-bit picture in pics/misc, a skin's
+        # directories written with a backslash)
+        del files['pics/colormap.pcx']
+        del files['pics/conchars.pcx']
+        letters = bytearray()
+        for y in range(128):
+            for x in range(128):
+                letters += bytes((184, 184, 184, 255)) if chars[y * 128 + x] != 255 else bytes(4)
+        files['pics/misc/conchars.m32'] = (struct.pack('<I', 4) + b'conchars'.ljust(128, b'\0') + bytes(384)
+                                           + struct.pack('<16I16I16I', *([128] + [0] * 15 + [128] + [0] * 15 + [968] + [0] * 15))
+                                           + bytes(968 - 4 - 512 - 192) + bytes(letters))
+        for name in list(files):
+            if name.endswith('/tris.md2'):
+                files[name] = files[name].replace(b'/skin.m8', b'\\skin.m8')
     directory = bytearray()
     data = bytearray()
     for name, content in files.items():
         directory += name.encode().ljust(56, b'\0') + struct.pack('<ii', 12 + len(data), len(content))
         data += content
-    with open(os.path.join(out, 'pak0.pak'), 'wb') as f:
+    with open(os.path.join(out, 'Htic2-0.pak' if mode == 'h2base' else 'pak0.pak'), 'wb') as f:
         f.write(b'PACK' + struct.pack('<ii', 12 + len(data), len(directory)) + data + directory)
 
 
