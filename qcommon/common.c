@@ -36,6 +36,9 @@ char	*com_argv[MAX_NUM_ARGVS+1];
 int		realtime;
 
 jmp_buf abortframe;		// an ERR_DROP occured, exit the entire frame
+/* (whether abortframe is a place still on the stack: set while the
+ * engine is run from Qcommon_Init, Qcommon_Frame or Qcommon_LinkTurn) */
+static qboolean	abortframe_set;
 
 
 cvar_t	*developer;
@@ -205,7 +208,12 @@ void Com_Error (int code, char *fmt, ...)
 	static	qboolean	recursive;
 
 	if (recursive)
+	{
 		Sys_Error ("recursive error after: %s", msg);
+		if (abortframe_set)
+			longjmp (abortframe, -1);
+		return;
+	}
 	recursive = true;
 
 	va_start (argptr,fmt);
@@ -239,6 +247,11 @@ void Com_Error (int code, char *fmt, ...)
 	}
 
 	Sys_Error ("%s", msg);
+	/* (the core is not ended by its own hand: the frontend has been asked
+	 * to. What was running is not gone back to - it called this because
+	 * it could not go on) */
+	if (abortframe_set)
+		longjmp (abortframe, -1);
 }
 
 
@@ -1442,7 +1455,12 @@ void Qcommon_Init (int argc, char **argv)
 	char	*s;
 
 	if (setjmp (abortframe) )
+	{
+		abortframe_set = false;
 		Sys_Error ("Qcommon_Init: Error during initialization");
+		return;
+	}
+	abortframe_set = true;
 
 	z_chain.next = z_chain.prev = &z_chain;
 
@@ -1533,6 +1551,7 @@ void Qcommon_Init (int argc, char **argv)
 	}
 
 	Com_Printf ("====== Quake2 Initialized ======\n\n");	
+	abortframe_set = false;
 }
 
 /*
@@ -1545,7 +1564,11 @@ void Qcommon_Frame (int msec)
 	char	*s;
 
 	if (setjmp (abortframe) )
+	{
+		abortframe_set = false;
 		return;			// an ERR_DROP was thrown
+	}
+	abortframe_set = true;
 #ifndef __LIBRETRO__
 	if (fixedtime->value)
 		msec = fixedtime->value;
@@ -1580,6 +1603,29 @@ void Qcommon_Frame (int msec)
 	CL_LocalConnect ();
 
 	CL_Frame (msec);
+	abortframe_set = false;
+}
+
+/*
+=================
+Qcommon_LinkTurn
+
+A turn of a connection across the link bus, which the frontend gives
+after the frame is run (libretro.c): an error that drops what was running
+ends the turn, as it ends a frame.
+=================
+*/
+void Qcommon_LinkTurn (void)
+{
+	if (setjmp (abortframe) )
+	{
+		abortframe_set = false;
+		return;
+	}
+	abortframe_set = true;
+	SV_LocalConnect ();
+	CL_LinkTurn ();
+	abortframe_set = false;
 }
 
 /*

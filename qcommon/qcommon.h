@@ -765,6 +765,7 @@ void Z_FreeTags (int tag);
 
 void Qcommon_Init (int argc, char **argv);
 void Qcommon_Frame (int msec);
+void Qcommon_LinkTurn (void);
 void Qcommon_Shutdown (void);
 
 #define NUMVERTEXNORMALS	162

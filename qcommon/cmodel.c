@@ -429,12 +429,15 @@ void CMod_LoadBrushSides (lump_t *l)
 
 	for ( i=0 ; i<count ; i++, in++, out++)
 	{
-		num = LittleShort (in->planenum);
+		num = (unsigned short)LittleShort (in->planenum);
+		if (num >= numplanes)
+			Com_Error (ERR_DROP, "Bad brushside plane");
 		out->plane = &map_planes[num];
 		j = LittleShort (in->texinfo);
 		if (j >= numtexinfo)
 			Com_Error (ERR_DROP, "Bad brushside texinfo");
-		out->surface = &map_surfaces[j];
+		/* (a side with no texture, -1: the game's maps have them) */
+		out->surface = j >= 0 ? &map_surfaces[j] : &nullsurface;
 	}
 }
 

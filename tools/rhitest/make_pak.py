@@ -461,6 +461,8 @@ def main():
              # left and brings the autosave slot up to date)
              'hub': b'map box;w100;gamemap box2;w100;gamemap box;w100;gamemap box2',
              'linkmenu': b'map box;w10;menu_multiplayer;w100;menu_joinserver',
+             # (the room, and then an error nothing can go on after)
+             'fatal': b'map box;w10;w10;error rhitest-fatal',
              # (what the game starts with: a film as a demo, behind which
              # any key is the menu. run.sh works the menu from there with
              # the pad, to the autosave a run of 'hub' left in this
@@ -484,7 +486,11 @@ def main():
         # (a line of 3000 characters, and an alias whose words fill a
         # command line to the last character)
         words = b'alias longalias ' + b'a ' * 503
-        files['default.cfg'] = (b'echo ' + b'x' * 3000 + b'\n' + words[:1023] + b'\n'
+        # (...and before them a file that does not fit in the command
+        # buffer with what is still to run of this one: it is left out,
+        # and the rest runs)
+        files['big.cfg'] = b'echo yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\n' * 2350
+        files['default.cfg'] = (b'exec big.cfg\n' + b'echo ' + b'x' * 3000 + b'\n' + words[:1023] + b'\n'
                                 + files['default.cfg'])
     directory = bytearray()
     data = bytearray()

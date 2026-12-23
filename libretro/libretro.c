@@ -1021,8 +1021,7 @@ typedef char link_carries_a_packet[LINK_MAX_PACKET >= MAX_MSGLEN ? 1 : -1];
  * what has come, the client reads its answers and sends on. */
 static void Link_Turn (void)
 {
-   SV_LocalConnect ();
-   CL_LinkTurn ();
+   Qcommon_LinkTurn ();
 }
 
 /* The tag of the connection a packet out belongs to (set around
@@ -2834,6 +2833,14 @@ void retro_run(void)
 {
    bool updated = false;
    int av_enable = 0;
+   /* (the game has quit, or ended on an error: the frontend has been asked
+    * to shut the core down, and until it does nothing more of it is run) */
+   if (shutdown_core)
+   {
+      if (libretro_can_dupe)
+         video_cb(NULL, scr_width, scr_height, 0);
+      return;
+   }
    /* a frame the frontend will not show (fast-forward's frame skip, run-ahead's
     * frames before the last) is run and not drawn */
    scr_skip_frame = libretro_can_dupe

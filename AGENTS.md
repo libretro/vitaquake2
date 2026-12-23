@@ -253,6 +253,14 @@ Core code reports through the frontend's log callback (`Com_Printf`) and
 carries on: no `printf`, `fprintf`, `abort` or `exit` anywhere in it.
 `tools/rhitest/run.sh` checks.
 
+An error the game cannot go on after (`Com_Error (ERR_FATAL)`) asks the
+frontend to shut the core down and leaves what was running by the frame's
+`setjmp`, as a dropped frame does: nothing returns into code that called
+it because it could not go on, and `retro_run` runs nothing of the game
+after. Engine code run from outside `Qcommon_Frame` has its own landing
+place (`Qcommon_LinkTurn`). Text that does not fit the command buffer is
+left out and said so, never an error.
+
 ## Nothing waits in a frame of play
 
 `retro_run` returns promptly. Before a frame of play is drawn the renderer

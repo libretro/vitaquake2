@@ -277,6 +277,15 @@ linux() {
       [ $n -eq 6 ] && [ "$(ls "$WORK/hub/baseq2/save/save0" | wc -l)" -eq 6 ]
    }
    check "core: levels changed back and forth in two frames each, the autosave slot the game in progress" hub
+   # (an error the game cannot go on after: the frontend is asked to shut
+   # the core down, once, and nothing of the game runs in the frames it
+   # still calls for)
+   fatal() {
+      python3 $T/make_pak.py "$WORK/fatal" fatal || return 1
+      RHITEST_VERBOSE=1 "$WORK/host_soft" "$CORE" "$WORK/fatal/baseq2/pak0.pak" 120 960x544 960 544 > "$WORK/fatal.txt" 2>&1 || return 1
+      [ "$(grep -a -c "Sys_Error" "$WORK/fatal.txt")" -eq 1 ] && grep -a -q "rhitest-fatal" "$WORK/fatal.txt"
+   }
+   check "core: an error that ends the game ends it once, and nothing runs after" fatal
    soft_in() { dir=$1; shift; "$WORK/host_soft" "$CORE" "$WORK/$dir/baseq2/pak0.pak" "$@"; }
    check "core: a game loaded from the menu over the opening film is played, not paused under a menu" menu_load soft_in attract
    check "core: reads no clock" no_clock

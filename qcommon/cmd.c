@@ -114,29 +114,18 @@ FIXME: actually change the command buffer to do less copying
 */
 void Cbuf_InsertText (char *text)
 {
-	char	*temp;
-	int		templen;
+	int		l = (int)strlen (text);
 
-// copy off any commands still remaining in the exec buffer
-	templen = cmd_text.cursize;
-	if (templen)
+	if (cmd_text.cursize + l >= cmd_text.maxsize)
 	{
-		temp = Z_Malloc (templen);
-		memcpy (temp, cmd_text.data, templen);
-		SZ_Clear (&cmd_text);
+		Com_Printf ("Cbuf_InsertText: overflow\n");
+		return;
 	}
-	else
-		temp = NULL;	// shut up compiler
-		
-// add the entire text of the file
-	Cbuf_AddText (text);
-	
-// add the copied off data
-	if (templen)
-	{
-		SZ_Write (&cmd_text, temp, templen);
-		Z_Free (temp);
-	}
+	/* (what is still to run is moved up and the text put before it, in
+	 * the buffer itself) */
+	memmove (cmd_text.data + l, cmd_text.data, cmd_text.cursize);
+	memcpy (cmd_text.data, text, l);
+	cmd_text.cursize += l;
 }
 
 
