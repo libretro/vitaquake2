@@ -278,6 +278,12 @@ int main(int argc, char **argv)
          av_info(&av);
       if (audio_report("host_soft", av.timing.sample_rate, av.timing.fps, (unsigned)count))
          return 1;
+      /* (the frame rate asked for is the one the core runs at) */
+      if (getenv("RHITEST_FPS") && av.timing.fps != atof(getenv("RHITEST_FPS")))
+      {
+         fprintf(stderr, "host_soft: asked for %s frames a second, the core runs at %g\n", getenv("RHITEST_FPS"), av.timing.fps);
+         return 1;
+      }
    }
    if (getenv("RHITEST_HINT") && frames > (unsigned)count / 2)
    {

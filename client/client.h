@@ -484,6 +484,8 @@ extern 	kbutton_t 	in_speed;
 
 void CL_InitInput (void);
 void CL_SendCmd (void);
+/* (whether the command of this frame was held back, to go with the next) */
+extern qboolean	cl_cmd_held;
 void CL_SendMove (usercmd_t *cmd);
 
 void CL_ClearState (void);

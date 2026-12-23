@@ -96,7 +96,6 @@ extern int m_menudepth;
 
 /* TODO/FIXME - should become float for better accuracy */
 int      framerate    = 60;
-unsigned framerate_ms = 16;
 
 /* Output sample rate actually in force this session, resolved from the
  * "Sound Samplerate (Hint)" core option (see update_audio_samplerate).
@@ -985,8 +984,8 @@ static bool initialize_hw_renderer(void)
 
 #include "errno.h"
 
-/* Deterministic, frame-driven millisecond clock: advanced by framerate_ms once
-   per retro_run frame (no wall-clock dependency), which keeps the core
+/* Deterministic, frame-driven millisecond clock: advanced by the frame's share
+   of a second once per retro_run frame (no wall-clock dependency), which keeps the core
    reproducible for run-ahead, netplay and demo playback. Read directly across
    the engine wherever a millisecond timestamp is needed. */
 int	curtime;
@@ -1856,7 +1855,21 @@ static const unsigned supported_framerates[] = {
    240,
    244,
    300,
-   360
+   320,
+   360,
+   /* (...and the rest of what the option offers) */
+   380,
+   400,
+   420,
+   440,
+   460,
+   480,
+   500,
+   520,
+   540,
+   560,
+   580,
+   600
 };
 #define NUM_SUPPORTED_FRAMERATES (sizeof(supported_framerates) / sizeof(supported_framerates[0]))
 
@@ -2002,58 +2015,13 @@ static void update_variables(bool startup)
       else
          framerate    = 60;
 
-      switch (framerate)
-      {
-         case 30:
-            framerate_ms = 33;
-            break;
-         case 50:
-            framerate_ms = 20;
-            break;
-         case 60:
-            framerate_ms = 16;
-            break;
-         case 72:
-            framerate_ms = 14;
-            break;
-         case 75:
-            framerate_ms = 13;
-            break;
-         case 90:
-            framerate_ms = 11;
-            break;
-         case 100:
-            framerate_ms = 10;
-            break;
-         case 119:
-         case 120:
-            framerate_ms = 8;
-            break;
-         case 144:
-            framerate_ms = 7;
-            break;
-         case 155:
-         case 160:
-         case 165:
-            framerate_ms = 6;
-            break;
-         case 180:
-         case 200:
-            framerate_ms = 5;
-            break;
-         case 240:
-         case 244:
-            framerate_ms = 4;
-            break;
-         case 300:
-         case 360:
-            framerate_ms = 3;
-            break;
-         default:
-            framerate    = 60;
-            framerate_ms = 16;
-            break;
-      }
+      /* (any of the rates the option offers, to several hundred a second:
+       * the clock takes each frame's exact share of a second, and the
+       * client sends its moves no shorter than they work at, see
+       * CL_SendCmd) */
+      if (framerate < (int)supported_framerates[0]
+            || framerate > (int)supported_framerates[NUM_SUPPORTED_FRAMERATES - 1])
+         framerate = 60;
 
       /* Software-renderer truecolor sky toggle (default on; no effect on GL
        * or on skies that ship only as 8-bit PCX). */

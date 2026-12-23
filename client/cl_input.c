@@ -458,6 +458,19 @@ void CL_InitInput (void)
 CL_SendCmd
 =================
 */
+/* A command is sent when it holds at least this much time. The frontend's
+ * frames come at up to several hundred a second, and a move of a few
+ * milliseconds is not the move of its length: positions and velocities
+ * are kept in eighths of a unit, so friction and acceleration that small
+ * round away (at 480 frames a second a player let go of the stick slid on
+ * to the next wall). A frame shorter than this adds its time and its
+ * input to the command being held, and the view is predicted through
+ * what is held (CL_PredictMovement), so it moves every frame all the
+ * same. */
+#define	CL_CMD_MSEC	10
+
+qboolean	cl_cmd_held;
+
 void CL_SendCmd (void)
 {
 	sizebuf_t	buf;
@@ -474,7 +487,28 @@ void CL_SendCmd (void)
 	cmd = &cl.cmds[i];
 	cl.cmd_time[i] = cls.realtime;	// for netgraph ping calculation
 
-	*cmd = CL_CreateCmd ();
+	if (cl_cmd_held)
+	{
+		/* this frame's on top of what is held: the moves by their share
+		 * of the time, the buttons of either, where it looks now */
+		usercmd_t	held = *cmd, now = CL_CreateCmd ();
+		int			total = held.msec + now.msec;
+
+		if (total > 0)
+		{
+			now.forwardmove = (short)((held.forwardmove * held.msec + now.forwardmove * now.msec) / total);
+			now.sidemove = (short)((held.sidemove * held.msec + now.sidemove * now.msec) / total);
+			now.upmove = (short)((held.upmove * held.msec + now.upmove * now.msec) / total);
+		}
+		now.msec = (byte)(total > 250 ? 250 : total);
+		now.buttons |= held.buttons;
+		if (!now.impulse)
+			now.impulse = held.impulse;
+		*cmd = now;
+	}
+	else
+		*cmd = CL_CreateCmd ();
+	cl_cmd_held = false;
 
 	cl.cmd = *cmd;
 
@@ -485,6 +519,12 @@ void CL_SendCmd (void)
 	{
 		if (Netchan_NeedReliable (&cls.netchan) || cls.netchan.ack_due || curtime - cls.netchan.last_sent > 1000 )
 			Netchan_Transmit (&cls.netchan, 0, buf.data);	
+		return;
+	}
+
+	if (cmd->msec < CL_CMD_MSEC && !userinfo_modified)
+	{
+		cl_cmd_held = true;
 		return;
 	}
 

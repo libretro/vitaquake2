@@ -383,7 +383,7 @@ def box_map(mode=''):
         entities = entities.replace(b'{\n"classname" "func_wall"\n"model" "*1"\n}\n',
                                     b'{\n"classname" "func_door"\n"model" "*1"\n"angle" "-1"\n"targetname" "lift"\n"lip" "-70"\n}\n')
         assert b'func_door' in entities
-    if mode == 'door':
+    if mode in ('door', 'walk'):
         # (the panel's colours are looked for as they are: nothing burns
         # the player, so nothing tints the view)
         entities = entities.replace(b'{\n"classname" "target_laser"\n"origin" "-64 -100 -30"\n"angle" "90"\n"spawnflags" "3"\n}\n', b'')
@@ -526,6 +526,10 @@ def main():
              # position before, the load, the position after, and a step)
              'cage': b'map box;w100;viewpos;save mover;w10;load mover;w100;viewpos;+forward;w100;viewpos',
              'crush': b'map box;w100;viewpos;+forward;w100;viewpos;-forward;save mover;w10;load mover;w100;viewpos;+forward;w100;viewpos',
+             # (where the player stands a good while in: run.sh walks them
+             # a quarter of a second with the stick, at one frame rate and
+             # another)
+             'walk': b'map box;w1000;w1000;viewpos',
              # (the room, and then an error nothing can go on after)
              'fatal': b'map box;w10;w10;error rhitest-fatal',
              # (what the game starts with: a film as a demo, behind which
@@ -538,6 +542,7 @@ def main():
              'save': b'map box;' + later + b';save rhitest;' + later + b';load rhitest',
              'load': b'map box;' + later + b';load rhitest'}.get(mode, b'map box')
     files['default.cfg'] = (b'alias l1 "set name hostman;set hostname rhitest;set deathmatch 1;set maxclients 4"\n'
+                            + b'alias w1000 "w100;w100;w100;w100;w100;w100;w100;w100;w100;w100"\n'
                             + b'alias l1c "set name hostman;set hostname rhitest;set deathmatch 0;set coop 1;set maxclients 4"\n'
                             + b'alias l2 "w100;w100;say hello-host;status"\n'
                             + b'alias l3 "w100;w100;w100;say again-host;status"\n'

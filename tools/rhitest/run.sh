@@ -336,6 +336,25 @@ linux() {
       [ "$n" -eq 1 ] && [ "$p" -eq 1 ] || { echo "a button pressed once was pressed $p times and let go $n times"; return 1; }
    }
    check "core: a button runs its command when pressed and when let go, and none while left alone" keyup
+   # (a quarter of a second's walk with the stick ends in the same place
+   # at 60 frames a second, at 240 and at 600 - each of them the rate the
+   # core then runs at, which the host checks: a move is sent no shorter
+   # than it works at)
+   walk() {
+      python3 $T/make_pak.py "$WORK/walk" walk || return 1
+      first=
+      for fps in 60 240 600; do
+         n=$((fps * 2)); [ $n -lt 1100 ] && n=1100
+         at=$(RHITEST_VERBOSE=1 RHITEST_FPS=$fps RHITEST_STICK="$((fps / 2)):$((fps / 4))" "$WORK/host_soft" "$CORE" "$WORK/walk/baseq2/pak0.pak" $n 960x544 960 544 2>&1) || { echo "$at" | tail -3; return 1; }
+         at=$(echo "$at" | grep -a -o "([-0-9 ]*) : " | tail -1 | tr -d '():')
+         [ -n "$at" ] || { echo "no position at $fps"; return 1; }
+         [ -n "$first" ] || first=$at
+         set -- $first $at
+         dx=$(($1 - $4)); dy=$(($2 - $5))
+         [ ${dx#-} -le 3 ] && [ ${dy#-} -le 3 ] || { echo "the walk ends at ($at) at $fps frames a second, at ($first) at 60"; return 1; }
+      done
+   }
+   check "core: a walk is as long at 600 frames a second as at 60" walk
    soft_in() { dir=$1; shift; "$WORK/host_soft" "$CORE" "$WORK/$dir/baseq2/pak0.pak" "$@"; }
    check "core: a game loaded from the menu over the opening film is played, not paused under a menu" menu_load soft_in attract
    check "core: a game loaded on a lift has the lift; a door's slab in the player is moved clear" mover_load soft_in mover

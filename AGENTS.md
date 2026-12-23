@@ -205,6 +205,19 @@ alone while the slot is known to hold the rest (`SV_UpdateAutosave`);
 anything else that empties or fills `save/current` or `save0` makes the
 next one a whole copy (`SV_AutosaveStale`).
 
+## A move is no shorter than it works at
+
+The core runs at any of the frame rates its option offers, to 600 a
+second (`supported_framerates` is the option's list). The game's moves
+do not work at a few milliseconds each: positions and velocities are
+kept in eighths of a unit, and friction and acceleration that small
+round away. So the client sends a move when it holds at least
+`CL_CMD_MSEC`; a shorter frame adds its time and input to the one held
+(`CL_SendCmd`), and the view is predicted through what is held
+(`CL_PredictMovement`), so it still moves every frame.
+`tools/rhitest/run.sh` walks at 60, 240 and 600 frames a second and
+compares where it ends.
+
 ## Keys are held or not, every frame
 
 The frontend's pad and keys are read each frame as held or not

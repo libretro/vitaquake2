@@ -259,6 +259,14 @@ void CL_PredictMovement (void)
 		VectorCopy (pm.s.origin, cl.predicted_origins[frame]);
 	}
 
+	/* (...and through the command being held, which has not gone out:
+	 * the view moves in the frames between two that do) */
+	if (cl_cmd_held)
+	{
+		pm.cmd = cl.cmds[current & (CMD_BACKUP-1)];
+		Pmove (&pm);
+	}
+
 	oldframe = (ack-2) & (CMD_BACKUP-1);
 	oldz = cl.predicted_origins[oldframe][2];
 	step = pm.s.origin[2] - oldz;
