@@ -164,7 +164,7 @@ void CL_DebugTrail (vec3_t start, vec3_t end)
 		p->alpha = 1.0;
 		p->alphavel = -0.1;
 //		p->alphavel = 0;
-		p->color = 0x74 + (rand()&7);
+		p->color = 0x74 + (Com_Rand()&7);
 		VectorCopy (move, p->org);
 /*
 		for (j=0 ; j<3 ; j++)
@@ -215,7 +215,7 @@ void CL_SmokeTrail (vec3_t start, vec3_t end, int colorStart, int colorRun, int 
 
 		p->alpha = 1.0;
 		p->alphavel = -1.0 / (1+frand()*0.5);
-		p->color = colorStart + (rand() % colorRun);
+		p->color = colorStart + (Com_Rand() % colorRun);
 		for (j=0 ; j<3 ; j++)
 		{
 			p->org[j] = move[j] + crand()*3;
@@ -282,7 +282,7 @@ void CL_FlameEffects (centity_t *ent, vec3_t origin)
 	int			j;
 	cparticle_t	*p;
 
-	count = rand() & 0xF;
+	count = Com_Rand() & 0xF;
 
 	for(n=0;n<count;n++)
 	{
@@ -299,7 +299,7 @@ void CL_FlameEffects (centity_t *ent, vec3_t origin)
 
 		p->alpha = 1.0;
 		p->alphavel = -1.0 / (1+frand()*0.2);
-		p->color = 226 + (rand() % 4);
+		p->color = 226 + (Com_Rand() % 4);
 		for (j=0 ; j<3 ; j++)
 		{
 			p->org[j] = origin[j] + crand()*5;
@@ -309,7 +309,7 @@ void CL_FlameEffects (centity_t *ent, vec3_t origin)
 		p->accel[2] = -PARTICLE_GRAVITY;
 	}
 
-	count = rand() & 0x7;
+	count = Com_Rand() & 0x7;
 
 	for(n=0;n<count;n++)
 	{
@@ -325,7 +325,7 @@ void CL_FlameEffects (centity_t *ent, vec3_t origin)
 
 		p->alpha = 1.0;
 		p->alphavel = -1.0 / (1+frand()*0.5);
-		p->color = 0 + (rand() % 4);
+		p->color = 0 + (Com_Rand() % 4);
 		for (j=0 ; j<3 ; j++)
 		{
 			p->org[j] = origin[j] + crand()*3;
@@ -358,14 +358,14 @@ void CL_GenericParticleEffect (vec3_t org, vec3_t dir, int color, int count, int
 
 		p->time = cl.time;
 		if (numcolors > 1)
-			p->color = color + (rand() & numcolors);
+			p->color = color + (Com_Rand() & numcolors);
 		else
 			p->color = color;
 
-		d = rand() & dirspread;
+		d = Com_Rand() & dirspread;
 		for (j=0 ; j<3 ; j++)
 		{
-			p->org[j] = org[j] + ((rand()&7)-4) + d*dir[j];
+			p->org[j] = org[j] + ((Com_Rand()&7)-4) + d*dir[j];
 			p->vel[j] = crand()*20;
 		}
 
@@ -416,7 +416,7 @@ void CL_BubbleTrail2 (vec3_t start, vec3_t end, int dist)
 
 		p->alpha = 1.0;
 		p->alphavel = -1.0 / (1+frand()*0.1);
-		p->color = 4 + (rand()&7);
+		p->color = 4 + (Com_Rand()&7);
 		for (j=0 ; j<3 ; j++)
 		{
 			p->org[j] = move[j] + crand()*2;
@@ -490,8 +490,8 @@ void CL_Heatbeam (vec3_t start, vec3_t end)
 	//		p->alphavel = -1.0 / (1+frand()*0.2);
 			// only last one frame!
 			p->alphavel = INSTANT_PARTICLE;
-	//		p->color = 0x74 + (rand()&7);
-//			p->color = 223 - (rand()&7);
+	//		p->color = 0x74 + (Com_Rand()&7);
+//			p->color = 223 - (Com_Rand()&7);
 			p->color = 223;
 //			p->color = 240;
 
@@ -586,7 +586,7 @@ void CL_Heatbeam (vec3_t start, vec3_t forward)
 //			rot+= fmod(ltime, 12.0)*M_PI;
 //			c = cos(rot)/2.0;
 //			s = sin(rot)/2.0;
-//			variance = 0.4 + ((float)rand()/(float)RAND_MAX) *0.2;
+//			variance = 0.4 + ((float)Com_Rand()/(float)RAND_MAX) *0.2;
 			variance = 0.5;
 			c = cos(rot)*variance;
 			s = sin(rot)*variance;
@@ -606,8 +606,8 @@ void CL_Heatbeam (vec3_t start, vec3_t forward)
 			p->alpha = 0.5;
 	//		p->alphavel = -1.0 / (1+frand()*0.2);
 			p->alphavel = -1000.0;
-	//		p->color = 0x74 + (rand()&7);
-			p->color = 223 - (rand()&7);
+	//		p->color = 0x74 + (Com_Rand()&7);
+			p->color = 223 - (Com_Rand()&7);
 			for (j=0 ; j<3 ; j++)
 			{
 				p->org[j] = move[j] + dir[j]*3;
@@ -666,7 +666,7 @@ void CL_Heatbeam (vec3_t start, vec3_t end)
 
 		p->alpha = 1.0;
 		p->alphavel = -5.0 / (1+frand());
-		p->color = 223 - (rand()&7);
+		p->color = 223 - (Com_Rand()&7);
 
 		for (j=0 ; j<3 ; j++)
 		{
@@ -724,8 +724,8 @@ void CL_Heatbeam (vec3_t start, vec3_t end)
 			p->alpha = 0.5;
 	//		p->alphavel = -1.0 / (1+frand()*0.2);
 			p->alphavel = -1000.0;
-	//		p->color = 0x74 + (rand()&7);
-			p->color = 223 - (rand()&7);
+	//		p->color = 0x74 + (Com_Rand()&7);
+			p->color = 223 - (Com_Rand()&7);
 			for (j=0 ; j<3 ; j++)
 			{
 				p->org[j] = move[j] + dir[j]*3;
@@ -768,7 +768,7 @@ void CL_ParticleSteamEffect (vec3_t org, vec3_t dir, int color, int count, int m
 		active_particles = p;
 
 		p->time = cl.time;
-		p->color = color + (rand()&7);
+		p->color = color + (Com_Rand()&7);
 
 		for (j=0 ; j<3 ; j++)
 		{
@@ -814,7 +814,7 @@ void CL_ParticleSteamEffect2 (cl_sustain_t *self)
 		active_particles = p;
 
 		p->time = cl.time;
-		p->color = self->color + (rand()&7);
+		p->color = self->color + (Com_Rand()&7);
 
 		for (j=0 ; j<3 ; j++)
 		{
@@ -954,7 +954,7 @@ void CL_MonsterPlasma_Shell(vec3_t origin)
 		VectorNormalize(dir);
 	
 		VectorMA(origin, 10, dir, p->org);
-//		VectorMA(origin, 10*(((rand () & 0x7fff) / ((float)0x7fff))), dir, p->org);
+//		VectorMA(origin, 10*(((Com_Rand() & 0x7fff) / ((float)0x7fff))), dir, p->org);
 	}
 }
 
@@ -982,7 +982,7 @@ void CL_Widowbeamout (cl_sustain_t *self)
 
 		p->alpha = 1.0;
 		p->alphavel = INSTANT_PARTICLE;
-		p->color = colortable[rand()&3];
+		p->color = colortable[Com_Rand()&3];
 
 		dir[0] = crand();
 		dir[1] = crand();
@@ -990,7 +990,7 @@ void CL_Widowbeamout (cl_sustain_t *self)
 		VectorNormalize(dir);
 	
 		VectorMA(self->org, (45.0 * ratio), dir, p->org);
-//		VectorMA(origin, 10*(((rand () & 0x7fff) / ((float)0x7fff))), dir, p->org);
+//		VectorMA(origin, 10*(((Com_Rand() & 0x7fff) / ((float)0x7fff))), dir, p->org);
 	}
 }
 
@@ -1018,7 +1018,7 @@ void CL_Nukeblast (cl_sustain_t *self)
 
 		p->alpha = 1.0;
 		p->alphavel = INSTANT_PARTICLE;
-		p->color = colortable[rand()&3];
+		p->color = colortable[Com_Rand()&3];
 
 		dir[0] = crand();
 		dir[1] = crand();
@@ -1026,7 +1026,7 @@ void CL_Nukeblast (cl_sustain_t *self)
 		VectorNormalize(dir);
 	
 		VectorMA(self->org, (200.0 * ratio), dir, p->org);
-//		VectorMA(origin, 10*(((rand () & 0x7fff) / ((float)0x7fff))), dir, p->org);
+//		VectorMA(origin, 10*(((Com_Rand() & 0x7fff) / ((float)0x7fff))), dir, p->org);
 	}
 }
 
@@ -1047,7 +1047,7 @@ void CL_WidowSplash (vec3_t org)
 		active_particles = p;
 
 		p->time = cl.time;
-		p->color = colortable[rand()&3];
+		p->color = colortable[Com_Rand()&3];
 
 		dir[0] = crand();
 		dir[1] = crand();
@@ -1168,12 +1168,12 @@ void CL_ColorExplosionParticles (vec3_t org, int color, int run)
 		active_particles = p;
 
 		p->time = cl.time;
-		p->color = color + (rand() % run);
+		p->color = color + (Com_Rand() % run);
 
 		for (j=0 ; j<3 ; j++)
 		{
-			p->org[j] = org[j] + ((rand()%32)-16);
-			p->vel[j] = (rand()%256)-128;
+			p->org[j] = org[j] + ((Com_Rand()%32)-16);
+			p->vel[j] = (Com_Rand()%256)-128;
 		}
 
 		p->accel[0] = p->accel[1] = 0;
@@ -1208,7 +1208,7 @@ void CL_ParticleSmokeEffect (vec3_t org, vec3_t dir, int color, int count, int m
 		active_particles = p;
 
 		p->time = cl.time;
-		p->color = color + (rand()&7);
+		p->color = color + (Com_Rand()&7);
 
 		for (j=0 ; j<3 ; j++)
 		{
@@ -1253,12 +1253,12 @@ void CL_BlasterParticles2 (vec3_t org, vec3_t dir, unsigned int color)
 		active_particles = p;
 
 		p->time = cl.time;
-		p->color = color + (rand()&7);
+		p->color = color + (Com_Rand()&7);
 
-		d = rand()&15;
+		d = Com_Rand()&15;
 		for (j=0 ; j<3 ; j++)
 		{
-			p->org[j] = org[j] + ((rand()&7)-4) + d*dir[j];
+			p->org[j] = org[j] + ((Com_Rand()&7)-4) + d*dir[j];
 			p->vel[j] = dir[j] * 30 + crand()*40;
 		}
 

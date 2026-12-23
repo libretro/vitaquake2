@@ -1418,14 +1418,38 @@ byte	COM_BlockSequenceCRCByte (byte *base, int length, int sequence)
 
 //========================================================
 
+/*
+=================
+Com_Rand
+
+The engine's own random numbers, for what the client draws and the
+server stirs - not the C library's, whose sequence is another on every
+platform: the same game is the same picture wherever it runs. (The game
+modules have a generator of their own, randk: what the client draws must
+not move the game's sequence on.) An xorshift of 32 bits; 0 to 2^31 - 1.
+=================
+*/
+static unsigned	com_rand_state = 2463534242u;
+
+int Com_Rand (void)
+{
+	unsigned	x = com_rand_state;
+
+	x ^= x << 13;
+	x ^= x >> 17;
+	x ^= x << 5;
+	com_rand_state = x;
+	return (int)(x >> 1);
+}
+
 float	frand(void)
 {
-	return (rand()&32767)* (1.0/32767);
+	return (Com_Rand()&32767)* (1.0/32767);
 }
 
 float	crand(void)
 {
-	return (rand()&32767)* (2.0/32767) - 1;
+	return (Com_Rand()&32767)* (2.0/32767) - 1;
 }
 
 void Key_Init (void);

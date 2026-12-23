@@ -73,6 +73,15 @@ no_stdio() {
       | grep -vE '^[^:]+:[0-9]+:[[:space:]]*(/\*|\*|//)')
    [ -z "$found" ] || { echo "$found"; return 1; }
 }
+# (the core's random numbers are its own, the same on every platform: the
+# C library's are another sequence on each)
+# (random() is the game modules' own macro, over their generator)
+no_libc_rand() {
+   found=$(grep -rnE '(^|[^_a-zA-Z0-9.>])(rand|srand|drand48|lrand48) *\( *\)' \
+      --include='*.c' client game libretro qcommon ref_common ref_gl ref_soft rogue server xatrix zaero \
+      | grep -vE '^[^:]+:[0-9]+:[[:space:]]*(/\*|\*|//)' | grep -vE '//.*rand *\(')
+   [ -z "$found" ] || { echo "$found"; return 1; }
+}
 # (...and so two runs are the same to the sample and the pixel)
 same_run() { # same_run COMMAND...: twice
    "$@" | grep hash > "$WORK/run1.txt"; "$@" | grep hash > "$WORK/run2.txt"
@@ -185,6 +194,12 @@ linux() {
    # (a sanitizer build pads its data: measured on a plain one only)
    [ -n "${LD_PRELOAD:-}" ] || check "core: static memory stays under 24 MB" static_memory "$CORE" 24
    check "core on OpenGL: the room" env RHITEST_RENDERER=opengl "$WORK/host_gl" "$WORK/core_gl.rgba" 120 "$CORE" "$WORK/data/baseq2/pak0.pak"
+   # (the blaster fired at the wall: the sparks of the impact, which the
+   # Windows build draws in the same places - see windows)
+   python3 $T/make_pak.py "$WORK/fire" fire || return 1
+   check "core on OpenGL: the blaster fired at the wall" env RHITEST_RENDERER=opengl "$WORK/host_gl" "$WORK/fire_gl.rgba" 120 "$CORE" "$WORK/fire/baseq2/pak0.pak"
+   check "core on Vulkan: the blaster fired at the wall" "$WORK/host_vulkan" "$WORK/fire_vk.rgba" 120 plain "$CORE" "$WORK/fire/baseq2/pak0.pak"
+   check "core on Vulkan: ...is the core's OpenGL picture, spark for spark" same "$WORK/fire_gl.rgba" "$WORK/fire_vk.rgba" 960 544 0.2 0.001
    check "core on Vulkan: the room, a context lost on the way" env RHITEST_AUDIO=900 "$WORK/host_vulkan" "$WORK/core_vk.rgba" 120 plain "$CORE" "$WORK/data/baseq2/pak0.pak"
    check "core on Vulkan: ...is the core's OpenGL picture" same "$WORK/core_gl.rgba" "$WORK/core_vk.rgba" 960 544 0.5 0.005
    check "core on Vulkan: drawn for an upscaler" "$WORK/host_vulkan" "$WORK/core_vku.rgba" 120 upscaler "$CORE" "$WORK/data/baseq2/pak0.pak"
@@ -305,6 +320,7 @@ linux() {
    check "core: a game loaded from the menu over the opening film is played, not paused under a menu" menu_load soft_in attract
    check "core: reads no clock" no_clock
    check "core: prints nothing itself and ends nothing" no_stdio
+   check "core: its random numbers are its own" no_libc_rand
    # (two consoles of the core on a link bus, tools/rhitest/host_link.c:
    # one hosts a game, the other finds it in the join menu and joins it,
    # and is in play two frames after asking - 13 runs in, with the ten the
@@ -386,6 +402,12 @@ windows() {
       check "core on $1 ($2): the room, a context lost on the way" w host_$1.exe "$WORK/core_$1$2.rgba" 120 $2 "Z:$WORK/core.dll" "Z:$WORK/data/baseq2/pak0.pak"
       [ -f "$WORK/core_gl.rgba" ] && check "core on $1 ($2): ...is the core's OpenGL picture" same "$WORK/core_gl.rgba" "$WORK/core_$1$2.rgba" 960 544 0.5 0.005
    done
+   # (the sparks of a shot are where the Linux build's are: the engine's
+   # random numbers, not the C library's)
+   if [ -f "$WORK/fire_gl.rgba" ]; then
+      check "core on d3d11: the blaster fired at the wall" w host_d3d11.exe "$WORK/fire_d3d11.rgba" 120 v2 "Z:$WORK/core.dll" "Z:$WORK/fire/baseq2/pak0.pak"
+      check "core on d3d11: ...is the Linux build's OpenGL picture, spark for spark" same "$WORK/fire_gl.rgba" "$WORK/fire_d3d11.rgba" 960 544 0.2 0.001
+   fi
    # (fast-forward: frames begun on the sync index of the one before)
    wskip() { RHITEST_SKIP=3 w "$@"; }
    check "core on d3d12: frames the frontend skips" wskip host_d3d12.exe "$WORK/core_d3d12skip.rgba" 120 v2 "Z:$WORK/core.dll" "Z:$WORK/data/baseq2/pak0.pak"

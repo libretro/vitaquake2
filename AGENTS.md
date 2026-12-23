@@ -146,6 +146,13 @@ out or plays counts in it. Nothing reads the machine's clock or the date
 two runs fed the same input are the same to the sample and the pixel.
 `tools/rhitest/run.sh` checks both.
 
+Nor does anything call the C library's `rand`: its sequence is another
+on every platform. The engine's random numbers are `Com_Rand` (what the
+client draws, what the server stirs) and the game modules' are `randk`,
+two sequences so that what is drawn never moves the game's on - the same
+game is the same picture on Linux and on Windows, which `run.sh` compares
+spark for spark.
+
 ## A level loads within the frame
 
 Nothing about loading waits for time to pass. The client's connection to

@@ -540,7 +540,7 @@ void Weapon_LaserTripBomb(edict_t *ent)
 			{
 				if (ent->client->ps.gunframe == pause_frames[n])
 				{
-					if (rand()&15)
+					if (randk()&15)
 						return;
 				}
 			}

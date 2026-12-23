@@ -444,7 +444,7 @@ void SV_NewChaseDir (edict_t *actor, edict_t *enemy, float dist)
 	}
 
 	// try other directions
-	if ( ((rand()&3) & 1) ||  fabs(deltay)>fabs(deltax))
+	if ( ((randk()&3) & 1) ||  fabs(deltay)>fabs(deltax))
 	{
 		tdir=d[1];
 		d[1]=d[2];
@@ -464,7 +464,7 @@ void SV_NewChaseDir (edict_t *actor, edict_t *enemy, float dist)
 	if (olddir!=DI_NODIR && SV_StepDirection(actor, olddir, dist))
 			return;
 
-	if (rand()&1) 	/*randomly determine direction of search*/
+	if (randk()&1) 	/*randomly determine direction of search*/
 	{
 		for (tdir=0 ; tdir<=315 ; tdir += 45)
 			if (tdir!=turnaround && SV_StepDirection(actor, tdir, dist) )
@@ -529,7 +529,7 @@ void M_MoveToGoal (edict_t *ent, float dist)
 		return;
 
 	// bump around...
-	if ( (rand()&3)==1 || !SV_StepDirection (ent, ent->ideal_yaw, dist))
+	if ( (randk()&3)==1 || !SV_StepDirection (ent, ent->ideal_yaw, dist))
 	{
 		if (ent->inuse)
 			SV_NewChaseDir (ent, goal, dist);
@@ -597,14 +597,14 @@ qboolean M_MoveAwayFromFlare(edict_t *self, float dist)
 		VectorMA(self->s.origin, 128, delta, goal->s.origin);
 	}
 
-	if (rand() & (7 == 1))
+	if (randk() & (7 == 1))
 	{
 		// set the ideal_yaw
 		VectorSubtract(goal->s.origin, self->s.origin, delta);
 		self->ideal_yaw = vectoyaw(delta);
 	}
 
-	if ( (rand()&3)==1 || !SV_StepDirection (self, self->ideal_yaw, dist))
+	if ( (randk()&3)==1 || !SV_StepDirection (self, self->ideal_yaw, dist))
 	{
 		SV_NewChaseDir (self, goal, dist);
 	}

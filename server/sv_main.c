@@ -250,7 +250,7 @@ void SVC_GetChallenge (void)
 		// overwrite the oldest
 		/* (across the link the challenge is the connection's tag: one no
 		 * other server on the bus gives) */
-		svs.challenges[oldest].challenge = NET_IsLinkAdr (net_from) ? NET_LinkChallenge () : (rand() & 0x7fff);
+		svs.challenges[oldest].challenge = NET_IsLinkAdr (net_from) ? NET_LinkChallenge () : (Com_Rand() & 0x7fff);
 		svs.challenges[oldest].adr = net_from;
 		svs.challenges[oldest].time = curtime;
 		i = oldest;
@@ -867,7 +867,7 @@ void SV_Frame (int msec)
     svs.realtime += msec;
 
 	// keep the random time dependent
-	rand ();
+	Com_Rand();
 
 	// check timeouts
 	SV_CheckTimeouts ();

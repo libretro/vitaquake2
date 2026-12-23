@@ -448,7 +448,7 @@ void SV_InitGame (void)
 #endif
 	}
 
-	svs.spawncount = rand();
+	svs.spawncount = Com_Rand();
 	svs.clients = Z_Malloc (sizeof(client_t)*maxclients->value);
 	svs.num_client_entities = maxclients->value*UPDATE_BACKUP*64;
 	svs.client_entities = Z_Malloc (sizeof(entity_state_t)*svs.num_client_entities);

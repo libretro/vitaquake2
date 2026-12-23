@@ -752,6 +752,7 @@ void		Com_SetServerState (int state);
 unsigned	Com_BlockChecksum (void *buffer, int length);
 byte		COM_BlockSequenceCRCByte (byte *base, int length, int sequence);
 
+int		Com_Rand (void);	/* 0 to 2^31 - 1 */
 float	frand(void);	// 0 ti 1
 float	crand(void);	// -1 to 1
 

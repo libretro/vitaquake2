@@ -207,6 +207,10 @@ float LittleFloat(float l);
 void Swap_Init(void);
 char *va(char *format, ...);
 
+/* (the game modules' generator, game/shared/rand.c) */
+int  randk(void);
+void randk_seed(void);
+
 /* ============================================= */
 
 /* key / value info strings */

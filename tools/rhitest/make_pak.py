@@ -471,6 +471,9 @@ def main():
              # (a pad button bound to a command there is not: its release,
              # "-rhitest", is unknown, and said to be each time it is run)
              'keyup': b'map box;w10;bind AUX3 +rhitest',
+             # (the room with the blaster fired at its wall: the sparks are
+             # where the engine's random numbers put them, on any platform)
+             'fire': b'map box;+attack',
              # (the room, and then an error nothing can go on after)
              'fatal': b'map box;w10;w10;error rhitest-fatal',
              # (what the game starts with: a film as a demo, behind which

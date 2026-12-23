@@ -109,6 +109,8 @@ game_export_t *GetGameAPI (game_import_t *import)
 
 	globals.edict_size = sizeof(edict_t);
 
+	randk_seed();
+
 	return &globals;
 }
 
