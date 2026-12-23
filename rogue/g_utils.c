@@ -774,6 +774,12 @@ KillBox(edict_t *ent)
 			break;
 		}
 
+		/* (the world cannot be killed, and would be met again for ever) */
+		if (tr.ent == g_edicts)
+		{
+			return false;
+		}
+
 		/* nail it */
 		T_Damage(tr.ent, ent, ent, vec3_origin, ent->s.origin, vec3_origin,
 				100000, 0, DAMAGE_NO_PROTECTION, MOD_TELEFRAG);

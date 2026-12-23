@@ -31,8 +31,12 @@ void LoadPCX (char *filename, byte **pic, byte **palette, int *width, int *heigh
 	int		dataByte, runLength;
 	byte	*out, *pix;
 
+	const byte *end;
+	int		wide, high, bad = 0;
+
 	*pic     = NULL;
-	*palette = NULL;
+	if (palette)
+		*palette = NULL;
 
 	/*
 	 * load the file
@@ -49,6 +53,14 @@ void LoadPCX (char *filename, byte **pic, byte **palette, int *width, int *heigh
 	 */
 	pcx = (pcx_t *)raw;
 
+	/* (a header, and the palette that closes the file, or it is no PCX) */
+	if (len < (int)sizeof(pcx_t) + 768)
+	{
+		ri.Con_Printf (PRINT_ALL, "Bad pcx file %s\n", filename);
+		ri.FS_FreeFile (pcx);
+		return;
+	}
+
     pcx->xmin = LittleShort(pcx->xmin);
     pcx->ymin = LittleShort(pcx->ymin);
     pcx->xmax = LittleShort(pcx->xmax);
@@ -59,61 +71,87 @@ void LoadPCX (char *filename, byte **pic, byte **palette, int *width, int *heigh
     pcx->palette_type = LittleShort(pcx->palette_type);
 
 	raw = &pcx->data;
+	end = (const byte *)pcx + len;
 
+	/* (the sizes are signed in the file: one below nothing is as bad
+	 * as one too large) */
 	if (pcx->manufacturer != 0x0a
 		|| pcx->version != 5
 		|| pcx->encoding != 1
 		|| pcx->bits_per_pixel != 8
+		|| pcx->xmax < 0
+		|| pcx->ymax < 0
 		|| pcx->xmax >= 640
 		|| pcx->ymax >= 480)
 	{
 		ri.Con_Printf (PRINT_ALL, "Bad pcx file %s\n", filename);
+		ri.FS_FreeFile (pcx);
 		return;
 	}
 
-	out = malloc ( (pcx->ymax+1) * (pcx->xmax+1) );
-
-	*pic = out;
+	wide = pcx->xmax + 1;
+	high = pcx->ymax + 1;
+	out = malloc ( wide * high );
+	if (!out)
+	{
+		ri.FS_FreeFile (pcx);
+		return;
+	}
 
 	pix = out;
 
-	if (palette)
+	/* A run is cut at its row's end (one that went on was written over
+	 * by the next row, and past the picture after the last), and the
+	 * file's end stops the reading. */
+	for (y=0 ; y<high && !bad ; y++, pix += wide)
 	{
-		*palette = malloc(768);
-		memcpy (*palette, (byte *)pcx + len - 768, 768);
-	}
-
-	if (width)
-		*width = pcx->xmax+1;
-	if (height)
-		*height = pcx->ymax+1;
-
-	for (y=0 ; y<=pcx->ymax ; y++, pix += pcx->xmax+1)
-	{
-		for (x=0 ; x<=pcx->xmax ; )
+		for (x=0 ; x<wide ; )
 		{
+			if (raw >= end)
+			{
+				bad = 1;
+				break;
+			}
 			dataByte = *raw++;
 
 			if((dataByte & 0xC0) == 0xC0)
 			{
 				runLength = dataByte & 0x3F;
+				if (raw >= end)
+				{
+					bad = 1;
+					break;
+				}
 				dataByte = *raw++;
 			}
 			else
 				runLength = 1;
 
-			while(runLength-- > 0)
+			while(runLength-- > 0 && x < wide)
 				pix[x++] = dataByte;
 		}
-
 	}
 
-	if ( raw - (byte *)pcx > len)
+	if (bad)
 	{
 		ri.Con_Printf (PRINT_DEVELOPER, "PCX file %s was malformed", filename);
-		free (*pic);
-		*pic = NULL;
+		free (out);
+		ri.FS_FreeFile (pcx);
+		return;
 	}
+
+	*pic = out;
+	if (palette)
+	{
+		*palette = malloc(768);
+		if (*palette)
+			memcpy (*palette, (byte *)pcx + len - 768, 768);
+	}
+
+	if (width)
+		*width = wide;
+	if (height)
+		*height = high;
 
 	ri.FS_FreeFile (pcx);
 }
@@ -145,6 +183,8 @@ void LoadTGA (char *name, byte **pic, int *width, int *height)
 	byte	*pixbuf;
 	int		row, column;
 	byte	*buf_p;
+	byte	*buf_end;
+	int		bpp;
 	byte	*buffer;
 	int		length;
 	TargaHeader		targa_header;
@@ -157,12 +197,19 @@ void LoadTGA (char *name, byte **pic, int *width, int *height)
 	 * load the file
 	 */
 	length = ri.FS_LoadFile (name, (void **)&buffer);
-   (void)length;
 	if (!buffer)
 	{
 		ri.Con_Printf (PRINT_DEVELOPER, "Bad tga file %s\n", name);
 		return;
 	}
+	/* (its header, or it is not one) */
+	if (length < 18)
+	{
+		ri.Con_Printf (PRINT_ALL, "Bad tga file %s\n", name);
+		ri.FS_FreeFile (buffer);
+		return;
+	}
+	buf_end = buffer + length;
 
 	buf_p = buffer;
 
@@ -207,11 +254,28 @@ void LoadTGA (char *name, byte **pic, int *width, int *height)
 	if (height)
 		*height = rows;
 
-	targa_rgba = malloc (numPixels*4);
-	*pic = targa_rgba;
-
 	if (targa_header.id_length != 0)
 		buf_p += targa_header.id_length;  /* skip TARGA image comment */
+
+	/* A size that is one, and for a picture that is not packed all of
+	 * its pixels in the file; a packed one is watched as it is read. */
+	bpp = targa_header.pixel_size / 8;
+	if (   columns < 1 || rows < 1 || columns > 4096 || rows > 4096
+		|| buf_p > buf_end
+		|| (targa_header.image_type == 2 && (buf_end - buf_p) / bpp < numPixels))
+	{
+		ri.Con_Printf (PRINT_ALL, "Bad tga file %s\n", name);
+		ri.FS_FreeFile (buffer);
+		return;
+	}
+
+	targa_rgba = calloc (numPixels, 4);
+	if (!targa_rgba)
+	{
+		ri.FS_FreeFile (buffer);
+		return;
+	}
+	*pic = targa_rgba;
 	
 	if (targa_header.image_type==2)
    {
@@ -267,8 +331,13 @@ void LoadTGA (char *name, byte **pic, int *width, int *height)
          pixbuf = targa_rgba + row*columns*4;
          for(column=0; column<columns; )
          {
+            /* (the file ends: what is not there stays as it was made) */
+            if (buf_end - buf_p < 1 + bpp)
+               goto breakOut;
             packetHeader= *buf_p++;
             packetSize = 1 + (packetHeader & 0x7f);
+            if (!(packetHeader & 0x80) && buf_end - buf_p < bpp * (int)packetSize)
+               goto breakOut;
             if (packetHeader & 0x80)
             {
                /* run-length packet */

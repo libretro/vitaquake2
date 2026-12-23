@@ -58,6 +58,14 @@ SWR_Draw_InitLocal
 void SWR_Draw_InitLocal (void)
 {
 	rsoft_draw_chars = SWR_Draw_FindPic ("conchars");
+	/* (sixteen rows of sixteen characters of eight by eight, or none:
+	 * SWR_Draw_Char reads by that) */
+	if (rsoft_draw_chars
+		&& (rsoft_draw_chars->width < 128 || rsoft_draw_chars->height < 128))
+	{
+		ri.Con_Printf (PRINT_ALL, "pics/conchars.pcx is smaller than 128x128\n");
+		rsoft_draw_chars = NULL;
+	}
 }
 
 
@@ -79,6 +87,9 @@ void SWR_Draw_Char (int x, int y, int num, float scale)
 	int				row, col;
 
 	num &= 255;
+
+	if (!rsoft_draw_chars)
+		return;
 
 	if (num == 32 || num == 32+128)
 		return;

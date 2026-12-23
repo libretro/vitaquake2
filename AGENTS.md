@@ -338,6 +338,21 @@ message.
   bus, and puts garbage on the bus. The core has no save states, so the link
   driver keeps none.
 
+## A file is checked before it is believed
+
+- The loaders read and write by the offsets and counts a file gives.
+  Hold each against the file's length, and each index against the table
+  it indexes, before it is used: `qcommon/qcheck.h` has the checks for
+  a level's lumps, a model, a sprite and a wall texture; the collision
+  model checks its tables against each other in `CMod_CheckMap`.
+- A file that fails is dropped (`ERR_DROP`, which does not come back),
+  or its picture left out. Never fatal: a bad file is not a reason to
+  shut the core down.
+- A decoder stops at the end of its input and of its output (see
+  `LoadPCX`, `LoadTGA`).
+- `tools/rhitest/run.sh` runs damaged copies of each kind
+  (`damaged_files.py`); add the kind when adding a loader.
+
 ## C89
 
 New files are C89 that MSVC compiles: declarations at the top of a block,

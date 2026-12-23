@@ -24,6 +24,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 
 #include "r_local.h"
 #include "../ref_common/r_image_common.h"
+#include "../qcommon/qcheck.h"
 
 model_t	*loadmodel;
 char	loadname[32];	// for hunk tags
@@ -151,6 +152,9 @@ static model_t *SWR_Mod_ForName (char *name, qboolean crash)
 
 	// call the apropriate loader
 	
+	if (modfilelen < 4)
+		ri.Sys_Error (ERR_DROP,"Mod_NumForName: %s is too short to be a model", mod->name);
+
 	switch (LittleLong(*(unsigned *)buf))
 	{
 	case IDALIASHEADER:
@@ -400,6 +404,12 @@ void Mod_LoadVertexes (lump_t *l)
 		out->position[0] = LittleFloat (in->point[0]);
 		out->position[1] = LittleFloat (in->point[1]);
 		out->position[2] = LittleFloat (in->point[2]);
+		/* (a number, and one a level could hold: what is drawn is indexed
+		 * by where these land on the screen) */
+		if (   !(out->position[0] > -1e6f && out->position[0] < 1e6f)
+			|| !(out->position[1] > -1e6f && out->position[1] < 1e6f)
+			|| !(out->position[2] > -1e6f && out->position[2] < 1e6f))
+			ri.Sys_Error (ERR_DROP, "%s has a vertex that is nowhere", loadmodel->name);
 	}
 }
 
@@ -434,6 +444,12 @@ void Mod_LoadSubmodels (lump_t *l)
 		out->headnode = LittleLong (in->headnode);
 		out->firstface = LittleLong (in->firstface);
 		out->numfaces = LittleLong (in->numfaces);
+		if (   out->firstface < 0 || out->numfaces < 0
+			|| out->numfaces > loadmodel->numsurfaces
+			|| out->firstface > loadmodel->numsurfaces - out->numfaces
+			|| out->headnode >= loadmodel->numnodes
+			|| (out->headnode < 0 && -1 - out->headnode >= loadmodel->numleafs))
+			ri.Sys_Error (ERR_DROP, "%s has a model of surfaces or nodes it does not have", loadmodel->name);
 	}
 }
 
@@ -461,6 +477,8 @@ void Mod_LoadEdges (lump_t *l)
 	{
 		out->v[0] = (unsigned short)LittleShort(in->v[0]);
 		out->v[1] = (unsigned short)LittleShort(in->v[1]);
+		if (out->v[0] >= (unsigned)loadmodel->numvertexes || out->v[1] >= (unsigned)loadmodel->numvertexes)
+			ri.Sys_Error (ERR_DROP, "%s has an edge of vertices it does not have", loadmodel->name);
 	}
 }
 
@@ -513,6 +531,8 @@ void Mod_LoadTexinfo (lump_t *l)
 		out->flags = LittleLong (in->flags);
 
 		next = LittleLong (in->nexttexinfo);
+		if (next >= count)
+			ri.Sys_Error (ERR_DROP, "%s has a texture chained to one it does not have", loadmodel->name);
 		if (next > 0)
 			out->next = loadmodel->texinfo + next;
 
@@ -530,7 +550,9 @@ void Mod_LoadTexinfo (lump_t *l)
 	{
 		out = &loadmodel->texinfo[i];
 		out->numframes = 1;
-		for (step = out->next ; step && step != out ; step=step->next)
+		/* (a chain that never comes back to where it began is cut at
+		 * as many links as there are textures) */
+		for (step = out->next ; step && step != out && out->numframes <= count ; step=step->next)
 			out->numframes++;
 	}
 }
@@ -616,17 +638,24 @@ void Mod_LoadFaces (lump_t *l)
 	{
 		out->firstedge = LittleLong(in->firstedge);
 		out->numedges = LittleShort(in->numedges);		
+		if (out->numedges < 0 || out->firstedge < 0
+			|| out->firstedge > loadmodel->numsurfedges - out->numedges)
+			ri.Sys_Error (ERR_DROP, "%s has a surface with edges past the last", loadmodel->name);
 		if (out->numedges < 3)
-			ri.Sys_Error (ERR_DROP,"Surface with %s edges", out->numedges);
+			ri.Sys_Error (ERR_DROP,"Surface with %i edges", out->numedges);
 		out->flags = 0;
 
 		planenum = LittleShort(in->planenum);
+		if ((unsigned)planenum >= (unsigned)loadmodel->numplanes)
+			ri.Sys_Error (ERR_DROP, "%s has a surface on a plane it does not have", loadmodel->name);
 		side = LittleShort(in->side);
 		if (side)
 			out->flags |= SURF_PLANEBACK;			
 
 		out->plane = loadmodel->planes + planenum;
 
+		if ((unsigned)LittleShort (in->texinfo) >= (unsigned)loadmodel->numtexinfo)
+			ri.Sys_Error (ERR_DROP, "%s has a surface with a texture it does not have", loadmodel->name);
 		out->texinfo = loadmodel->texinfo + LittleShort (in->texinfo);
 
 		CalcSurfaceExtents (out);
@@ -692,11 +721,16 @@ void Mod_LoadFaces (lump_t *l)
 Mod_SetParent
 =================
 */
+/* (as many nodes as there are, and no more: one met again closes a loop) */
+static int mod_parent_left;
+
 void Mod_SetParent (mnode_t *node, mnode_t *parent)
 {
 	node->parent = parent;
 	if (node->contents != -1)
 		return;
+	if (--mod_parent_left < 0)
+		ri.Sys_Error (ERR_DROP, "%s has nodes that go round", loadmodel->name);
 	Mod_SetParent (node->children[0], node);
 	Mod_SetParent (node->children[1], node);
 }
@@ -730,6 +764,10 @@ void Mod_LoadNodes (lump_t *l)
 		}
 	
 		p = LittleLong(in->planenum);
+		if ((unsigned)p >= (unsigned)loadmodel->numplanes)
+			ri.Sys_Error (ERR_DROP, "%s has a node on a plane it does not have", loadmodel->name);
+		if ((int)(unsigned short)LittleShort (in->firstface) + (int)(unsigned short)LittleShort (in->numfaces) > loadmodel->numsurfaces)
+			ri.Sys_Error (ERR_DROP, "%s has a node with surfaces past the last", loadmodel->name);
 		out->plane = loadmodel->planes + p;
 
 		out->firstsurface = LittleShort (in->firstface);
@@ -739,6 +777,8 @@ void Mod_LoadNodes (lump_t *l)
 		for (j=0 ; j<2 ; j++)
 		{
 			p = LittleLong (in->children[j]);
+			if (p >= count || (p < 0 && -1 - p >= loadmodel->numleafs))
+				ri.Sys_Error (ERR_DROP, "%s has a node whose child is neither node nor leaf", loadmodel->name);
 			if (p >= 0)
 				out->children[j] = loadmodel->nodes + p;
 			else
@@ -746,6 +786,7 @@ void Mod_LoadNodes (lump_t *l)
 		}
 	}
 	
+	mod_parent_left = count;
 	Mod_SetParent (loadmodel->nodes, NULL);	// sets nodes and leafs
 }
 
@@ -778,6 +819,10 @@ void Mod_LoadLeafs (lump_t *l)
 		}
 
 		out->contents = LittleLong(in->contents);
+		/* (-1 is how a node is told from a leaf: a leaf that says it is
+		 * walked as one) */
+		if (out->contents == -1)
+			ri.Sys_Error (ERR_DROP, "%s has a leaf that says it is a node", loadmodel->name);
 		out->cluster = LittleShort(in->cluster);
 		out->area = LittleShort(in->area);
 
@@ -837,7 +882,11 @@ void Mod_LoadSurfedges (lump_t *l)
 	loadmodel->numsurfedges = count;
 
 	for ( i=0 ; i<count ; i++)
+	{
 		out[i] = LittleLong (in[i]);
+		if (out[i] <= -loadmodel->numedges || out[i] >= loadmodel->numedges)
+			ri.Sys_Error (ERR_DROP, "%s has a surface edge that is no edge", loadmodel->name);
+	}
 }
 
 /*
@@ -895,6 +944,8 @@ void Mod_LoadBrushModel (model_t *mod, void *buffer)
 		ri.Sys_Error (ERR_DROP, "Loaded a brush model after the world");
 	
 	header = (dheader_t *)buffer;
+	if (modfilelen < (int)sizeof(dheader_t))
+		ri.Sys_Error (ERR_DROP, "Mod_LoadBrushModel: %s is shorter than its header", mod->name);
 
 	i = LittleLong (header->version);
 	if (i != BSPVERSION)
@@ -905,6 +956,11 @@ void Mod_LoadBrushModel (model_t *mod, void *buffer)
 
 	for (i=0 ; i<sizeof(dheader_t)/4 ; i++)
 		((int *)header)[i] = LittleLong ( ((int *)header)[i]);
+	{
+		const char *wrong = QCheck_Lumps (header, modfilelen);
+		if (wrong)
+			ri.Sys_Error (ERR_DROP, "Mod_LoadBrushModel: %s %s", mod->name, wrong);
+	}
 
 // load into heap
 	
@@ -981,6 +1037,25 @@ void Mod_LoadAliasModel (model_t *mod, void *buffer)
 		ri.Sys_Error (ERR_DROP, "%s has wrong version number (%i should be %i)",
 				 mod->name, version, ALIAS_VERSION);
 
+	/* (the header first, on its own: the room taken and everything
+	 * read below go by its numbers) */
+	{
+		dmdl_t      head;
+		const char *wrong = "is shorter than its header";
+
+		if (modfilelen >= (int)sizeof(head))
+		{
+			for (i=0 ; i<sizeof(dmdl_t)/4 ; i++)
+				((int *)&head)[i] = LittleLong (((int *)buffer)[i]);
+			wrong = QCheck_AliasHeader (&head, modfilelen);
+		}
+		/* (the room a model is given: see Mod_ForName) */
+		if (!wrong && head.ofs_end > 0x200000)
+			wrong = "is larger than a model may be";
+		if (wrong)
+			ri.Sys_Error (ERR_DROP, "model %s %s", mod->name, wrong);
+	}
+
 	pheader = Hunk_Alloc (LittleLong(pinmodel->ofs_end));
 	
 	// byte swap the header fields and sanity check
@@ -1016,6 +1091,15 @@ void Mod_LoadAliasModel (model_t *mod, void *buffer)
 	{
 		poutst[i].s = LittleShort (pinst[i].s);
 		poutst[i].t = LittleShort (pinst[i].t);
+		/* (the skin is read at these: kept on it) */
+		if (poutst[i].s < 0)
+			poutst[i].s = 0;
+		else if (poutst[i].s >= pheader->skinwidth)
+			poutst[i].s = pheader->skinwidth - 1;
+		if (poutst[i].t < 0)
+			poutst[i].t = 0;
+		else if (poutst[i].t >= pheader->skinheight)
+			poutst[i].t = pheader->skinheight - 1;
 	}
 
 //
@@ -1070,6 +1154,13 @@ void Mod_LoadAliasModel (model_t *mod, void *buffer)
 	memcpy ((char *)pheader + pheader->ofs_skins, (char *)pinmodel + pheader->ofs_skins,
 		pheader->num_skins*MAX_SKINNAME);
 	for (i=0 ; i<pheader->num_skins ; i++)
+		((char *)pheader + pheader->ofs_skins)[i*MAX_SKINNAME + MAX_SKINNAME - 1] = 0;
+	{
+		const char *wrong = QCheck_AliasTables (pheader);
+		if (wrong)
+			ri.Sys_Error (ERR_DROP, "model %s %s", mod->name, wrong);
+	}
+	for (i=0 ; i<pheader->num_skins ; i++)
 	{
 		mod->skins[i] = R_FindImage ((char *)pheader + pheader->ofs_skins + i*MAX_SKINNAME, it_skin);
 	}
@@ -1094,6 +1185,15 @@ void Mod_LoadSpriteModel (model_t *mod, void *buffer)
 	int			i;
 
 	sprin = (dsprite_t *)buffer;
+	{
+		const char *wrong = "is shorter than its header";
+		if (modfilelen >= (int)(sizeof(dsprite_t) - sizeof(dsprframe_t)))
+			wrong = QCheck_Sprite (LittleLong (sprin->numframes), modfilelen);
+		if (!wrong && modfilelen > 0x10000)
+			wrong = "is larger than a sprite may be";
+		if (wrong)
+			ri.Sys_Error (ERR_DROP, "%s %s", mod->name, wrong);
+	}
 	sprout = Hunk_Alloc (modfilelen);
 
 	sprout->ident = LittleLong (sprin->ident);

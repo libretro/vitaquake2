@@ -118,6 +118,18 @@ menu_load() { # menu_load RUN DIR: RUN DIR FRAMES... runs host_soft on $WORK/DIR
 # was saved, and so is the rider. A door's slab with the player in its
 # solid is moved to where it is open, said so once, and the player, who
 # could not take a step before, walks)
+damaged() { # damaged RUN NAME COUNT: RUN CORE PAK FRAMES... survives COUNT damaged copies of the pack's NAME
+   rm -rf "$WORK/damaged"
+   python3 $T/damaged_files.py "$WORK/data/baseq2/pak0.pak" "$2" "$3" "$WORK/damaged" 11 baseq2 > /dev/null || return 1
+   bad=""
+   for d in "$WORK"/damaged/*; do
+      timeout 60 "$1" "$CORE" "$d/baseq2/pak0.pak" 60 320x240 320 240 > /dev/null 2>&1
+      [ $? -le 1 ] || bad="$bad ${d##*/}"
+   done
+   rm -rf "$WORK/damaged"
+   [ -z "$bad" ] || { echo "the core did not survive:$bad"; return 1; }
+}
+
 mover_load() { # mover_load RUN DIR: RUN DIR FRAMES... runs host_soft on $WORK/DIR's data
    python3 $T/make_pak.py "$WORK/$2" cage || return 1
    out=$(RHITEST_VERBOSE=1; export RHITEST_VERBOSE; $1 $2 700 960x544 960 544 2>&1)
@@ -270,6 +282,11 @@ linux() {
    # which draws no larger than 1920x1200 whatever resolution is set)
    cc -O1 -Wall -Ilibretro-common/include $T/host_soft.c -o "$WORK/host_soft" -ldl || { fails=$((fails + 1)); return; }
    check "core in software, no context to be had: the room" "$WORK/host_soft" "$CORE" "$WORK/data/baseq2/pak0.pak" 60 960x544 960 544
+   # The game's files, damaged (damaged_files.py): each loader holds what a
+   # file says of itself against the file (qcommon/qcheck.h) and drops it.
+   for f in maps/box.bsp models/objects/barrels/tris.md2 textures/rhitest/wall.wal pics/conchars.pcx pics/colormap.pcx env/rhitestrt.pcx env/rhitestrt.tga; do
+      check "core in software: damaged $f is survived" damaged "$WORK/host_soft" $f 120
+   done
    check "core in software: a resolution above its limit is brought down" "$WORK/host_soft" "$CORE" "$WORK/data/baseq2/pak0.pak" 60 3840x2160 1920 1200
    check "core in software: frames it is told are skipped are not drawn" env RHITEST_SKIP=3 RHITEST_HINT=1 "$WORK/host_soft" "$CORE" "$WORK/data/baseq2/pak0.pak" 120 960x544 960 544
    # (sound: the room's are low tones - loops, and cries cut off by their

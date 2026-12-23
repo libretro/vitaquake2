@@ -1772,8 +1772,14 @@ void *Hunk_Alloc (int size)
    /* round to cacheline */
    size = (size+31)&~31;
 
-   if (cursize + size > hunkmaxsize)
+   /* More than the room begun with: the load is dropped (a file can ask
+    * for this), and only with no frame to drop back to is it fatal. */
+   if (size < 0 || size > hunkmaxsize - cursize)
+   {
+      Com_Error(ERR_DROP, "Hunk_Alloc: %d bytes more than the %d begun with", size, hunkmaxsize);
       Sys_Error("Hunk_Alloc overflow");
+      return NULL;
+   }
 
    buf = membase + cursize;
    cursize += size;
@@ -3066,6 +3072,15 @@ void retro_run(void)
          argv[3] = game_modules[boot_game_module].dir;
       }
       Qcommon_Init(argc, (char**)argv);
+      /* (a start that ended on a fatal error - no palette, say - has
+       * left the game half made: none of it is run) */
+      if (shutdown_core)
+      {
+         first_boot = false;
+         if (libretro_can_dupe)
+            video_cb(NULL, scr_width, scr_height, 0);
+         return;
+      }
       if (is_soft_render)
          Cvar_Set( "vid_ref", "soft" );
       update_variables(false);

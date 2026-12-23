@@ -81,6 +81,7 @@ void SCR_LoadPCX (char *filename, byte **pic, byte **palette, int *width, int *h
 	int		len;
 	int		dataByte, runLength;
 	byte	*out, *pix;
+	byte	*end;
 
 	*pic = NULL;
 
@@ -96,15 +97,22 @@ void SCR_LoadPCX (char *filename, byte **pic, byte **palette, int *width, int *h
 	//
 	pcx = (pcx_t *)raw;
 	raw = &pcx->data;
+	end = (byte *)pcx + len;
 
-	if (pcx->manufacturer != 0x0a
+	/* (a header and the palette that closes the file; sizes that are
+	 * sizes: they are signed in the file) */
+	if (len < (int)sizeof(pcx_t) + 768
+		|| pcx->manufacturer != 0x0a
 		|| pcx->version != 5
 		|| pcx->encoding != 1
 		|| pcx->bits_per_pixel != 8
+		|| pcx->xmax < 0
+		|| pcx->ymax < 0
 		|| pcx->xmax >= 640
 		|| pcx->ymax >= 480)
 	{
 		Com_Printf ("Bad pcx file %s\n", filename);
+		FS_FreeFile (pcx);
 		return;
 	}
 
@@ -129,19 +137,33 @@ void SCR_LoadPCX (char *filename, byte **pic, byte **palette, int *width, int *h
 	{
 		for (x=0 ; x<=pcx->xmax ; )
 		{
+			/* (the file's end stops the reading, and a run is cut at
+			 * its row's end: see LoadPCX) */
+			if (raw >= end)
+			{
+				raw = end + 1;
+				break;
+			}
 			dataByte = *raw++;
 
 			if((dataByte & 0xC0) == 0xC0)
 			{
 				runLength = dataByte & 0x3F;
+				if (raw >= end)
+				{
+					raw = end + 1;
+					break;
+				}
 				dataByte = *raw++;
 			}
 			else
 				runLength = 1;
 
-			while(runLength-- > 0)
+			while(runLength-- > 0 && x <= pcx->xmax)
 				pix[x++] = dataByte;
 		}
+		if (raw > end)
+			break;
 
 	}
 

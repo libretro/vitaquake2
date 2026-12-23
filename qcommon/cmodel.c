@@ -22,6 +22,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include <libretro_file.h>
 
 #include "qcommon.h"
+#include "qcheck.h"
 
 typedef struct
 {
@@ -231,6 +232,8 @@ void CMod_LoadNodes (lump_t *l)
 
 	for (i=0 ; i<count ; i++, out++, in++)
 	{
+		if ((unsigned)LittleLong(in->planenum) >= (unsigned)numplanes)
+			Com_Error (ERR_DROP, "Map has a node on a plane it does not have");
 		out->plane = map_planes + LittleLong(in->planenum);
 		for (j=0 ; j<2 ; j++)
 		{
@@ -518,7 +521,16 @@ void CMod_LoadVisibility (lump_t *l)
 
 	memcpy (map_visibility, cmod_base + l->fileofs, l->filelen);
 
+	if (numvisibility < 4)
+	{
+		/* (none, or not even the count of its rows) */
+		numvisibility = 0;
+		map_vis->numclusters = 0;
+		return;
+	}
 	map_vis->numclusters = LittleLong (map_vis->numclusters);
+	if (map_vis->numclusters < 0 || map_vis->numclusters > (numvisibility - 4) / 8)
+		Com_Error (ERR_DROP, "Map has more visibility rows than visibility");
 	for (i=0 ; i<map_vis->numclusters ; i++)
 	{
 		map_vis->bitofs[i][0] = LittleLong (map_vis->bitofs[i][0]);
@@ -542,6 +554,102 @@ void CMod_LoadEntityString (lump_t *l)
 }
 
 
+
+/*
+==================
+CMod_CheckMap
+
+The tables are loaded each by its own lump; here what one says of
+another is held against it, before anything walks them: a node's
+children, a leaf's brushes, a brush's sides, a model's head node, an
+area's portals and the visibility's rows are all indexes a file chose.
+A map that fails is dropped, and left as no map.
+==================
+*/
+static int cm_check_left;
+
+static void CMod_Bad (const char *what)
+{
+	numnodes = 0;
+	numleafs = 1;
+	numclusters = 1;
+	numareas = 1;
+	numcmodels = 0;
+	numbrushes = 0;
+	numleafbrushes = 0;
+	numvisibility = 0;
+	map_name[0] = 0;
+	Com_Error (ERR_DROP, "Map %s", what);
+}
+
+/* (a tree: no walk from a head node meets more nodes than there are) */
+static void CMod_CheckTree_r (int num)
+{
+	while (num >= 0)
+	{
+		if (num >= numnodes)
+			CMod_Bad ("has a node whose child is no node");
+		if (--cm_check_left < 0)
+			CMod_Bad ("has nodes that go round");
+		CMod_CheckTree_r (map_nodes[num].children[0]);
+		num = map_nodes[num].children[1];
+	}
+	if (-1 - num >= numleafs)
+		CMod_Bad ("has a node whose child is no leaf");
+}
+
+static void CMod_CheckMap (void)
+{
+	int i;
+
+	for (i = 0; i < numcmodels; i++)
+	{
+		cm_check_left = numnodes;
+		CMod_CheckTree_r (map_cmodels[i].headnode);
+	}
+	for (i = 0; i < numleafs; i++)
+	{
+		const cleaf_t *l = &map_leafs[i];
+		if ((int)l->firstleafbrush + (int)l->numleafbrushes > numleafbrushes)
+			CMod_Bad ("has a leaf with brushes past the last");
+		if (l->cluster < -1 || l->area < 0 || l->area >= MAX_MAP_AREAS)
+			CMod_Bad ("has a leaf in no cluster or area");
+	}
+	for (i = 0; i < numleafbrushes; i++)
+		if (map_leafbrushes[i] >= numbrushes)
+			CMod_Bad ("has a leaf with a brush it does not have");
+	for (i = 0; i < numbrushes; i++)
+	{
+		const cbrush_t *b = &map_brushes[i];
+		if (b->firstbrushside < 0 || b->numsides < 0
+			|| b->numsides > numbrushsides
+			|| b->firstbrushside > numbrushsides - b->numsides)
+			CMod_Bad ("has a brush with sides past the last");
+	}
+	for (i = 0; i < numareas; i++)
+	{
+		const carea_t *a = &map_areas[i];
+		if (a->firstareaportal < 0 || a->numareaportals < 0
+			|| a->numareaportals > numareaportals
+			|| a->firstareaportal > numareaportals - a->numareaportals)
+			CMod_Bad ("has an area with portals past the last");
+	}
+	for (i = 0; i < numareaportals; i++)
+		if (   (unsigned)map_areaportals[i].portalnum >= MAX_MAP_AREAPORTALS
+			|| (unsigned)map_areaportals[i].otherarea >= (unsigned)numareas)
+			CMod_Bad ("has a portal to no area");
+	if (numvisibility)
+	{
+		if (numvisibility < 4 || map_vis->numclusters < 0
+			|| map_vis->numclusters > (numvisibility - 4) / 8
+			|| numclusters > map_vis->numclusters)
+			CMod_Bad ("has clusters its visibility does not have");
+		for (i = 0; i < map_vis->numclusters; i++)
+			if (   (unsigned)map_vis->bitofs[i][0] >= (unsigned)numvisibility
+				|| (unsigned)map_vis->bitofs[i][1] >= (unsigned)numvisibility)
+				CMod_Bad ("has visibility rows outside its visibility");
+	}
+}
 
 /*
 ==================
@@ -597,6 +705,9 @@ cmodel_t *CM_LoadMap (char *name, qboolean clientload, unsigned *checksum)
 	if (!buf)
 		Com_Error (ERR_DROP, "Couldn't load %s", name);
 
+	if (length < (int)sizeof(dheader_t))
+		Com_Error (ERR_DROP, "CMod_LoadBrushModel: %s is shorter than its header", name);
+
 	last_checksum = LittleLong (Com_BlockChecksum (buf, length));
 	*checksum = last_checksum;
 
@@ -607,6 +718,12 @@ cmodel_t *CM_LoadMap (char *name, qboolean clientload, unsigned *checksum)
 	if (header.version != BSPVERSION)
 		Com_Error (ERR_DROP, "CMod_LoadBrushModel: %s has wrong version number (%i should be %i)"
 		, name, header.version, BSPVERSION);
+
+	{
+		const char *wrong = QCheck_Lumps (&header, length);
+		if (wrong)
+			Com_Error (ERR_DROP, "CMod_LoadBrushModel: %s %s", name, wrong);
+	}
 
 	cmod_base = (byte *)buf;
 
@@ -625,6 +742,8 @@ cmodel_t *CM_LoadMap (char *name, qboolean clientload, unsigned *checksum)
 	CMod_LoadEntityString (&header.lumps[LUMP_ENTITIES]);
 
 	FS_FreeFile (buf);
+
+	CMod_CheckMap ();
 
 	CM_InitBoxHull ();
 

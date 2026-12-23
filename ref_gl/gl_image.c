@@ -26,6 +26,7 @@ typedef struct
 #include "gl_local.h"
 #include <stdlib.h>
 #include "../ref_common/r_image_common.h"
+#include "../qcommon/qcheck.h"
 
 image_t		gltextures[MAX_GLTEXTURES];
 int			numgltextures = 0;
@@ -842,18 +843,35 @@ image_t *GL_LoadWal (char *name)
 {
 	miptex_t	*mt;
 	int			width, height, ofs;
+	int			len;
 	image_t		*image;
 
-	ri.FS_LoadFile (name, (void **)&mt);
+	len = ri.FS_LoadFile (name, (void **)&mt);
 	if (!mt)
 	{
 		ri.Con_Printf (PRINT_ALL, "GL_FindImage: can't load %s\n", name);
+		return r_notexture;
+	}
+	if (len < (int)sizeof(miptex_t))
+	{
+		ri.Con_Printf (PRINT_ALL, "GL_FindImage: %s is shorter than its header\n", name);
+		ri.FS_FreeFile ((void *)mt);
 		return r_notexture;
 	}
 
 	width = LittleLong (mt->width);
 	height = LittleLong (mt->height);
 	ofs = LittleLong (mt->offsets[0]);
+	{
+		const char *wrong = QCheck_Wal (width, height, ofs,
+			(width > 0 && height > 0 && width <= 4096 && height <= 4096) ? width*height : 0, len);
+		if (wrong)
+		{
+			ri.Con_Printf (PRINT_ALL, "GL_FindImage: %s %s\n", name, wrong);
+			ri.FS_FreeFile ((void *)mt);
+			return r_notexture;
+		}
+	}
 
 	image = GL_LoadPic (name, (byte *)mt + ofs, width, height, it_wall, 8);
 

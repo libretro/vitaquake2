@@ -534,6 +534,11 @@ static qboolean R_AliasSetupSkin (void)
 	if ( !pskindesc )
 		return false;
 
+	/* (the model's triangles are mapped on a skin of the size its file
+	 * gives: a smaller picture would be read past its end) */
+	if (pskindesc->width < s_pmdl->skinwidth || pskindesc->height < s_pmdl->skinheight)
+		return false;
+
 	r_affinetridesc.pskin = pskindesc->pixels[0];
 	r_affinetridesc.skinwidth = pskindesc->width;
 	r_affinetridesc.skinheight = pskindesc->height;

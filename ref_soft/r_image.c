@@ -20,6 +20,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 
 #include "r_local.h"
 #include "../ref_common/r_image_common.h"
+#include "../qcommon/qcheck.h"
 
 #define	MAX_RIMAGES	1024
 image_t		r_images[MAX_RIMAGES];
@@ -140,12 +141,29 @@ image_t *R_LoadWal (char *name)
 	int			ofs;
 	image_t		*image;
 	int			size;
+	int			len;
 
-	ri.FS_LoadFile (name, (void **)&mt);
+	len = ri.FS_LoadFile (name, (void **)&mt);
 	if (!mt)
 	{
 		ri.Con_Printf (PRINT_ALL, "R_LoadWal: can't load %s\n", name);
 		return r_notexture_mip;
+	}
+	/* (its size and where its pixels are, before either is gone by) */
+	{
+		const char *wrong = "is shorter than its header";
+		if (len >= (int)sizeof(miptex_t))
+		{
+			int w = LittleLong (mt->width), h = LittleLong (mt->height);
+			wrong = QCheck_Wal (w, h, LittleLong (mt->offsets[0]),
+				(w > 0 && h > 0 && w <= 4096 && h <= 4096) ? w*h * (256+64+16+4)/256 : 0, len);
+		}
+		if (wrong)
+		{
+			ri.Con_Printf (PRINT_ALL, "R_LoadWal: %s %s\n", name, wrong);
+			ri.FS_FreeFile ((void *)mt);
+			return r_notexture_mip;
+		}
 	}
 
 	image = R_FindFreeImage ();

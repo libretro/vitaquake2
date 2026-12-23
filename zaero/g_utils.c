@@ -534,6 +534,12 @@ qboolean KillBox (edict_t *ent)
 		if (!tr.ent)
 			break;
 
+		/* (the world cannot be killed, and would be met again for ever) */
+		if (tr.ent == g_edicts)
+		{
+			return false;
+		}
+
 		// nail it
 		T_Damage (tr.ent, ent, ent, vec3_origin, ent->s.origin, vec3_origin, 100000, 0, DAMAGE_NO_PROTECTION, MOD_TELEFRAG);
 
@@ -562,6 +568,12 @@ qboolean MonsterKillBox (edict_t *ent)
 		tr = gi.trace (ent->s.origin, ent->mins, ent->maxs, ent->s.origin, NULL, MASK_PLAYERSOLID);
 		if (!tr.ent)
 			break;
+
+		/* (the world cannot be killed, and would be met again for ever) */
+		if (tr.ent == g_edicts)
+		{
+			return false;
+		}
 
     if(!((ent->svflags & SVF_MONSTER) && tr.ent->client && tr.ent->health))
     {
@@ -594,6 +606,12 @@ qboolean MonsterPlayerKillBox (edict_t *ent)
 		tr = gi.trace (ent->s.origin, ent->mins, ent->maxs, ent->s.origin, ent, MASK_PLAYERSOLID);
 		if (!tr.ent)
 			break;
+
+		/* (the world cannot be killed, and would be met again for ever) */
+		if (tr.ent == g_edicts)
+		{
+			return false;
+		}
 
     if((ent->svflags & SVF_MONSTER) && tr.ent->client && tr.ent->health)
     {
