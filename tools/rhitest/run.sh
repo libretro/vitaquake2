@@ -563,6 +563,17 @@ linux() {
       return 0
    }
    check "core in software: Heretic II's lever is pushed with the pad's A, and breaks what it is to" h2_lever
+   # (a wall two of Corvus's shots break: Y takes the next weapon after
+   # his staff, whose blows do not reach it, and R2 casts it)
+   python3 $T/make_pak.py "$WORK/h2shot" h2shot || fails=$((fails + 1))
+   h2_shot() {
+      RHITEST_VERBOSE=1 RHITEST_PAD=100:13:120 "$WORK/host_soft" "$CORE" "$WORK/h2shot/base/Htic2-0.pak" 260 960x544 960 544 > "$WORK/log.txt" 2>&1 || { tail -5 "$WORK/log.txt"; return 1; }
+      tr '\r' '\n' < "$WORK/log.txt" | grep -a -q "is broken" && { echo "the staff broke a wall it does not reach"; return 1; }
+      RHITEST_VERBOSE=1 RHITEST_PAD=90:1,110:13:120 "$WORK/host_soft" "$CORE" "$WORK/h2shot/base/Htic2-0.pak" 260 960x544 960 544 > "$WORK/log.txt" 2>&1 || { tail -5 "$WORK/log.txt"; return 1; }
+      tr '\r' '\n' < "$WORK/log.txt" | grep -a -q "is broken" || { echo "the wall stands, shot at"; return 1; }
+      return 0
+   }
+   check "core in software: Heretic II's weapons: a wall is broken by a spell, out of the staff's reach" h2_shot
    # (what breaks throws out a key, and the lock the player stands at
    # asks for it, and opens for it - once)
    h2_key() {

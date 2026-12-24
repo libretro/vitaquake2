@@ -1068,4 +1068,10 @@
 {"H2_ShrineTouch", (byte *)H2_ShrineTouch},
 {"H2_MissionTouch", (byte *)H2_MissionTouch},
 {"H2_MissionUse", (byte *)H2_MissionUse},
+{"H2_BurstThink", (byte *)H2_BurstThink},
+{"H2_RainThink", (byte *)H2_RainThink},
+{"H2_ShotTouch", (byte *)H2_ShotTouch},
+{"H2_BallTouch", (byte *)H2_BallTouch},
+{"H2_BallThink", (byte *)H2_BallThink},
+{"H2_FlameThink", (byte *)H2_FlameThink},
 {0, 0}

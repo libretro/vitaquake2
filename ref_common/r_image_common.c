@@ -611,6 +611,18 @@ void LoadM8RGBA (char *name, byte **pic, int *width, int *height)
 				out[i*4+2] = pal[pic8[i]*3+2];
 				out[i*4+3] = 255;
 			}
+			/* (a sprite is light on black: what is dark is not there) */
+			for (i = strncmp (name, "sprites/", 8) ? count : 0; i < count; i++)
+			{
+				int		c, most = 0;
+
+				for (c = 0; c < 3; c++)
+					if (out[i*4+c] > most)
+						most = out[i*4+c];
+				for (c = 0; most && c < 3; c++)
+					out[i*4+c] = (byte)(out[i*4+c] * 255 / most);
+				out[i*4+3] = (byte)most;
+			}
 			*pic = out;
 		}
 	}
@@ -710,28 +722,256 @@ static void flex_put (int *to, int value)
 	b[3] = (value >> 24) & 255;
 }
 
+static int flex_get (const int *from)
+{
+	return (int)h2_long ((const byte *)from);
+}
+
+static unsigned short flex_short (unsigned short value)
+{
+	const byte	*b = (const byte *)&value;
+
+	return (unsigned short)(b[0] | (b[1] << 8));
+}
+
+/* (a float's bytes, little-endian, either way) */
+static float flex_float (float value)
+{
+	int		bits;
+
+	memcpy (&bits, &value, 4);
+	bits = flex_get (&bits);
+	memcpy (&value, &bits, 4);
+	return value;
+}
+
 /*
 ==============
 R_FlexNodes
 
 The mesh nodes of a model that are drawn (bit n for node n). A player's
 model holds everything a player can carry or wear, each in a node of
-its own - body, back, the staff stowed and the bow stowed, armour, the
-arms, the hands as they cast, the staff in hand and its two blades, the
-bow in hand, the legs, the head: what is drawn is the body with the
-staff stowed, until a node is something the game sets for each player.
+its own - 0 body, 1 back, 2 the staff at the hip and 3 the bow on the
+back, 4 armour, 5 and 10 the arms, 6 and 11 the hands, 7 the hand that
+holds a staff, 8 the staff and 9 the hellstaff, 12 the hand with the
+bow, 13 and 14 the legs, 15 the head. The body is one model, and what is
+in its hands another made of the same file (w_h2...), and what is worn
+(a_h2...): names of files there are not, for the model beside them.
 ==============
 */
 unsigned R_FlexNodes (const char *name)
 {
-	if (!strncmp (name, "players/", 8))
-		return (1u << 0) | (1u << 1) | (1u << 2) | (1u << 5) | (1u << 10)
-			| (1u << 13) | (1u << 14) | (1u << 15);
-	return ~0u;
+	static const struct { const char *file; unsigned nodes; } held[] = {
+		{ "w_h2hands", (1u << 2) | (1u << 6) | (1u << 11) },
+		{ "w_h2staff", (1u << 7) | (1u << 8) | (1u << 11) },
+		{ "w_h2hell",  (1u << 2) | (1u << 6) | (1u << 9) | (1u << 11) },
+		{ "w_h2bow",   (1u << 2) | (1u << 6) | (1u << 12) },
+		{ "a_h2armor", (1u << 4) }
+	};
+	const char	*file;
+	int			i;
+
+	if (strncmp (name, "players/", 8))
+		return ~0u;
+	file = strrchr (name, '/') + 1;
+	for (i = 0; i < (int)(sizeof(held)/sizeof(held[0])); i++)
+		if (!strncmp (file, held[i].file, strlen (held[i].file)))
+			return held[i].nodes;
+	return (1u << 0) | (1u << 1) | (1u << 5) | (1u << 10)
+		| (1u << 13) | (1u << 14) | (1u << 15);
 }
 
-void *R_FlexToAlias (const void *in, int len, int *outlen, unsigned nodes)
+/*
+==============
+R_FlexFileName
+
+The file a model that is not there is made of: Heretic II's .fm for an
+.md2, and for what a player holds or wears the player's own. False if the
+name is none of these.
+==============
+*/
+qboolean R_FlexFileName (const char *name, char *out)
 {
+	int			len = (int)strlen (name);
+	const char	*file;
+
+	if (len <= 4 || len >= MAX_QPATH || strcmp (name + len - 4, ".md2"))
+		return false;
+	strcpy (out, name);
+	file = strrchr (name, '/');
+	if (file && !strncmp (name, "players/", 8)
+		&& (!strncmp (file, "/w_h2", 5) || !strncmp (file, "/a_h2", 5)))
+	{
+		if ((file - name) + 9 >= MAX_QPATH)
+			return false;
+		strcpy (out + (file - name), "/tris.fm");
+		return true;
+	}
+	strcpy (out + len - 3, "fm");
+	return true;
+}
+
+/*
+==============
+R_SpriteImageName
+
+A sprite's picture as its file is named: Heretic II's sprites leave the
+"sprites/" they are in out of it.
+==============
+*/
+void R_SpriteImageName (char *name)
+{
+	char	full[MAX_SKINNAME + 8];
+	int		len;
+
+	name[MAX_SKINNAME - 1] = 0;
+	len = (int)strlen (name);
+	if (len < 4 || !strncmp (name, "sprites/", 8)
+		|| (strcmp (name + len - 3, ".m8") && strcmp (name + len - 4, ".m32")))
+		return;
+	strcpy (full, "sprites/");
+	strcpy (full + 8, name);
+	if (len + 8 < MAX_SKINNAME)
+		strcpy (name, full);
+}
+
+/*
+==============
+flex_compact
+
+Leaves out of a model that is some of its nodes the vertices of the
+others: a hand has no need of the 1400 poses of a whole body. num is the
+header's counts, as R_FlexToAlias has them; the length it is then.
+==============
+*/
+static int flex_compact (dmdl_t *out, const int *num, int numcmds)
+{
+	byte		*base = (byte *)out;
+	byte		*used, *from, *to;
+	short		*place;
+	int			*cmd, *end;
+	int			i, j, count, kept, stride, at, newend, ofs_tris, ofs_frames, ofs_cmds;
+	unsigned short	index;
+
+	ofs_tris   = flex_get (&out->ofs_tris);
+	ofs_frames = flex_get (&out->ofs_frames);
+	ofs_cmds   = flex_get (&out->ofs_glcmds);
+	newend     = flex_get (&out->ofs_end);
+	if (num[4] < 1 || num[4] > 0x7fff || num[2] != 40 + num[4]*4)
+		return newend;
+	used = (byte *)calloc (num[4], 1);
+	if (!used)
+		return newend;
+	place = (short *)(void *)malloc (num[4]*sizeof(short));
+	if (!place)
+	{
+		free (used);
+		return newend;
+	}
+
+	/* (an index past the end, or commands that do not end, are for the
+	 * model's own check to find: such a model is left as it is) */
+	for (i = 0; i < num[6]; i++)
+		for (j = 0; j < 3; j++)
+		{
+			memcpy (&index, base + ofs_tris + i*12 + j*2, 2);
+			index = flex_short (index);
+			if (index >= num[4])
+				goto done;
+			used[index] = 1;
+		}
+	cmd = (int *)(void *)(base + ofs_cmds);
+	end = cmd + numcmds;
+	while (cmd < end && (count = flex_get (cmd++)) != 0)
+	{
+		if (count == (int)0x80000000)
+			goto done;
+		if (count < 0)
+			count = -count;
+		if (count > (end - cmd) / 3)
+			goto done;
+		for (; count > 0; count--, cmd += 3)
+		{
+			i = flex_get (&cmd[2]);
+			if (i < 0 || i >= num[4])
+				goto done;
+			used[i] = 1;
+		}
+	}
+
+	for (i = 0, kept = 0; i < num[4]; i++)
+		if (used[i])
+			place[i] = (short)kept++;
+	if (!kept || kept == num[4])
+		goto done;
+
+	for (i = 0; i < num[6]; i++)
+		for (j = 0; j < 3; j++)
+		{
+			memcpy (&index, base + ofs_tris + i*12 + j*2, 2);
+			index = flex_short ((unsigned short)place[flex_short (index)]);
+			memcpy (base + ofs_tris + i*12 + j*2, &index, 2);
+		}
+	cmd = (int *)(void *)(base + ofs_cmds);
+	while (cmd < end && (count = flex_get (cmd++)) != 0)
+	{
+		if (count < 0)
+			count = -count;
+		for (; count > 0; count--, cmd += 3)
+			flex_put (&cmd[2], place[flex_get (&cmd[2])]);
+	}
+
+	/* (each frame moves down over what was left out of the ones before) */
+	stride = 40 + kept*4;
+	for (i = 0; i < num[8]; i++)
+	{
+		from = base + ofs_frames + i*num[2];
+		to   = base + ofs_frames + i*stride;
+		memmove (to, from, 40);
+		for (j = 0, at = 40; j < num[4]; j++)
+			if (used[j])
+			{
+				memmove (to + at, from + 40 + j*4, 4);
+				at += 4;
+			}
+	}
+	at = ofs_frames + num[8]*stride;
+	memmove (base + at, base + ofs_cmds, numcmds*4);
+	newend = at + numcmds*4;
+	flex_put (&out->num_xyz, kept);
+	flex_put (&out->framesize, stride);
+	flex_put (&out->ofs_glcmds, at);
+	flex_put (&out->ofs_end, newend);
+
+done:
+	free (place);
+	free (used);
+	return newend;
+}
+
+/*
+==============
+flex_scale
+
+How large a model is drawn, of the size it is made. Heretic II's
+entities have a size of their own, which this engine's have not: the
+few that are made far larger than the game has them are made that size
+as they are read (their radius is 90 and 126, for 24 and 16).
+==============
+*/
+static float flex_scale (const char *name)
+{
+	if (!strncmp (name, "models/spells/sphere/", 21))
+		return 24.0f / 90.0f;
+	if (!strncmp (name, "models/spells/maceball/", 23))
+		return 16.0f / 126.0f;
+	return 1.0f;
+}
+
+void *R_FlexToAlias (const void *in, int len, int *outlen, const char *name)
+{
+	const unsigned	nodes = R_FlexNodes (name);
+	const float	size = flex_scale (name);
 	const byte	*buf = (const byte *)in;
 	const byte	*head, *skins, *st, *tris, *frames, *cmds, *nodes_data;
 	int			headsize, skinsize = 0, stsize, trisize, framesize, cmdsize, nodesize = 0;
@@ -762,7 +1002,7 @@ void *R_FlexToAlias (const void *in, int len, int *outlen, unsigned nodes)
 	if (!skins)
 		num[3] = 0;
 	if (num[3] > skinsize / MAX_SKINNAME || num[5] > stsize / 4 || num[6] > trisize / 12
-		|| num[7] > cmdsize / 4 || num[2] < 1 || num[8] > framesize / num[2])
+		|| num[7] > cmdsize / 4 || num[2] < 1 || (num[2] & 3) || num[8] > framesize / num[2])
 		return NULL;
 	if (!nodes_data || nodesize / 516 < num[9])
 		num[9] = 0;
@@ -834,6 +1074,17 @@ void *R_FlexToAlias (const void *in, int len, int *outlen, unsigned nodes)
 	n += num[6]*12;
 	flex_put (&out->ofs_frames, n);
 	memcpy ((byte *)out + n, frames, num[8]*num[2]);
+	/* (a frame begins with its scale and where it is moved to) */
+	for (i = 0; size != 1.0f && num[2] >= 24 && i < num[8]; i++)
+	{
+		float	place[6];
+		int		k;
+
+		memcpy (place, (byte *)out + n + i*num[2], sizeof(place));
+		for (k = 0; k < 6; k++)
+			place[k] = flex_float (flex_float (place[k]) * size);
+		memcpy ((byte *)out + n + i*num[2], place, sizeof(place));
+	}
 	n += num[8]*num[2];
 	flex_put (&out->ofs_glcmds, n);
 
@@ -870,6 +1121,8 @@ void *R_FlexToAlias (const void *in, int len, int *outlen, unsigned nodes)
 
 	flex_put (&out->num_glcmds, numcmds);
 	flex_put (&out->ofs_end, n);
+	if (nodes != ~0u && num[9])
+		n = flex_compact (out, num, numcmds);
 	*outlen = n;
 	return out;
 }

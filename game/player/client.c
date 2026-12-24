@@ -745,6 +745,12 @@ TossClientWeapon(edict_t *self)
 
 	item = self->client->pers.weapon;
 
+	/* (what Corvus always has is nobody's to find) */
+	if (item && !item->world_model)
+	{
+		item = NULL;
+	}
+
 	if (!self->client->pers.inventory[self->client->ammo_index])
 	{
 		item = NULL;
@@ -861,6 +867,12 @@ player_die(edict_t *self, edict_t *inflictor, edict_t *attacker,
 	self->movetype = MOVETYPE_TOSS;
 
 	self->s.modelindex2 = 0; /* remove linked weapon model */
+
+	/* (Corvus's hands are his, empty) */
+	if (h2_active)
+	{
+		H2_SetHeld(self);
+	}
 
 	self->s.angles[0] = 0;
 	self->s.angles[2] = 0;
@@ -987,7 +999,7 @@ InitClientPersistant(gclient_t *client)
 
 	memset(&client->pers, 0, sizeof(client->pers));
 
-	/* (Corvus has none of the marine's weapons, and none of his own yet) */
+	/* (Corvus has none of the marine's weapons, but his own) */
 	if (!h2_active)
 	{
 		item = FindItem("Blaster");
@@ -998,7 +1010,7 @@ InitClientPersistant(gclient_t *client)
 	}
 	else
 	{
-		client->pers.selected_item = -1;
+		H2_StartKit(client);
 	}
 
 	client->pers.health = 100;
@@ -1772,7 +1784,7 @@ PutClientInServer(edict_t *ent)
 	/* clear entity state values */
 	ent->s.effects = 0;
 	ent->s.modelindex = 255; /* will use the skin specified model */
-	ent->s.modelindex2 = h2_active ? 0 : 255; /* custom gun model */
+	ent->s.modelindex2 = 255; /* custom gun model */
 
 	/* sknum is player num and weapon number
 	   weapon number will be added in changeweapon */

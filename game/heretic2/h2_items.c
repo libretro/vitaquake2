@@ -5,7 +5,8 @@
  *
  * The items come after the base game's in the item list, and only when
  * Heretic II is played: a saved game of Quake II knows the list it had.
- * The weapons and spells can be had, and do nothing yet.
+ * What the weapons do is in h2_weapon.c; the defensive spells can be had,
+ * and do nothing yet.
  */
 
 #include "../header/local.h"
@@ -96,46 +97,46 @@ static const gitem_t h2_items[] = {
 		NULL, "i_ammo-phoen", "Phoenix arrows", 3, 5, NULL, 0, 0, NULL, 20, ""
 	},
 	{
-		"item_weapon_hellstaff", H2_PickupWeapon, NULL, NULL, NULL,
+		"item_weapon_hellstaff", H2_PickupWeapon, H2_UseWeapon, NULL, H2_WeaponThink,
 		"player/getweapon.wav",
 		"models/items/Weapons/Hellstaff/tris.fm", EF_ROTATE,
-		NULL, "i_hell", "Hellstaff", 3, 0, "Hellorbs", IT_STAY_COOP, 0, NULL, 0, ""
+		NULL, "i_hell", "Hellstaff", 3, 1, "Hellorbs", IT_WEAPON | IT_STAY_COOP, 0, NULL, 0, ""
 	},
 	{
-		"item_weapon_redrain_bow", H2_PickupWeapon, NULL, NULL, NULL,
+		"item_weapon_redrain_bow", H2_PickupWeapon, H2_UseWeapon, NULL, H2_WeaponThink,
 		"player/getweapon.wav",
 		"models/items/Weapons/Bow/tris.fm", EF_ROTATE,
-		NULL, "i_rain", "Storm bow", 3, 0, "Storm arrows", IT_STAY_COOP, 0, NULL, 0, ""
+		NULL, "i_rain", "Storm bow", 3, 1, "Storm arrows", IT_WEAPON | IT_STAY_COOP, 0, NULL, 0, ""
 	},
 	{
-		"item_weapon_phoenixbow", H2_PickupWeapon, NULL, NULL, NULL,
+		"item_weapon_phoenixbow", H2_PickupWeapon, H2_UseWeapon, NULL, H2_WeaponThink,
 		"player/getweapon.wav",
 		"models/items/Weapons/Bow/tris.fm", EF_ROTATE,
-		NULL, "i_phoen", "Phoenix bow", 3, 0, "Phoenix arrows", IT_STAY_COOP, 0, NULL, 0, ""
+		NULL, "i_phoen", "Phoenix bow", 3, 1, "Phoenix arrows", IT_WEAPON | IT_STAY_COOP, 0, NULL, 0, ""
 	},
 	{
-		"item_weapon_magicmissile", H2_PickupWeapon, NULL, NULL, NULL,
+		"item_weapon_magicmissile", H2_PickupWeapon, H2_UseWeapon, NULL, H2_WeaponThink,
 		"player/getweapon.wav",
 		"models/items/Weapons/array/tris.fm", EF_ROTATE,
-		NULL, "i_array", "Thunder blast", 3, 0, NULL, IT_STAY_COOP, 0, NULL, 0, ""
+		NULL, "i_array", "Thunder blast", 3, 3, "Offensive mana", IT_WEAPON | IT_STAY_COOP, 0, NULL, 0, ""
 	},
 	{
-		"item_weapon_sphereofannihilation", H2_PickupWeapon, NULL, NULL, NULL,
+		"item_weapon_sphereofannihilation", H2_PickupWeapon, H2_UseWeapon, NULL, H2_WeaponThink,
 		"player/getweapon.wav",
 		"models/items/Weapons/Sphere/tris.fm", EF_ROTATE,
-		NULL, "i_sphere", "Sphere of annihilation", 3, 0, NULL, IT_STAY_COOP, 0, NULL, 0, ""
+		NULL, "i_sphere", "Sphere of annihilation", 3, 7, "Offensive mana", IT_WEAPON | IT_STAY_COOP, 0, NULL, 0, ""
 	},
 	{
-		"item_weapon_maceballs", H2_PickupWeapon, NULL, NULL, NULL,
+		"item_weapon_maceballs", H2_PickupWeapon, H2_UseWeapon, NULL, H2_WeaponThink,
 		"player/getweapon.wav",
 		"models/items/Weapons/Maceballs/tris.fm", EF_ROTATE,
-		NULL, "i_mace", "Iron doom", 3, 0, NULL, IT_STAY_COOP, 0, NULL, 0, ""
+		NULL, "i_mace", "Iron doom", 3, 12, "Offensive mana", IT_WEAPON | IT_STAY_COOP, 0, NULL, 0, ""
 	},
 	{
-		"item_weapon_firewall", H2_PickupWeapon, NULL, NULL, NULL,
+		"item_weapon_firewall", H2_PickupWeapon, H2_UseWeapon, NULL, H2_WeaponThink,
 		"player/getweapon.wav",
 		"models/items/Weapons/Firewall/tris.fm", EF_ROTATE,
-		NULL, "i_fwall", "Firewall", 3, 0, NULL, IT_STAY_COOP, 0, NULL, 0, ""
+		NULL, "i_fwall", "Firewall", 3, 5, "Offensive mana", IT_WEAPON | IT_STAY_COOP, 0, NULL, 0, ""
 	},
 	{
 		"item_defense_ringofrepulsion", H2_PickupWeapon, NULL, NULL, NULL,
@@ -287,6 +288,18 @@ static const gitem_t h2_items[] = {
 		"models/items/puzzles/townkey/tris.fm", EF_ROTATE,
 		NULL, "p_tavernkey", "Tavern key", 3, 0, NULL, IT_STAY_COOP | IT_KEY, 0, NULL, 106, ""
 	},
+	{
+		"weapon_h2staff", NULL, H2_UseWeapon, NULL, H2_WeaponThink,
+		NULL,
+		NULL, 0,
+		NULL, "i_staff", "Staff", 3, 0, NULL, IT_WEAPON | IT_STAY_COOP, 0, NULL, 0, ""
+	},
+	{
+		"weapon_h2fist", NULL, H2_UseWeapon, NULL, H2_WeaponThink,
+		NULL,
+		NULL, 0,
+		NULL, "i_fball", "Flying fist", 3, 2, "Offensive mana", IT_WEAPON | IT_STAY_COOP, 0, NULL, 0, ""
+	},
 };
 
 /*
@@ -386,6 +399,18 @@ H2_PickupWeapon(edict_t *ent, edict_t *other)
 	qboolean taken;
 
 	taken = H2_Add(other, ITEM_INDEX(ent->item), 1, 1);
+
+	/* (a new weapon is taken in hand) */
+	if (taken && (ent->item->flags & IT_WEAPON))
+	{
+		H2_UseWeapon(other, ent->item);
+	}
+
+	/* (a spell's is mana, which it does not bring) */
+	if (ammo && strncmp(ammo->classname, "item_ammo_", 10))
+	{
+		ammo = NULL;
+	}
 
 	if (ammo && H2_Add(other, ITEM_INDEX(ammo), ammo->quantity, ammo->tag))
 	{
@@ -1061,16 +1086,21 @@ H2_HelpMessage(edict_t *ent)
 
 /* ---------------------------------------------------------- status bar */
 
-/* Mana in its two tubes (offensive is green, defensive blue), health,
- * armor when there is some, what was picked up, and the item in hand. */
+/* Mana in its two tubes (offensive is green, defensive blue), health, the
+ * weapon with its arrows or orbs, armor when there is some, what was picked up, and the item in hand. */
 const char *h2_statusbar =
 	"xl 6 yb -70 tube 20 green-mana2 green-mana "
 	"xl 24 tube 21 blue-mana2 blue-mana "
 	"xl 46 yb -38 pic 0 "
 	"xl 50 yb -20 snum 1 "
+	"xl 84 yb -38 pic 11 "
+	"if 2 "
+	"	xl 122 yb -38 pic 2 "
+	"	xl 126 yb -20 snum 3 "
+	"endif "
 	"if 5 "
-	"	xl 84 yb -30 string \"armor\" "
-	"	xl 88 yb -20 snum 5 "
+	"	xl 160 yb -30 string \"armor\" "
+	"	xl 164 yb -20 snum 5 "
 	"endif "
 	"if 6 "
 	"	xr -40 yb -38 pic 6 "
@@ -1098,7 +1128,14 @@ H2_SetStats(edict_t *ent)
 	stats[STAT_H2_OFFENSIVE] = have[h2_offensive];
 	stats[STAT_H2_DEFENSIVE] = have[h2_defensive];
 	stats[22] = deathmatch->value ? 1 : 0;
-	stats[STAT_HELPICON] = 0;
+	/* (the weapon; and what it uses, but for mana, which the tubes show) */
+	stats[STAT_HELPICON] = ent->client->pers.weapon ?
+		gi.imageindex(ent->client->pers.weapon->icon) : 0;
+
+	if ((ent->client->ammo_index == h2_offensive) || (ent->client->ammo_index == h2_defensive))
+	{
+		stats[STAT_AMMO_ICON] = 0;
+	}
 
 	/* (its breath, while a shrine's lungs last) */
 	if (stats[STAT_TIMER_ICON])

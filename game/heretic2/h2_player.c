@@ -87,6 +87,16 @@ H2_SetClientFrame(edict_t *ent)
 		return;
 	}
 
+	/* (armor comes and goes with what is left of it) */
+	H2_SetHeld(ent);
+
+	/* (H2_WeaponThink has him in the weapon's pose) */
+	if (ent->client->weaponstate == WEAPON_FIRING)
+	{
+		ent->s.frame = ent->client->ps.gunframe;
+		return;
+	}
+
 	VectorSet(angles, 0, ent->client->v_angle[YAW], 0);
 	AngleVectors(angles, forward, right, NULL);
 	ahead = ent->velocity[0] * forward[0] + ent->velocity[1] * forward[1];

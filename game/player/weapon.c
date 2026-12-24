@@ -297,6 +297,16 @@ ChangeWeapon(edict_t *ent)
 		return;
 	}
 
+	/* (Corvus holds what he has in his own hands) */
+	if (h2_active)
+	{
+		ent->client->weaponstate = WEAPON_READY;
+		ent->client->ps.gunindex = 0;
+		ent->client->ps.gunframe = 0;
+		H2_SetHeld(ent);
+		return;
+	}
+
 	ent->client->weaponstate = WEAPON_ACTIVATING;
 	ent->client->ps.gunframe = 0;
 	ent->client->ps.gunindex = gi.modelindex(

@@ -1116,6 +1116,9 @@ void CL_AddPacketEntities (frame_t *frame)
 					if (!ent.model)
 						ent.model = cl.baseclientinfo.weaponmodel[0];
 				}
+				/* (Heretic II: the player's own hands, in his skin) */
+				if (i < num_cl_weaponmodels && !strncmp (cl_weaponmodels[i], "w_h2", 4))
+					ent.skin = ci->skin;
 			}
 			//PGM - hack to allow translucent linked models (defender sphere's shell)
 			//		set the high bit 0x80 on modelindex2 to enable translucency
@@ -1137,9 +1140,15 @@ void CL_AddPacketEntities (frame_t *frame)
 		}
 		if (s1->modelindex3)
 		{
+			/* (...and what he wears) */
+			if (!strncmp (cl.configstrings[CS_MODELS+s1->modelindex3], "players/male/a_h2", 17))
+				ent.skin = cl.clientinfo[s1->skinnum & 0xff].skin;
+			else
+				ent.skin = NULL;
 			ent.model = cl.model_draw[s1->modelindex3];
 			V_AddEntity (&ent);
 		}
+		ent.skin = NULL;
 		if (s1->modelindex4)
 		{
 			ent.model = cl.model_draw[s1->modelindex4];

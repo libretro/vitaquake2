@@ -789,6 +789,89 @@ static int dump(const char *kind, const char *in, const char *out)
  * hosted on one is the game on another. */
 unsigned Com_BlockChecksum(void *buffer, int length);
 
+/* A Heretic II model of six vertices and two triangles in five nodes: the
+ * whole of it, and the one node that is a player's armor, with that node's
+ * vertices only. One whose frames are of no size a frame has is none. */
+static int flex_add(byte *to, const char *name, int version, const void *data, int size)
+{
+   memset(to, 0, 32);
+   strcpy((char *)to, name);
+   memcpy(to + 32, &version, 4);
+   memcpy(to + 36, &size, 4);
+   memcpy(to + 40, data, (size_t)size);
+   return 40 + size;
+}
+
+static int flex_make(byte *fm, int framesize)
+{
+   static const short st[12] = { 0, 0, 1, 0, 0, 1, 2, 2, 3, 2, 2, 3 };
+   static const short tris[12] = { 0, 1, 2, 0, 1, 2, 3, 4, 5, 3, 4, 5 };
+   int header[10] = { 4, 4, 0, 0, 6, 6, 2, 22, 2, 5 };
+   int cmds[22], frames[2 * 16];
+   static byte nodes[5 * 516];
+   int i, k, n = 0;
+
+   header[2] = framesize;
+   memset(cmds, 0, sizeof(cmds));
+   memset(frames, 0, sizeof(frames));
+   memset(nodes, 0, sizeof(nodes));
+   for (i = 0; i < 2; i++)
+   {
+      cmds[i * 11] = 3;
+      for (k = 0; k < 3; k++)
+         cmds[i * 11 + 3 + k * 3] = i * 3 + k;
+      for (k = 0; k < 6; k++)
+         ((byte *)&frames[i * 16 + 10 + k])[0] = (byte)(i * 100 + 10 + k);
+   }
+   nodes[0] = 1;                    /* (node 0 has the first triangle, */
+   nodes[514] = 11;
+   nodes[4 * 516] = 2;              /* node 4 the second) */
+   nodes[4 * 516 + 512] = 11;
+   nodes[4 * 516 + 514] = 11;
+   n += flex_add(fm + n, "header", 2, header, sizeof(header));
+   n += flex_add(fm + n, "st coord", 1, st, sizeof(st));
+   n += flex_add(fm + n, "tris", 1, tris, sizeof(tris));
+   n += flex_add(fm + n, "frames", 1, frames, sizeof(frames));
+   n += flex_add(fm + n, "glcmds", 1, cmds, sizeof(cmds));
+   n += flex_add(fm + n, "mesh nodes", 3, nodes, sizeof(nodes));
+   return n;
+}
+
+static void flex(void)
+{
+   static byte fm[8192];
+   dmdl_t *m;
+   int len, size = 0, bad = 1;
+
+   len = flex_make(fm, 64);
+   m = (dmdl_t *)R_FlexToAlias(fm, len, &size, "models/thing/tris.fm");
+   if (m)
+      bad = m->num_xyz != 6 || m->num_tris != 2 || m->framesize != 64 || size != m->ofs_end;
+   free(m);
+   check(!bad, "models: a Heretic II model is read whole");
+
+   bad = 1;
+   m = (dmdl_t *)R_FlexToAlias(fm, len, &size, "players/male/a_h2armor.md2");
+   if (m)
+   {
+      const short *tri = (const short *)((byte *)m + m->ofs_tris);
+      const byte *second = (byte *)m + m->ofs_frames + m->framesize + 40;
+      const int *cmd = (const int *)((byte *)m + m->ofs_glcmds);
+
+      bad = m->num_xyz != 3 || m->num_tris != 1 || m->framesize != 52 || size != m->ofs_end
+         || tri[0] != 0 || tri[1] != 1 || tri[2] != 2
+         || second[0] != 113 || second[4] != 114 || second[8] != 115
+         || cmd[0] != 3 || cmd[3] != 0 || cmd[6] != 1 || cmd[9] != 2;
+   }
+   free(m);
+   check(!bad, "models: what a player wears is its own vertices and no others");
+
+   len = flex_make(fm, 63);
+   m = (dmdl_t *)R_FlexToAlias(fm, len, &size, "players/male/tris.md2");
+   check(!m, "models: frames of an odd size are refused");
+   free(m);
+}
+
 static void checksum(void)
 {
    char text[4] = "abc";
@@ -818,6 +901,7 @@ int main(int argc, char **argv)
    sound_loops();
    sound_limit();
    checksum();
+   flex();
    music(argv[1]);
 
    if (failures)

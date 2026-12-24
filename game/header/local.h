@@ -1110,6 +1110,11 @@ qboolean H2_TextLine(const char *file, int line, char *text, int size, char *sou
 int H2_InitItems(gitem_t *list, int first);
 void H2_HelpMessage(edict_t *ent);
 void H2_SetStats(edict_t *ent);
+void H2_UseWeapon(edict_t *ent, gitem_t *item);
+void H2_WeaponThink(edict_t *ent);
+void H2_WeaponPrecache(void);
+void H2_SetHeld(edict_t *ent);
+void H2_StartKit(gclient_t *client);
 extern const char *h2_statusbar;
 qboolean H2_UseTarget(edict_t *target, edict_t *ent);
 void H2_BreakDie(edict_t *self, edict_t *inflictor, edict_t *attacker, int damage, vec3_t point);

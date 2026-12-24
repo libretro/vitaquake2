@@ -1007,7 +1007,12 @@ SP_worldspawn(edict_t *ent)
 	/* sexed models: THIS ORDER MUST MATCH THE DEFINES IN g_local.h
 	   you can add more, max 19 (pete change)these models are only
 	   loaded in coop or deathmatch. not singleplayer. */
-	if (coop->value || deathmatch->value)
+	if (h2_active)
+	{
+		/* (in this order: what Corvus holds is a number of theirs) */
+		H2_WeaponPrecache();
+	}
+	else if (coop->value || deathmatch->value)
 	{
 		gi.modelindex("#w_blaster.md2");
 		gi.modelindex("#w_shotgun.md2");

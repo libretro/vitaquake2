@@ -233,6 +233,11 @@ def box_map(mode=''):
     """maps/box.bsp: a room of six walls, 256 units a side and 128 high,
     with a player start in it. One empty leaf, a solid one behind each wall
     with the wall's brush, lightmaps that shade from corner to corner."""
+    # (h2shot: Heretic II's room with a wall before the player, to be
+    # broken by what he shoots)
+    shot = mode == 'h2shot'
+    if shot:
+        mode = 'h2base'
     lo, hi = (-128.0, -128.0, -64.0), (128.0, 128.0, 64.0)
     planes = []
 
@@ -394,8 +399,8 @@ def box_map(mode=''):
     # bounds but in none of its solid; or a door's slab through the player
     # where they stand, which opens to well above them)
     panel_model = None
-    if mode in ('cage', 'crush', 'hubload'):
-        slabs = ([((-100.0, -36.0, -64.0), (-28.0, 36.0, -60.0)), ((-100.0, -36.0, 40.0), (-28.0, 36.0, 44.0))]
+    if mode in ('cage', 'crush', 'hubload') or shot:
+        slabs = [((21.0, -60.0, -60.0), (23.0, 60.0, 40.0))] if shot else ([((-100.0, -36.0, -64.0), (-28.0, 36.0, -60.0)), ((-100.0, -36.0, 40.0), (-28.0, 36.0, 44.0))]
                  if mode in ('cage', 'hubload') else [((-80.0, -16.0, -50.0), (-48.0, 16.0, -30.0))])
 
         def slab_tree(blo, bhi):
@@ -451,6 +456,11 @@ def box_map(mode=''):
         entities = entities.replace(b'{\n"classname" "misc_explobox"\n"origin" "40 30 -40"\n}\n',
                                     b'{\n"classname" "obj_barrel"\n"origin" "40 30 -40"\n"skinnum" "1"\n}\n')
         assert b'obj_barrel' in entities
+        if shot:
+            entities = entities.replace(b'{\n"classname" "func_door"\n"model" "*1"\n"angle" "-1"\n"targetname" "lift"\n"lip" "-70"\n}\n',
+                                        b'{\n"classname" "breakable_brush"\n"model" "*1"\n"health" "20"\n"target" "said"\n}\n'
+                                        b'{\n"classname" "trigger_relay"\n"origin" "0 0 0"\n"targetname" "said"\n"message" "2"\n}\n')
+            assert b'breakable_brush' in entities
         # (and a lever before the player, who stands in its trigger: pushed,
         # it breaks the panel, whose breaking says line 2 of levelmsg.txt)
         entities = entities.replace(b'{\n"classname" "func_wall"\n"model" "*1"\n}\n',
@@ -466,7 +476,7 @@ def box_map(mode=''):
                                     b'{\n"classname" "trigger_puzzle"\n"origin" "0 0 0"\n"targetname" "lock"\n"item" "item_puzzle_townkey"\n"target" "opened"\n}\n'
                                     b'{\n"classname" "trigger_relay"\n"origin" "0 0 0"\n"targetname" "opened"\n"message" "3"\n}\n'
                                     b'{\n"classname" "shrine_mana"\n"model" "*1"\n"origin" "-164 0 0"\n}\n')
-        assert b'obj_lever3' in entities
+        assert shot or b'obj_lever3' in entities
     if mode in ('door', 'walk', 'hubload'):
         # (the panel's colours are looked for as they are: nothing burns
         # the player, so nothing tints the view)
@@ -506,7 +516,7 @@ def box_map(mode=''):
 
 def main():
     # (Heretic II's own layout: base/Htic2-0.pak)
-    out = os.path.join(sys.argv[1], 'base' if (len(sys.argv) > 2 and sys.argv[2] == 'h2base') else 'baseq2')
+    out = os.path.join(sys.argv[1], 'base' if (len(sys.argv) > 2 and sys.argv[2] in ('h2base', 'h2shot')) else 'baseq2')
     os.makedirs(out, exist_ok=True)
     palette = []
     for i in range(256):
@@ -553,6 +563,8 @@ def main():
     # (the game runs "d1" once it is up: its attract loop. Here the room,
     # or with "console" as the second argument only the console)
     mode = sys.argv[2] if len(sys.argv) > 2 else ''
+    if mode == 'h2shot':
+        mode = 'h2base'
     # (a "wait" puts the rest of the line off by a frame)
     later = b'w100;w100'
     if mode == 'heavy':

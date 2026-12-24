@@ -244,6 +244,9 @@ static image_t *R_LoadM8 (char *name, imagetype_t type)
 				best = j;
 			}
 		}
+		/* (a sprite is light on black: what is dark is not there) */
+		if (!strncmp (name, "sprites/", 8) && pal[i*3+0] < 56 && pal[i*3+1] < 56 && pal[i*3+2] < 56)
+			best = 255;
 		remap[i] = (byte)best;
 	}
 

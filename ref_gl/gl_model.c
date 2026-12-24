@@ -241,16 +241,11 @@ model_t *Mod_ForName (char *name, qboolean crash)
 	modfilelen = ri.FS_LoadFile (mod->name, (void**)&buf);
 	if (!buf)
 	{
-		/* (Heretic II's models: the name with .fm) */
+		/* (Heretic II's models: the name with .fm, or a part of one) */
 		char	fmname[MAX_QPATH];
-		int		namelen = (int)strlen (mod->name);
 
-		if (namelen > 4 && namelen < MAX_QPATH && !strcmp (mod->name + namelen - 4, ".md2"))
-		{
-			strcpy (fmname, mod->name);
-			strcpy (fmname + namelen - 3, "fm");
+		if (R_FlexFileName (mod->name, fmname))
 			modfilelen = ri.FS_LoadFile (fmname, (void **)&buf);
-		}
 	}
 	if (!buf)
 	{
@@ -264,7 +259,7 @@ model_t *Mod_ForName (char *name, qboolean crash)
 	filebuf = buf;
 	if (R_IsFlexModel (buf, modfilelen))
 	{
-		flex = R_FlexToAlias (buf, modfilelen, &flexlen, R_FlexNodes (mod->name));
+		flex = R_FlexToAlias (buf, modfilelen, &flexlen, mod->name);
 		if (!flex)
 		{
 			ri.FS_FreeFile (filebuf);
@@ -1369,6 +1364,7 @@ static void Mod_LoadSpriteModel (model_t *mod, void *buffer)
 		sprout->frames[i].origin_x = LittleLong (sprin->frames[i].origin_x);
 		sprout->frames[i].origin_y = LittleLong (sprin->frames[i].origin_y);
 		memcpy (sprout->frames[i].name, sprin->frames[i].name, MAX_SKINNAME);
+		R_SpriteImageName (sprout->frames[i].name);
 		mod->skins[i] = GL_FindImage (sprout->frames[i].name,
 			it_sprite, false);
 	}

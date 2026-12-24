@@ -18,8 +18,10 @@ qboolean R_IsFlexModel (const void *buf, int len);
  * game that has no pics/colormap.pcx */
 void R_SynthPalette (byte *pal);
 byte *R_SynthColormap (const byte *pal);
-void *R_FlexToAlias (const void *in, int len, int *outlen, unsigned nodes);
+void *R_FlexToAlias (const void *in, int len, int *outlen, const char *name);
 unsigned R_FlexNodes (const char *name);
+qboolean R_FlexFileName (const char *name, char *out);
+void R_SpriteImageName (char *name);
 
 /* Names an image was looked for under and not found, so that asking again
  * (the HUD asks every frame) does not go back to the file system.
