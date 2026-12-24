@@ -545,7 +545,9 @@ linux() {
       RHITEST_VERBOSE=1 "$WORK/host_soft" "$CORE" "$WORK/h2base/base/Htic2-0.pak" 120 960x544 960 544 > "$WORK/log.txt" 2>&1 || { tail -5 "$WORK/log.txt"; return 1; }
       grep -a -q "game module base " "$WORK/log.txt" || { echo "the game was not taken for Heretic II"; return 1; }
       grep -a -q "Added packfile .*Htic2-0.pak" "$WORK/log.txt" || { echo "Htic2-0.pak was not loaded"; return 1; }
-      grep -a -q "models/objects/barrels/tris.md2" "$WORK/log.txt" || { echo "the level was not loaded"; return 1; }
+      grep -a -q "models/weapons/v_blast/tris.md2\|models/objects/barrel/normal/tris.fm" "$WORK/log.txt" || { echo "the level was not loaded"; return 1; }
+      grep -a -q "models/objects/barrel/normal/tris.fm" "$WORK/log.txt" || { echo "the level's barrel (obj_barrel) is not there"; return 1; }
+      grep -a "doesn't have a spawn function" "$WORK/log.txt" && return 1
       grep -a "ERROR\|is not a model\|is not a texture" "$WORK/log.txt" && return 1
       return 0
    }

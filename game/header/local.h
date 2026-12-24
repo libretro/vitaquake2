@@ -345,6 +345,7 @@ typedef struct
 	char *nextmap;
 
 	int lip;
+	int skinnum; /* (Heretic II: the skin a level names for a model) */
 	int distance;
 	int height;
 	char *noise;
@@ -1092,5 +1093,6 @@ struct edict_s
 extern qboolean h2_active;
 void H2_Init(void);
 void H2_SetClientFrame(edict_t *ent);
+qboolean H2_SpawnProp(edict_t *ent);
 
 #endif /* GAME_LOCAL_H */

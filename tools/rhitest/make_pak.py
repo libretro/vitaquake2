@@ -445,6 +445,12 @@ def box_map(mode=''):
                                         b'"targetname" "lift"\n"lip" "-70"\n"speed" "20"\n"wait" "-1"\n"dmg" "20"\n}\n'
                                         b'{\n"classname" "trigger_always"\n"origin" "0 0 0"\n"target" "lift"\n"delay" "1"\n}\n')
             assert b'trigger_always' in entities
+    if mode == 'h2base':
+        # (a thing of Heretic II's in the room: a barrel, by the game's
+        # name for one and in its second skin)
+        entities = entities.replace(b'{\n"classname" "misc_explobox"\n"origin" "40 30 -40"\n}\n',
+                                    b'{\n"classname" "obj_barrel"\n"origin" "40 30 -40"\n"skinnum" "1"\n}\n')
+        assert b'obj_barrel' in entities
     if mode in ('door', 'walk', 'hubload'):
         # (the panel's colours are looked for as they are: nothing burns
         # the player, so nothing tints the view)
@@ -652,6 +658,7 @@ def main():
         # (the player's own model and skin, by the names the game asks for
         # them: seen from behind, it is in the picture)
         files['players/male/tris.md2'] = files['models/objects/barrels/tris.md2']
+        files['models/objects/barrel/normal/tris.fm'] = files['models/objects/barrels/tris.md2']
         files['players/male/Corvus.m8'] = files['models/objects/barrels/skin.m8']
         files['players/male/Corvus_i.m8'] = files['models/objects/barrels/skin.m8']
         # (and as the game itself is laid out: no palette or colour map, the

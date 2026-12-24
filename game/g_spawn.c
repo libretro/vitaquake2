@@ -320,6 +320,12 @@ ED_CallSpawn(edict_t *ent)
 		}
 	}
 
+	/* (Heretic II's furnishings) */
+	if (h2_active && H2_SpawnProp(ent))
+	{
+		return;
+	}
+
 	gi.dprintf("%s doesn't have a spawn function\n", ent->classname);
 }
 

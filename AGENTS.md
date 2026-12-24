@@ -490,10 +490,13 @@ above the player's shoulders as far as the level lets it
 (`CL_CalcViewValues`). What is Heretic II's own in the game is in
 `game/heretic2/`, used when `h2_active`: Corvus's frames are his model's
 (`H2_SetClientFrame`; the ranges are the model's frame names), and he
-has none of the marine's weapons. `base` is run by the base game's module
-for now: the levels load and can be walked as Corvus, and nothing else of
-Heretic II's own game (its entities, weapons, effects, scripts) is there
-yet.
+has none of the marine's weapons. A level's furnishings - its `obj_` and
+`light_` classes - are models standing where the level put them
+(`H2_SpawnProp`, a table of class, model and the model's own size; a
+class with no spawn function is looked for there). `base` is run by the base game's module
+for now: the levels load, furnished, and can be walked as Corvus, and
+nothing else of Heretic II's own game (its monsters, items, weapons,
+effects, scripts) is there yet.
 A function called with no declaration in sight returns an `int`: the
 colour map's pointer came back cut in half that way. CI builds with
 `-Werror=implicit-function-declaration`.

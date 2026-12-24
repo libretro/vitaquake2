@@ -90,6 +90,7 @@
 {"currentmove", FOFS(monsterinfo.currentmove), F_MMOVE, FFL_NOSPAWN},
 {"endfunc", FOFS(moveinfo.endfunc), F_FUNCTION, FFL_NOSPAWN},
 {"lip", STOFS(lip), F_INT, FFL_SPAWNTEMP},
+{"skinnum", STOFS(skinnum), F_INT, FFL_SPAWNTEMP},
 {"distance", STOFS(distance), F_INT, FFL_SPAWNTEMP},
 {"height", STOFS(height), F_INT, FFL_SPAWNTEMP},
 {"noise", STOFS(noise), F_LSTRING, FFL_SPAWNTEMP},
