@@ -21,6 +21,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 // texture (used for Alias models)
 
 #include "r_local.h"
+#include <retro_inline.h>
 
 int	rand1k[] = {
 #include "rand1k.h"
@@ -85,6 +86,23 @@ edgetable	edgetables[12] = {
 // FIXME: some of these can become statics
 int				a_sstepxfrac, a_tstepxfrac, r_lstepx, a_ststepxwhole;
 int				r_sstepx, r_tstepx, r_lstepy, r_sstepy, r_tstepy;
+
+/*
+ * A span is stepped along from its triangle's plane, and at a triangle's
+ * edge that is up to a pixel outside of it: a pixel of a small model is
+ * many texels, and those may be before the skin or behind it.
+ */
+static INLINE byte R_Texel (const byte *at)
+{
+	const byte	*skin = (const byte *)r_affinetridesc.pskin;
+	int			size = r_affinetridesc.skinwidth * r_affinetridesc.skinheight;
+	ptrdiff_t	offset = at - skin;
+
+	if ((size_t)offset < (size_t)size)
+		return *at;
+	return (offset < 0) ? skin[0] : skin[size - 1];
+}
+#define TEXEL(at) R_Texel (at)
 
 /* a + b * c as the edge steps want it: a sliver of a triangle has
  * gradients whose products do not fit an int, and what is drawn of it
@@ -523,7 +541,7 @@ void R_PolysetDrawThreshSpans8 (spanpackage_t *pspanpackage)
 
 					if (rand1k[rand1k_index] <= r_affinetridesc.vis_thresh)
 					{
-						*lpdest = ((byte *)vid.colormap)[*lptex + (llight & 0xFF00)];
+						*lpdest = ((byte *)vid.colormap)[TEXEL (lptex) + (llight & 0xFF00)];
 						*lpz = lzi >> 16;
 					}
 				}
@@ -594,7 +612,7 @@ void R_PolysetDrawSpans8_33( spanpackage_t *pspanpackage)
 			{
 				if ((lzi >> 16) >= *lpz)
 				{
-					int temp = vid.colormap[*lptex + ( llight & 0xFF00 )];
+					int temp = vid.colormap[TEXEL (lptex) + ( llight & 0xFF00 )];
 
 					*lpdest = vid.alphamap[temp+ *lpdest*256];
 				}
@@ -702,7 +720,7 @@ void R_PolysetDrawSpans8_66(spanpackage_t *pspanpackage)
 			{
 				if ((lzi >> 16) >= *lpz)
 				{
-					int temp = vid.colormap[*lptex + ( llight & 0xFF00 )];
+					int temp = vid.colormap[TEXEL (lptex) + ( llight & 0xFF00 )];
 
 					*lpdest = vid.alphamap[temp*256 + *lpdest];
 					*lpz = lzi >> 16;
@@ -814,9 +832,9 @@ void R_PolysetDrawSpans8_Opaque (spanpackage_t *pspanpackage)
 				{
 //PGM
 					if(r_refsoft_newrefdef.rdflags & RDF_IRGOGGLES && refsoft_currententity->flags & RF_IR_VISIBLE)
-						*lpdest = ((byte *)vid.colormap)[irtable[*lptex]];
+						*lpdest = ((byte *)vid.colormap)[irtable[TEXEL (lptex)]];
 					else
-					*lpdest = ((byte *)vid.colormap)[*lptex + (llight & 0xFF00)];
+					*lpdest = ((byte *)vid.colormap)[TEXEL (lptex) + (llight & 0xFF00)];
 //PGM
 					*lpz = lzi >> 16;
 				}

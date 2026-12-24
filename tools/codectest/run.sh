@@ -23,6 +23,9 @@ ${CC:-cc} -O2 -g $CFLAGS -D__LIBRETRO__ $INC $SRC -o "$T/codectest" -lm
 # (the software renderer's polygon code, by itself: polytest.c)
 ${CC:-cc} -O2 -g $CFLAGS -D__LIBRETRO__ $INC tools/codectest/polytest.c -o "$T/polytest" -lm
 "$T/polytest"
+# (...and what its models are drawn with: skintest.c)
+${CC:-cc} -O2 -g $CFLAGS -D__LIBRETRO__ $INC tools/codectest/skintest.c -o "$T/skintest" -lm
+"$T/skintest"
 
 MINGW=${MINGW:-x86_64-w64-mingw32-gcc}
 WINE=${WINE:-}
