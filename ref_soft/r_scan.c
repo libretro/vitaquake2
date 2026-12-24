@@ -1008,16 +1008,15 @@ D_DrawZSpans
 */
 void D_DrawZSpans (espan_t *pspan)
 {
-	int				count, doublecount, izistep;
-	int				izi;
+	int				count, doublecount;
+	uint32_t		izi, izistep;
 	short			*pdest;
 	uint32_t		ltemp;
-	float			zi;
+	float			zi, zend;
 	float			du, dv;
 
-// FIXME: check for clamping/range problems
-// we count on FP exceptions being turned off to avoid range problems
-	izistep = (int)(d_zistepu * 0x8000 * 0x10000);
+	/* (used by the spans whose both ends are in range: so is its step) */
+	izistep = (uint32_t)(int32_t)((d_zistepu > -1.0f && d_zistepu < 1.0f) ? d_zistepu * 0x8000 * 0x10000 : 0);
 
 	do
 	{
@@ -1030,12 +1029,23 @@ void D_DrawZSpans (espan_t *pspan)
 		dv = (float)pspan->v;
 
 		zi = d_ziorigin + dv*d_zistepv + du*d_zistepu;
-	// we count on FP exceptions being turned off to avoid range problems
-		izi = (int)(zi * 0x8000 * 0x10000);
+		zend = zi + (count - 1) * d_zistepu;
+
+		/* A surface less than a unit from the eye is nearer than the
+		 * buffer can say: it is as near as it can, and not wrapped
+		 * round to the far side. */
+		if (!(zi > -0.999f && zi < 0.999f && zend > -0.999f && zend < 0.999f))
+		{
+			for (; count > 0; count--, zi += d_zistepu)
+				*pdest++ = (zi >= 0.999f) ? 0x7fff : (zi > 0.0f) ? (short)(zi * 0x8000) : 0;
+			continue;
+		}
+
+		izi = (uint32_t)(int32_t)(zi * 0x8000 * 0x10000);
 
 		if ((uintptr_t)pdest & 0x02)
 		{
-			*pdest++ = (short)(izi >> 16);
+			*pdest++ = (short)((int32_t)izi >> 16);
 			izi += izistep;
 			count--;
 		}
@@ -1044,7 +1054,7 @@ void D_DrawZSpans (espan_t *pspan)
 		{
 			do
 			{
-				ltemp = izi >> 16;
+				ltemp = (uint32_t)((int32_t)izi >> 16);
 				izi += izistep;
 				ltemp |= izi & 0xFFFF0000;
 				izi += izistep;
@@ -1054,7 +1064,7 @@ void D_DrawZSpans (espan_t *pspan)
 		}
 
 		if (count & 1)
-			*pdest = (short)(izi >> 16);
+			*pdest = (short)((int32_t)izi >> 16);
 
 	} while ((pspan = pspan->pnext) != NULL);
 }
