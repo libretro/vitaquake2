@@ -44,6 +44,6 @@ SF_Init(void)
 qboolean
 SF_Spawn(edict_t *ent)
 {
-	return SF_SpawnProp(ent) || SF_SpawnItem(ent) || SF_SpawnWorld(ent);
+	return SF_SpawnProp(ent) || SF_SpawnPerson(ent) || SF_SpawnItem(ent) || SF_SpawnWorld(ent);
 }
 

@@ -603,6 +603,10 @@ void R_AliasSetupLighting (void)
 	}
 
 	j = (light[0] + light[1] + light[2])*0.3333*255;
+	/* (Soldier of Fortune's levels are lit for a renderer that makes what
+	 * stands in them brighter than the walls) */
+	if (refsoft_currentmodel->type == mod_ghoul)
+		j = j > 85 ? 255 : j*3;
 
 	lighting.ambientlight = j;
 	lighting.shadelight = j;
@@ -783,7 +787,7 @@ static void R_AliasDrawGhoulPiece (const rghoul_t *r, int piece)
 		image_t					*image;
 		float					a = alpha * m->opacity;
 
-		if (!R_GhoulSeen (r, piece, s->mesh, frame) || a < 0.05f)
+		if (!R_GhoulSeen (r, piece, s->mesh, frame, refsoft_currententity->skinnum) || a < 0.05f)
 			continue;
 		image = R_GhoulImage (r, piece, s->material, frame, refsoft_currententity->skinnum);
 		if (image)

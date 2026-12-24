@@ -563,3 +563,20 @@ colour map's pointer came back cut in half that way. CI builds with
 `tools/rhitest/run.sh` draws the room from a pack of these (`make_pak.py
 h2`, and `h2base` in the game's own layout) and holds it to the room's own picture on OpenGL, Vulkan and in
 software.
+
+## Soldier of Fortune's files
+
+Its levels are brought to Quake II's version as they are loaded
+(`qcommon/bsp46.c`). Its models (`.ghb`) are read by `qcommon/ghoul.c`, one
+copy for the game, the client and the renderers; what is put together of
+several is a kit (`ghoulkit.c`), and somebody of the people is one as well
+(`ghoulpeople.c`: his parts, skins, clothes and weapon, by the names in his
+level's model). `ref_common/r_ghoul.c` has a kit's pictures and poses it.
+
+What is its own in the game is in `game/soldier/`, used when `sof_active`.
+A weapon or a person does what a sequence of his model's says, when it says
+it (`GhoulKit_Event`), and a step is as long as the model's
+(`GhoulKit_Step`). A shot at somebody is tried against his body as it stands
+(`GhoulKit_Hit`): it can go past him. Everything somebody may need - sounds,
+his weapon as an item and in the hand - is loaded with the level
+(`SF_PrecachePerson`), and nothing in play.

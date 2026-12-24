@@ -48,6 +48,15 @@ qboolean GhoulKit_IsName (const char *name)
 		&& (strchr (name, ':') || (len > 10 && !Q_stricmp ((char *)name + len - 4, ".ghb")));
 }
 
+/* (who has a model's corners worked out has them here until the next does) */
+float	ghoul_xyz[GHOUL_MAX_CORNERS][3];
+float	ghoul_normal[GHOUL_MAX_CORNERS][3];
+
+static qboolean IsPerson (const char *name)
+{
+	return !Q_strncasecmp ((char *)name, "ghoul/enemy/", 12) && strchr (name, ':');
+}
+
 qboolean GhoulKit_Open (ghoulkit_t *k, const char *name)
 {
 	char			dir[MAX_QPATH], path[MAX_QPATH*2], words[3][GHOUL_NAME*2];
@@ -58,7 +67,9 @@ qboolean GhoulKit_Open (ghoulkit_t *k, const char *name)
 
 	memset (k, 0, sizeof(*k));
 	k->numpieces = 1;
-	k->pieces[0].host = k->pieces[0].own = -1;
+	k->pieces[0].host = k->pieces[0].own = k->ground = -1;
+	for (i=0 ; i<GHOUL_PIECES ; i++)
+		k->pieces[i].scale = 1;
 	/* (people, and what is held before one, look along -y) */
 	k->turned = !Q_strncasecmp ((char *)name, "ghoul/weapon/", 13) || !Q_strncasecmp ((char *)name, "ghoul/enemy/", 12);
 	k->scale = Q_strncasecmp ((char *)name, "ghoul/weapon/inview/", 20) ? 1.0f : 4.0f;
@@ -67,6 +78,8 @@ qboolean GhoulKit_Open (ghoulkit_t *k, const char *name)
 		k->pieces[0].g = Ghoul_Load (name);
 		return k->pieces[0].g != NULL;
 	}
+	if (IsPerson (name))
+		return GhoulKit_OpenPerson (k, name);
 	for (i=0 ; i<(int)(sizeof(kits)/sizeof(kits[0])) ; i++)
 		if (!Q_stricmp ((char *)kits[i].name, (char *)colon + 1))
 			def = &kits[i];
@@ -143,15 +156,20 @@ qboolean GhoulKit_Place (const ghoulkit_t *k, int piece, int frame, float m[4][3
 		/* (into its own node's space, which is the host's there) */
 		for (i=0 ; i<3 ; i++)
 			for (j=0 ; j<3 ; j++)
-				m[i][j] = o[0][i]*h[0][j] + o[1][i]*h[1][j] + o[2][i]*h[2][j];
+				m[i][j] = (o[0][i]*h[0][j] + o[1][i]*h[1][j] + o[2][i]*h[2][j])*p->scale;
 		for (i=0 ; i<3 ; i++)
-			at[i] = DotProduct (o[3], o[i]);
+			at[i] = DotProduct (o[3], o[i])*p->scale;
 		for (j=0 ; j<3 ; j++)
 			m[3][j] = h[3][j] - at[0]*h[0][j] - at[1]*h[1][j] - at[2]*h[2][j];
 	}
 	if (k->turned)
 		for (i=0 ; i<4 ; i++)
 			kit_turn (m[i]);
+	if (k->ground >= 0)
+	{
+		Ghoul_NodeMatrix (k->pieces[0].g, &k->pieces[0].g->nodes[k->ground], frame, h);
+		m[3][2] += PERSON_FEET - h[3][2];
+	}
 	return true;
 }
 
@@ -213,6 +231,8 @@ static const ghoul_t *GhoulKit_First (const char *name)
 {
 	ghoulkit_t	k;
 
+	if (IsPerson (name))
+		return GhoulKit_PersonBody (name);
 	return GhoulKit_Open (&k, name) ? k.pieces[0].g : NULL;
 }
 
@@ -249,4 +269,120 @@ qboolean GhoulKit_Event (const char *name, int sequence, int n, float *ms, const
 	*type = e->type;
 	*what = e->what;
 	return true;
+}
+
+/* how far a person's movement brings him on in a frame: ahead, to the left */
+qboolean GhoulKit_Step (const char *name, int frame, float *step)
+{
+	const ghoul_t	*g = GhoulKit_First (name);
+	int				i, n = g ? Ghoul_FindNode (g, "QUAKE_ORIGIN") : -1;
+	float			now[4][3], old[4][3];
+
+	step[0] = step[1] = 0;
+	if (n < 0 || frame < 0)
+		return false;
+	for (i=0 ; i<g->numseqs ; i++)
+	{
+		const ghoulseq_t	*s = &g->seqs[i];
+
+		if (frame < s->first || frame >= s->first + s->count)
+			continue;
+		if (s->count < 2)
+			return true;
+		/* (the first is as far from the last as the second from it) */
+		if (frame == s->first)
+			frame++;
+		Ghoul_NodeMatrix (g, &g->nodes[n], frame, now);
+		Ghoul_NodeMatrix (g, &g->nodes[n], frame - 1, old);
+		step[0] = old[3][1] - now[3][1];
+		step[1] = now[3][0] - old[3][0];
+		return true;
+	}
+	return false;
+}
+
+/*
+=================
+GhoulKit_Hit
+
+Which part of somebody a line goes into first, and how far along it that
+is (0 to 1): NULL, it goes past him. The line is in his model's space.
+=================
+*/
+const char *GhoulKit_Hit (const char *name, int frame, const float *start, const float *end, float *at)
+{
+	static ghoulkit_t	k;
+	const ghoul_t		*g;
+	const byte			*off;
+	const char			*part = NULL;
+	float				place[4][3], from[3], dir[3], v[3], a[3], b[3], p[3], q[3], t[3];
+	float				det, u, w, d;
+	int					i, j, n, mesh;
+
+	/* (of a person, his body and what is not of it is all that matters) */
+	if (IsPerson (name) && (off = GhoulKit_PersonOff (name)) != NULL)
+	{
+		memset (&k, 0, sizeof(k));
+		k.pieces[0].g = GhoulKit_PersonBody (name);
+		k.pieces[0].host = k.pieces[0].own = -1;
+		k.scale = 1;
+		k.turned = true;
+		if (!k.pieces[0].g)
+			return NULL;
+		k.ground = Ghoul_FindNode (k.pieces[0].g, "QUAKE_GROUND");
+		memcpy (k.off, off, sizeof(k.off));
+	}
+	else if (!GhoulKit_Open (&k, name))
+		return NULL;
+	g = k.pieces[0].g;
+	if (frame < 0 || frame >= g->numframes || !GhoulKit_Place (&k, 0, frame, place))
+		return NULL;
+	VectorSubtract (start, place[3], v);
+	VectorSubtract (end, start, a);
+	for (i=0 ; i<3 ; i++)
+	{
+		from[i] = DotProduct (v, place[i]);
+		dir[i] = DotProduct (a, place[i]);
+	}
+	Ghoul_Corners (g, frame, frame, 0, ghoul_xyz, ghoul_normal);
+	*at = 1;
+	for (i=0 ; i<g->numsurfs ; i++)
+	{
+		const unsigned short	*index = g->indexes + g->surfs[i].firstindex;
+
+		mesh = g->surfs[i].mesh;
+		if (mesh < (int)sizeof(k.off)*8 && (k.off[mesh >> 3] & (1 << (mesh & 7))))
+			continue;
+		if (!Ghoul_Seen (g, &g->meshes[mesh], frame))
+			continue;
+		for (n=0 ; n+2<g->surfs[i].numindexes ; n+=3, index+=3)
+		{
+			const float	*c = ghoul_xyz[index[0]];
+
+			for (j=0 ; j<3 ; j++)
+			{
+				a[j] = ghoul_xyz[index[1]][j] - c[j];
+				b[j] = ghoul_xyz[index[2]][j] - c[j];
+				t[j] = from[j] - c[j];
+			}
+			CrossProduct (dir, b, p);
+			det = DotProduct (a, p);
+			if (det > -0.0001f && det < 0.0001f)
+				continue;
+			u = DotProduct (t, p) / det;
+			if (u < 0 || u > 1)
+				continue;
+			CrossProduct (t, a, q);
+			w = DotProduct (dir, q) / det;
+			if (w < 0 || u + w > 1)
+				continue;
+			d = DotProduct (b, q) / det;
+			if (d >= 0 && d < *at)
+			{
+				*at = d;
+				part = g->meshes[mesh].name;
+			}
+		}
+	}
+	return part;
 }

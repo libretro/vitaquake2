@@ -1135,6 +1135,16 @@ extern void SF_BreakUse ( edict_t * self , edict_t * other , edict_t * activator
 extern void SF_KeyUse ( edict_t * self , edict_t * other , edict_t * activator ) ;
 extern void SF_HealUse ( edict_t * self , edict_t * other , edict_t * activator ) ;
 extern void SF_PropThink ( edict_t * self ) ;
+extern void SF_PersonStart ( edict_t * self ) ;
+extern void SF_PersonThink ( edict_t * self ) ;
+extern void SF_PersonStand ( edict_t * self ) ;
+extern void SF_PersonWalk ( edict_t * self ) ;
+extern void SF_PersonRun ( edict_t * self ) ;
+extern void SF_PersonAttack ( edict_t * self ) ;
+extern qboolean SF_PersonCheck ( edict_t * self ) ;
+extern void SF_PersonUse ( edict_t * self , edict_t * other , edict_t * activator ) ;
+extern void SF_PersonPain ( edict_t * self , edict_t * other , float kick , int damage ) ;
+extern void SF_PersonDie ( edict_t * self , edict_t * inflictor , edict_t * attacker , int damage , vec3_t point ) ;
 extern void H2_NateThink ( edict_t * self ) ;
 extern void H2_NatePain ( edict_t * self , edict_t * other , float kick , int damage ) ;
 extern void H2_NateDie ( edict_t * self , edict_t * inflictor , edict_t * attacker , int damage , vec3_t point ) ;

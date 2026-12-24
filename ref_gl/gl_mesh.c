@@ -509,7 +509,7 @@ static void GL_DrawGhoul (const rghoul_t *r, int piece, float backlerp)
 		float					a = alpha * m->opacity;
 		qboolean				blend;
 
-		if (!R_GhoulSeen (r, piece, s->mesh, frame) || a <= 0)
+		if (!R_GhoulSeen (r, piece, s->mesh, frame, currententity->skinnum) || a <= 0)
 			continue;
 		image = R_GhoulImage (r, piece, s->material, frame, currententity->skinnum);
 		for (j=0 ; j<3 ; j++)

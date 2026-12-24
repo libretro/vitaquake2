@@ -907,8 +907,12 @@ void SCR_TouchPics (void)
 		for (j=0 ; j<11 ; j++)
 			re.RegisterPic (sb_nums[i][j]);
 	if (cl.sof)
+	{
 		for (i=0 ; i<10 ; i++)
 			re.RegisterPic (va("no_%d", i));
+		re.RegisterPic ("frame_health");
+		re.RegisterPic ("frame_bottom");
+	}
 
 	if (crosshair->value)
 	{

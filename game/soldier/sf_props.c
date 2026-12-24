@@ -162,9 +162,6 @@ static const sf_prop_t sf_props[] = {
 	{ NULL, NULL }
 };
 
-/* server/sv_init.c */
-int SV_GhoulIndex(char *name);
-
 qboolean
 SF_ModelSize(const char *name, float *mins, float *maxs, int *frames, float *ms)
 {

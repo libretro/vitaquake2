@@ -113,7 +113,7 @@ SF_Pickup(edict_t *ent, edict_t *other)
 
 			if (*have)
 			{
-				return false;
+				return (ent->spawnflags & DROPPED_ITEM) && SF_TakeRounds(client, ent->item);
 			}
 
 			*have = 1;
@@ -184,6 +184,13 @@ void
 SF_ItemThink(edict_t *self)
 {
 	SF_StartItem(self);
+
+	/* (what somebody lost is not there for ever) */
+	if (self->spawnflags & DROPPED_ITEM)
+	{
+		self->think = G_FreeEdict;
+		self->nextthink = level.time + 60;
+	}
 }
 
 qboolean
@@ -212,7 +219,12 @@ SF_SpawnItem(edict_t *ent)
 		return true;
 	}
 
-	SF_PrecacheWeapon(item);
+	/* (somebody's who had it from the start is loaded) */
+	if (!(ent->spawnflags & DROPPED_ITEM))
+	{
+		SF_PrecacheWeapon(item);
+	}
+
 	gi.soundindex(item->pickup_sound);
 	SF_SetModel(ent, item->world_model);
 	ent->s.skinnum = SF_BoxSkin(ent->classname);

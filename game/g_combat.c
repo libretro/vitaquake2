@@ -410,6 +410,12 @@ M_ReactToDamage(edict_t *targ, edict_t *attacker)
 		return;
 	}
 
+	/* (nobody of Soldier of Fortune's means his own) */
+	if (sof_active && SF_SameSide(targ, attacker))
+	{
+		return;
+	}
+
 	/* if we are a good guy monster and our attacker is a player
 	   or another good guy, do not get mad at them */
 	if (targ->monsterinfo.aiflags & AI_GOOD_GUY)

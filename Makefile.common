@@ -72,6 +72,7 @@ QCOMMON = \
 	$(CORE_DIR)/qcommon/bsp46.c \
 	$(CORE_DIR)/qcommon/ghoul.c \
 	$(CORE_DIR)/qcommon/ghoulkit.c \
+	$(CORE_DIR)/qcommon/ghoulpeople.c \
 	$(CORE_DIR)/qcommon/cmodel.c \
 	$(CORE_DIR)/qcommon/common.c \
 	$(CORE_DIR)/qcommon/crc.c \

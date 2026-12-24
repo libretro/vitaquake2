@@ -35,8 +35,8 @@ struct image_s *R_GhoulImage (const rghoul_t *r, int piece, int material, int fr
  * viewer (there too): the frame it is in itself is returned, and they are
  * there until the next one is asked for */
 int R_GhoulPose (const rghoul_t *r, int piece, int frame, int oldframe, float backlerp, const float *viewer);
-extern float	r_ghoulxyz[GHOUL_MAX_CORNERS][3];
-extern float	r_ghoulnormal[GHOUL_MAX_CORNERS][3];
+#define r_ghoulxyz		ghoul_xyz
+#define r_ghoulnormal	ghoul_normal
 
 /* What is held is made for a view of 95 degrees across and three quarters of
  * that high: how much smaller it is drawn in one that is less high (1 or
@@ -44,6 +44,6 @@ extern float	r_ghoulnormal[GHOUL_MAX_CORNERS][3];
 float R_GhoulGunScale (float fov_y);
 
 /* is a mesh of it to be drawn */
-qboolean R_GhoulSeen (const rghoul_t *r, int piece, int mesh, int frame);
+qboolean R_GhoulSeen (const rghoul_t *r, int piece, int mesh, int frame, int skin);
 
 #endif

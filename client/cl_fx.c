@@ -272,6 +272,13 @@ void CL_ParseMuzzleFlash (void)
 	else
 		volume = 1;
 
+	/* (Soldier of Fortune's game has told of the sound) */
+	if (cl.sof)
+	{
+		VectorSet (dl->color, 1, 0.8f, 0.4f);
+		return;
+	}
+
 	switch (weapon)
 	{
 	case MZ_BLASTER:

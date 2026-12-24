@@ -1,0 +1,1736 @@
+/*
+ * This file is part of vitaQuakeII and is distributed under the terms of
+ * the GNU General Public License, version 2 or later (see LICENSE).
+ */
+
+/* Soldier of Fortune: the people. They look for, follow and lose whom they
+ * are after as the base game's monsters do (g_ai.c); what they do meanwhile
+ * is a sequence of their model's, which also says when a shot is and how far
+ * a step brings them on. */
+
+#include "../header/local.h"
+#include "sf_models.h"
+
+/* qcommon/ghoulkit.c */
+int GhoulKit_Sequence(const char *name, const char *sequence, int *first,
+		int *count, float *ms);
+qboolean GhoulKit_SequenceAt(const char *name, int sequence, int *first,
+		int *count, float *ms);
+qboolean GhoulKit_Event(const char *name, int sequence, int n, float *ms,
+		const char **type, const char **what);
+qboolean GhoulKit_Step(const char *name, int frame, float *step);
+const char *GhoulKit_Hit(const char *name, int frame, const float *start,
+		const float *end, float *at);
+
+/* (the skin's: ghoulkit.h) */
+#define SKIN_NOWEAPON 1
+#define SKIN_DEAD 2
+#define SKIN_PAIN 4
+
+enum { ARMS_NONE, ARMS_PISTOL, ARMS_AUTO, ARMS_RIFLE, ARMS_SNIPER, ARMS_SHOTGUN, ARMS_LAUNCHER, ARMS_KINDS };
+
+typedef struct
+{
+	const char *classname; /* what of it is left */
+	int kind;
+	int clip, damage;
+	float spread, delay, range;
+	int burst; /* so often is its sequence played, at most */
+	const char *noise;
+} sf_arm_t;
+
+enum { W_NONE, W_PISTOL1, W_PISTOL2, W_MPISTOL, W_ASSAULT, W_SNIPER, W_SLUGGER, W_SHOTGUN, W_MGUN, W_ROCKET, W_MPG, W_FLAME };
+
+static const sf_arm_t sf_arms[] = {
+	{ NULL, ARMS_NONE, 0, 0, 0, 0, 0, 0, NULL },
+	{ "item_weapon_pistol1", ARMS_PISTOL, 18, 45, 0.1f, 0.8f, 1000, 3, "weapons/gpistol/fire.wav" },
+	{ "item_weapon_pistol2", ARMS_PISTOL, 9, 120, 0.1f, 1.5f, 1000, 1, "weapons/dpistol/fire.wav" },
+	{ "item_weapon_machinepistol", ARMS_AUTO, 33, 40, 0.3f, 0.6f, 900, 1, "weapons/ipistol/fire.wav" },
+	{ "item_weapon_assault_rifle", ARMS_RIFLE, 40, 45, 0.25f, 0.5f, 1200, 4, "weapons/assault/fire.wav" },
+	{ "item_weapon_sniper_rifle", ARMS_SNIPER, 6, 80, 0.02f, 2.5f, 3000, 1, "weapons/sniper/fire.wav" },
+	{ "item_weapon_autoshotgun", ARMS_SHOTGUN, 10, 80, 0.1f, 1, 900, 1, "weapons/autoshot/fire.wav" },
+	{ "item_weapon_shotgun", ARMS_SHOTGUN, 8, 40, 0.1f, 2, 600, 1, "weapons/shotgun/fire.wav" },
+	{ "item_weapon_machinegun", ARMS_RIFLE, 30, 100, 0.2f, 1, 1200, 3, "weapons/mgun/fire.wav" },
+	{ "item_weapon_rocketlauncher", ARMS_LAUNCHER, 4, 60, 0.02f, 4, 1600, 1, "weapons/rocket/fire.wav" },
+	{ NULL, ARMS_SHOTGUN, 100, 100, 0.02f, 5, 900, 1, "weapons/mpg/altfire.wav" },
+	{ NULL, ARMS_RIFLE, 100, 15, 0.1f, 0.2f, 260, 4, "weapons/flamegun/fire.wav" }
+};
+
+/* what they do with each kind, the first there is */
+static const char *moves_stand[ARMS_KINDS] = {
+	"STD_ISTAND_N_A_N STD_IALERT_N_P_N STD_ISTAND_N_MRS_2",
+	"STD_IALERT_N_P_N STD_ISTAND_N_A_N STD_A_FWD_P_2 STD_A_FWD_P_CB",
+	"STD_IALERT_N_P_N STD_A_FWD_P_2 STD_ISTAND_N_A_N",
+	"STD_ISTAND_N_MRS_2 STD_IALERT_N_MRS_2 STD_A_FWD_MS_2 STD_ISTAND_N_A_N",
+	"STD_ISTAND_N_MRS_2 STD_IALERT_N_MRS_2 STD_A_FWD_R_2 STD_ISTAND_N_A_N",
+	"STD_ISTAND_N_MRS_2 STD_IALERT_N_MRS_2 STD_A_FWD_MS_2 STD_ISTAND_N_A_N",
+	"STD_A_FWD_L_2 STD_ISTAND_N_MRS_2 STD_ISTAND_N_A_N"
+};
+static const char *moves_look[ARMS_KINDS] = {
+	"STD_ILOOKING_N_A_A STD_ISTRETCH_N_A_A STD_ISHIFT_N_A_N",
+	"STD_IALERTLK_LT_P_N STD_IALERTTRN_RT_P_N STD_ILOOKING_N_A_A",
+	"STD_IALERTLK_LT_P_N STD_IALERTTRN_RT_P_N STD_ILOOKING_N_A_A",
+	"STD_ILOOKING_N_MRS_2 STD_ISTRETCH_N_MRS_2 STD_IALERTLK_RT_MRS_2",
+	"STD_ILOOKING_N_MRS_2 STD_ISTRETCH_N_MRS_2 STD_IALERTLK_RT_MRS_2",
+	"STD_ILOOKING_N_MRS_2 STD_ISTRETCH_N_MRS_2 STD_IALERTLK_RT_MRS_2",
+	"STD_A_FWD_L_2"
+};
+static const char *moves_walk[ARMS_KINDS] = {
+	"STD_WNORMAL_N_PK_A STD_WATTITUDE_N_PK_A STD_R_N_PK_N STD_WPATROL_N_MRS_2",
+	"STD_WNORMAL_N_PK_A STD_WATTITUDE_N_PK_A STD_WAIM_FWD_P_2 STD_R_N_PK_N",
+	"STD_WNORMAL_N_PK_A STD_WATTITUDE_N_PK_A STD_WAIM_FWD_P_2 STD_R_N_PK_N",
+	"STD_WPATROL_N_MRS_2 STD_WAIM_FWD_MS_2 STD_R_N_MRS_2",
+	"STD_WPATROL_N_MRS_2 STD_WAIM_FWD_R_2 STD_R_N_MRS_2",
+	"STD_WPATROL_N_MRS_2 STD_WAIM_FWD_MS_2 STD_R_N_MRS_2",
+	"STD_W_N_L_2 STD_WAIM_FWD_L_2 STD_RAIM_N_L_2"
+};
+static const char *moves_run[ARMS_KINDS] = {
+	"STD_R_N_PK_N STD_RAFRAID_N_N_N",
+	"STD_RGUNUP_N_P_2 STD_R_N_PK_N STD_RAIM_N_P_2 STD_WAIM_FWD_P_2",
+	"STD_RGUNUP_N_P_2 STD_R_N_PK_N STD_RAIM_N_P_2 STD_WAIM_FWD_P_2",
+	"STD_R_N_MRS_2 STD_RAIM_N_MRS_2 STD_WAIM_FWD_MS_2",
+	"STD_R_N_MRS_2 STD_RAIM_N_MRS_2 STD_WAIM_FWD_R_2",
+	"STD_R_N_MRS_2 STD_RAIM_N_MRS_2 STD_WAIM_FWD_MS_2",
+	"STD_RAIM_N_L_2 STD_W_N_L_2 STD_WAIM_FWD_L_2"
+};
+static const char *moves_aim[ARMS_KINDS] = {
+	"STD_ISTAND_N_A_N",
+	"STD_A_FWD_P_2 STD_A_FWD_P_CB STD_F_FWD_P_2 STD_F_FWD_P_CB STD_IALERT_N_P_N",
+	"STD_A_FWD_P_2 STD_A_FWD_P_CB STD_IALERT_N_P_N",
+	"STD_A_FWD_MS_2 STD_IALERT_N_MRS_2 STD_ISTAND_N_MRS_2",
+	"STD_A_FWD_R_2 STD_A_FWD_MS_2 STD_IALERT_N_MRS_2",
+	"STD_A_FWD_MS_2 STD_IALERT_N_MRS_2 STD_ISTAND_N_MRS_2",
+	"STD_A_FWD_L_2"
+};
+static const char *moves_fire[ARMS_KINDS] = {
+	NULL,
+	"STD_F_FWD_P_2 STD_F_FWD_P_CB STD_A_FWD_P_2 STD_IALERT_N_P_N",
+	"STD_A_FWD_P_2 STD_F_FWD_P_2 STD_IALERT_N_P_N",
+	"STD_F_FWD_M_2 STD_FAUTOSWEEP_N_M_2 STD_A_FWD_MS_2 STD_IALERT_N_MRS_2",
+	"STD_F_FWD_R_2 STD_A_FWD_R_2 STD_IALERT_N_MRS_2",
+	"STD_F_FWD_S_2 STD_A_FWD_MS_2 STD_IALERT_N_MRS_2",
+	"STD_F_FWD_L_2 STD_A_FWD_L_2"
+};
+static const char *moves_reload[ARMS_KINDS] = {
+	NULL,
+	"STD_L_N_P_2 STD_L_N_P_N",
+	"STD_L_N_P_2 STD_L_N_P_N",
+	"STD_L_N_MS_2",
+	"STD_L_N_R_2 STD_L_N_MS_2",
+	"STD_L_N_MS_2",
+	"STD_L_N_L_2"
+};
+/* (a step to the right, one to the left) */
+static const char *moves_side[ARMS_KINDS][2] = {
+	{ NULL, NULL },
+	{ "STD_WAIMSTRAF_RT_P_2 STD_RAIMSTRAF_RT_P_CBN", "STD_WAIMSTRAF_LT_P_2 STD_RAIMSTRAF_LT_P_CBN" },
+	{ "STD_WAIMSTRAF_RT_P_2 STD_RAIMSTRAF_RT_P_CBN", "STD_WAIMSTRAF_LT_P_2 STD_RAIMSTRAF_LT_P_CBN" },
+	{ "STD_RAIMSTRAF_RT_MRS_2 STD_WAIMSTRAF_RT_MS_2", "STD_RAIMSTRAF_LT_MRS_2 STD_WAIMSTRAF_LT_MS_2" },
+	{ "STD_RAIMSTRAF_RT_MRS_2 STD_WAIMSTRAF_RT_R_2", "STD_RAIMSTRAF_LT_MRS_2 STD_WAIMSTRAF_LT_R_2" },
+	{ "STD_RAIMSTRAF_RT_MRS_2 STD_WAIMSTRAF_RT_MS_2", "STD_RAIMSTRAF_LT_MRS_2 STD_WAIMSTRAF_LT_MS_2" },
+	{ "STD_WAIMSTRAF_RT_L_2", "STD_WAIMSTRAF_LT_L_2" }
+};
+
+enum { SIDE_OURS, SIDE_THEIRS, SIDE_GANG = 3 };
+
+/* (armor: 1 the chest's, 2 all over, 4 half as much health again, 8 twice) */
+typedef struct
+{
+	const char *classname;
+	char body; /* meso, ecto, female */
+	const char *who;
+	int weapon, side, armor;
+	const char *voice;
+} sf_person_t;
+
+static const sf_person_t sf_people[] = {
+	{ "m_nyc_eskinhead3", 'e', "skinleader", W_PISTOL1, SIDE_GANG, 0, "sk" },
+	{ "m_nyc_estockbroker", 'e', "stockbroke", W_NONE, SIDE_OURS, 0, NULL },
+	{ "m_nyc_etourist", 'e', "tourist", W_NONE, SIDE_OURS, 0, NULL },
+	{ "m_nyc_ebum", 'e', "bum", W_NONE, SIDE_OURS, 0, NULL },
+	{ "m_irq_eman1", 'e', "irqcitizen", W_NONE, SIDE_THEIRS, 0, NULL },
+	{ "m_afr_ecommander", 'e', "commander", W_PISTOL2, SIDE_THEIRS, 0, "so" },
+	{ "m_kos_eofficer", 'e', "serbofficer", W_PISTOL2, SIDE_THEIRS, 0, "so" },
+	{ "m_kos_erefugee", 'e', "kosrefugee", W_PISTOL2, SIDE_OURS, 0, NULL },
+	{ "m_irq_eofficer", 'e', "iraqofficer", W_PISTOL2, SIDE_THEIRS, 0, "so" },
+	{ "m_afr_eworker", 'e', "factory", W_PISTOL2, SIDE_THEIRS, 0, "so" },
+	{ "m_sib_eofficer", 'e', "sibsuit1", W_PISTOL1, SIDE_THEIRS, 0, "so" },
+	{ "m_sib_escientist1", 'e', "sibscience1", W_NONE, SIDE_THEIRS, 0, NULL },
+	{ "m_nyc_epunk", 'e', "zitpunk", W_PISTOL1, SIDE_GANG, 0, "sk" },
+	{ "m_x_mcharacter", 'm', "john", W_PISTOL1, SIDE_OURS, 0, NULL },
+	{ "m_x_mcharacter_snow", 'm', "johnsnow", W_PISTOL1, SIDE_OURS, 0, NULL },
+	{ "m_x_mcharacter_desert", 'm', "johndesert", W_PISTOL1, SIDE_OURS, 0, NULL },
+	{ "m_x_mmerc", 'm', "hawk", W_MPISTOL, SIDE_OURS, 0, NULL },
+	{ "m_x_mhurtmerc", 'm', "hawk", W_NONE, SIDE_OURS, 0, NULL },
+	{ "m_x_msam", 'm', "sam", W_NONE, SIDE_OURS, 0, NULL },
+	{ "m_irq_moilworker", 'm', "irqworker", W_NONE, SIDE_THEIRS, 0, NULL },
+	{ "m_nyc_mpunk", 'm', "nypunk", W_SHOTGUN, SIDE_GANG, 0, "sk" },
+	{ "m_x_miraqboss", 'm', "amu", W_NONE, SIDE_THEIRS, 0, NULL },
+	{ "m_x_mraiderboss1", 'm', "dekker1", W_PISTOL2, SIDE_THEIRS, 2, NULL },
+	{ "m_x_mraiderboss2", 'm', "dekker2", W_MPG, SIDE_THEIRS, 10, NULL },
+	{ "m_irq_msoldier1", 'm', "irqsoldier1", W_SNIPER, SIDE_THEIRS, 0, "so" },
+	{ "m_irq_msoldier2a", 'm', "irqsoldier2", W_ASSAULT, SIDE_THEIRS, 0, "so" },
+	{ "m_irq_msoldier2b", 'm', "irqsoldier2b", W_MGUN, SIDE_THEIRS, 0, "so" },
+	{ "m_irq_mrepguard1a", 'm', "irqrepgd", W_ASSAULT, SIDE_THEIRS, 0, "so" },
+	{ "m_irq_mrepguard1b", 'm', "irqrepgdb", W_MGUN, SIDE_THEIRS, 0, "so" },
+	{ "m_irq_mpolice", 'm', "irqpolice", W_PISTOL2, SIDE_THEIRS, 0, "so" },
+	{ "m_irq_mcommander", 'm', "irqcommand", W_PISTOL2, SIDE_THEIRS, 0, "so" },
+	{ "m_irq_mbrute1a", 'm', "irqbrute", W_ASSAULT, SIDE_THEIRS, 8, "so" },
+	{ "m_irq_mbrute1b", 'm', "irqbruteb", W_FLAME, SIDE_THEIRS, 4, "so" },
+	{ "m_irq_mbodyguard", 'm', "irqbguard", W_SNIPER, SIDE_THEIRS, 1, "so" },
+	{ "m_irq_mrocket", 'm', "irqrocket", W_ROCKET, SIDE_THEIRS, 10, "so" },
+	{ "m_irq_msaddam", 'm', "saddam", W_NONE, SIDE_THEIRS, 0, NULL },
+	{ "m_irq_mman2", 'm', "irqman2", W_NONE, SIDE_THEIRS, 0, NULL },
+	{ "m_afr_msniper", 'm', "ugsniper", W_SNIPER, SIDE_THEIRS, 0, "so" },
+	{ "m_x_romulan", 'm', "ugsniper", W_SNIPER, SIDE_THEIRS, 0, "so" },
+	{ "m_afr_msoldier1a", 'm', "ugsoldier1", W_PISTOL1, SIDE_THEIRS, 0, "so" },
+	{ "m_afr_msoldier1b", 'm', "ugsoldier1b", W_SHOTGUN, SIDE_THEIRS, 0, "so" },
+	{ "m_afr_msoldier2", 'm', "ugsoldier2", W_SHOTGUN, SIDE_THEIRS, 0, "so" },
+	{ "m_afr_msoldier3", 'm', "ugsoldier3", W_FLAME, SIDE_THEIRS, 1, "so" },
+	{ "m_afr_mbrute", 'm', "butch", W_PISTOL2, SIDE_THEIRS, 8, "so" },
+	{ "m_afr_mrocket", 'm', "ugrocket", W_ROCKET, SIDE_THEIRS, 10, "so" },
+	{ "m_nyc_mswat", 'm', "nyswatguy", W_PISTOL1, SIDE_OURS, 1, NULL },
+	{ "m_nyc_mswatleader", 'm', "nyswatlead", W_PISTOL1, SIDE_OURS, 1, NULL },
+	{ "m_cas_mraider1", 'm', "dcraider1", W_MGUN, SIDE_THEIRS, 0, "ra" },
+	{ "m_cas_mraider2a", 'm', "dcraider2", W_MPISTOL, SIDE_THEIRS, 1, "ra" },
+	{ "m_cas_mraider2b", 'm', "dcraider2b", W_SLUGGER, SIDE_THEIRS, 1, "ra" },
+	{ "m_cas_mbrute", 'm', "dcraiderbrute", W_MPG, SIDE_THEIRS, 8, "ra" },
+	{ "m_cas_mrocket", 'm', "dcraiderrocket", W_ROCKET, SIDE_THEIRS, 10, "ra" },
+	{ "m_sib_mtrooper1a", 'm', "sibtroop1a", W_ASSAULT, SIDE_THEIRS, 0, "so" },
+	{ "m_sib_mtrooper1b", 'm', "sibtroop1b", W_SNIPER, SIDE_THEIRS, 0, "so" },
+	{ "m_sib_mtrooper2", 'm', "sibtroop2", W_MPISTOL, SIDE_THEIRS, 0, "so" },
+	{ "m_sib_mguard1", 'm', "sibguard", W_ASSAULT, SIDE_THEIRS, 0, "so" },
+	{ "m_sib_mguard3", 'm', "sibguard3", W_MPISTOL, SIDE_THEIRS, 0, "so" },
+	{ "m_sib_mguard4", 'm', "sibguard4", W_ASSAULT, SIDE_THEIRS, 0, "so" },
+	{ "m_sib_mcleansuit", 'm', "sibclean", W_PISTOL1, SIDE_THEIRS, 0, "cln" },
+	{ "m_sib_mmechanic", 'm', "sibmech", W_NONE, SIDE_THEIRS, 0, NULL },
+	{ "m_kos_mgrunt1", 'm', "serbgrunt", W_SHOTGUN, SIDE_THEIRS, 0, "so" },
+	{ "m_kos_mgrunt2", 'm', "serbgrunt2", W_ASSAULT, SIDE_THEIRS, 0, "so" },
+	{ "m_kos_mgrunt3", 'm', "serbgrunt3", W_ASSAULT, SIDE_THEIRS, 0, "so" },
+	{ "m_kos_msniper1a", 'm', "serbsniper", W_SNIPER, SIDE_THEIRS, 1, "so" },
+	{ "m_kos_msniper1b", 'm', "serbsniper", W_SNIPER, SIDE_THEIRS, 1, "so" },
+	{ "m_kos_mcomtroop", 'm', "serbcomtroop", W_PISTOL2, SIDE_THEIRS, 0, "so" },
+	{ "m_kos_mbrute1a", 'm', "serbbrute", W_ASSAULT, SIDE_THEIRS, 8, "so" },
+	{ "m_kos_mbrute1b", 'm', "serbbrute", W_ASSAULT, SIDE_THEIRS, 8, "so" },
+	{ "m_kos_mmechanic", 'm', "serbmechanic", W_NONE, SIDE_THEIRS, 0, NULL },
+	{ "m_kos_mrebel", 'm', "kosrebel", W_ASSAULT, SIDE_OURS, 0, NULL },
+	{ "m_kos_mklaleader", 'm', "kosklaguy", W_ASSAULT, SIDE_OURS, 0, NULL },
+	{ "m_nyc_mskinhead1", 'm', "skinhead1", W_SHOTGUN, SIDE_GANG, 0, "sk" },
+	{ "m_nyc_mskinhead2a", 'm', "skinhead2", W_PISTOL1, SIDE_GANG, 0, "sk" },
+	{ "m_nyc_mskinhead2b", 'm', "skinhead2b", W_ASSAULT, SIDE_GANG, 0, "sk" },
+	{ "m_x_mskinboss", 'm', "skinboss", W_PISTOL2, SIDE_GANG, 0, "sk" },
+	{ "m_nyc_mpolitician", 'm', "politician", W_NONE, SIDE_OURS, 0, NULL },
+	{ "m_tok_mman1", 'm', "japansuit", W_NONE, SIDE_OURS, 0, NULL },
+	{ "m_tok_mman2", 'm', "tokhostage", W_NONE, SIDE_OURS, 0, NULL },
+	{ "m_tok_mhench1", 'm', "tokhench1", W_PISTOL1, SIDE_THEIRS, 0, "ya" },
+	{ "m_tok_mhench2", 'm', "tokhench2", W_ASSAULT, SIDE_THEIRS, 0, "ya" },
+	{ "m_tok_mkiller", 'm', "tokkiller", W_MPG, SIDE_THEIRS, 1, "ya" },
+	{ "m_tok_mninja", 'm', "tokninja", W_MPISTOL, SIDE_THEIRS, 0, "ni" },
+	{ "m_tok_mbrute", 'm', "tokbrute", W_ASSAULT, SIDE_THEIRS, 8, "ya" },
+	{ "m_nyc_fskinchick", 'f', "skinchick", W_PISTOL1, SIDE_GANG, 0, "skf" },
+	{ "m_nyc_fwoman", 'f', "nywoman", W_NONE, SIDE_OURS, 0, NULL },
+	{ "m_sib_fguard2", 'f', "sibguard", W_MPISTOL, SIDE_THEIRS, 1, NULL },
+	{ "m_sib_fscientist2", 'f', "sibscience", W_NONE, SIDE_THEIRS, 0, NULL },
+	{ "m_irq_fwoman1", 'f', "irqwoman1", W_NONE, SIDE_THEIRS, 0, NULL },
+	{ "m_irq_fwoman2", 'f', "irqwoman2", W_NONE, SIDE_THEIRS, 0, NULL },
+	{ "m_tok_fwoman1", 'f', "tokwoman1", W_NONE, SIDE_OURS, 0, NULL },
+	{ "m_tok_fwoman2", 'f', "tokwoman2", W_NONE, SIDE_OURS, 0, NULL },
+	{ "m_tok_fassassin", 'f', "tokassassin", W_PISTOL1, SIDE_THEIRS, 0, NULL },
+	{ "m_cas_ffemale", 'f', "raider", W_FLAME, SIDE_THEIRS, 2, "raf" },
+	{ "m_x_ftaylor", 'f', "taylor", W_ASSAULT, SIDE_OURS, 2, NULL }
+};
+
+#define SF_PEOPLE ((int)(sizeof(sf_people) / sizeof(sf_people[0])))
+
+/* the levels: what is after "meso_" and "ecto_", which women there are, how
+ * who dies there sounds, and how many calls of who sees somebody there are */
+typedef struct
+{
+	const char *map, *meso, *ecto, *female, *dying;
+} sf_place_t;
+
+static const sf_place_t sf_places[] = {
+	{ "tut1", "tut1", "ecto_tut1", "female", NULL },
+	{ "tsr1", "nyc", "ecto_tsr1", "fem_pistol", "skin" },
+	{ "tsr2", "tsr2", "ecto", "female", "russ" },
+	{ "trn1", "train", "ecto", "female", "arab" },
+	{ "kos1", "kos1", "ecto_kos1", "female", "russ" },
+	{ "kos2", "kos2", "ecto", "female", "russ" },
+	{ "kos3", "kos3", "ecto", "female", "russ" },
+	{ "sib1", "sib1", "ecto", "fem_pistol", "russ" },
+	{ "sib2", "sib2", "ecto_sib2", "fem_pistol", "russ" },
+	{ "sib3", "sib3", "ecto", "fem_pisnpc", "russ" },
+	{ "irq1a", "irq1a", "ecto", "fem_npc", "arab" },
+	{ "irq2a", "irq2a", "ecto", "fem_npc", "arab" },
+	{ "irq3a", "irq3a", "ecto", "fem_npc", "arab" },
+	{ "irq1b", "irq1b", "ecto", "fem_npc", "arab" },
+	{ "irq2b", "irq2b", "ecto", "fem_npc", "arab" },
+	{ "irq3b", "irq3b", "ecto", "fem_npc", "arab" },
+	{ "nyc1", "nyc1", "ecto", "fem_pistol", "skin" },
+	{ "nyc2", "nyc2", "ecto", "female", "skin" },
+	{ "nyc3", "nyc3", "ecto", "fem_pisnpc", "skin" },
+	{ "sud1", "sud1", "ecto_sud", "female", "arab" },
+	{ "sud2", "sud2", "ecto_sud", "female", "arab" },
+	{ "sud3", "sud3", "ecto_sud", "female", "arab" },
+	{ "jpn1", "tok1", "ecto", "fem_pisnpc", "jpn" },
+	{ "jpn2", "tok2", "ecto", "fem_pisnpc", "jpn" },
+	{ "jpn3", "tok3", "ecto", "female", "jpn" },
+	{ "ger1", "cas1", "ecto", "fem_shot", "rad" },
+	{ "ger2", "cas2", "ecto", "female", "rad" },
+	{ "ger3", "cas3", "ecto", "fem_shot", "rad" },
+	{ "ger4", "cas4", "ecto", "fem_shot", "rad" },
+	{ "arm1", "arm", "ecto_arm", "fem_arm", NULL },
+	{ "arm2", "arm", "ecto_arm", "fem_arm", NULL },
+	{ "arm3", "arm", "ecto_arm", "fem_arm", NULL }
+};
+
+/* what a level says of them (spawnflags) */
+#define FLAG_BLIND 2
+#define FLAG_DEAF 4
+#define FLAG_DORMANT 16
+#define FLAG_INATTENTIVE 32
+#define FLAG_FIRM 128
+#define FLAG_LIES 65536
+#define FLAG_UNARMED 131072
+
+enum
+{
+	DO_STAND, DO_WALK, DO_RUN, DO_AIM, DO_FIRE, DO_RELOAD, DO_SIDE, DO_PAIN,
+	DO_FLEE, DO_COWER, DO_DIE, DO_LIE
+};
+
+/* (of an entity's fields, those they have no other use for) */
+#define P_WHO(ent) ((ent)->radius_dmg)		/* of sf_people, from 1 */
+#define P_DOES(ent) ((ent)->style)
+#define P_SEQUENCE(ent) ((ent)->sounds)		/* from 1 */
+#define P_ELAPSED(ent) ((ent)->accel)		/* ms */
+#define P_UNTIL(ent) ((ent)->decel)			/* it does that so long */
+#define P_CLIP(ent) ((ent)->dmg)
+#define P_BURST(ent) ((ent)->count)
+#define P_FLAGS(ent) ((ent)->noise_index)
+#define P_ARMOR(ent) ((ent)->noise_index2)
+#define P_HITIN(ent) ((ent)->gib_health)	/* (PART_...) */
+#define P_STUCK(ent) ((ent)->monsterinfo.nextframe)
+#define P_LOOKED(ent) ((ent)->powerarmor_time)
+#define P_SPOKE(ent) ((ent)->fly_sound_debounce_time)
+
+enum { PART_NONE, PART_HEAD, PART_BODY, PART_ARM, PART_LEG };
+
+static const sf_person_t *
+SF_Person(const edict_t *ent)
+{
+	return (ent->inuse && (ent->svflags & SVF_MONSTER) && (P_WHO(ent) > 0) &&
+			(P_WHO(ent) <= SF_PEOPLE)) ? &sf_people[P_WHO(ent) - 1] : NULL;
+}
+
+static const sf_arm_t *
+SF_Arm(const edict_t *ent)
+{
+	const sf_person_t *who = SF_Person(ent);
+
+	return &sf_arms[(!who || (ent->s.skinnum & SKIN_NOWEAPON)) ? W_NONE : who->weapon];
+}
+
+static const sf_place_t *
+SF_Place(void)
+{
+	int i;
+
+	for (i = 0; i < (int)(sizeof(sf_places) / sizeof(sf_places[0])); i++)
+	{
+		if (!Q_stricmp(sf_places[i].map, level.mapname))
+		{
+			return &sf_places[i];
+		}
+	}
+
+	return NULL;
+}
+
+/* Is either never the other's to hurt: the same side, or a player and who is
+ * on his. */
+qboolean
+SF_SameSide(const edict_t *a, const edict_t *b)
+{
+	const sf_person_t *pa = SF_Person(a), *pb = SF_Person(b);
+
+	if (!pa && !pb)
+	{
+		return false;
+	}
+
+	return (pa ? pa->side : SIDE_OURS) == (pb ? pb->side : SIDE_OURS);
+}
+
+/* the first of a list's there is, from its start; false: none is */
+static qboolean
+SF_Move(edict_t *self, const char *list)
+{
+	char name[64];
+	int first, count, seq, n;
+	float ms;
+
+	while (list && *list)
+	{
+		for (n = 0; *list && (*list != ' '); list++)
+		{
+			if (n < (int)sizeof(name) - 1)
+			{
+				name[n++] = *list;
+			}
+		}
+
+		name[n] = 0;
+
+		while (*list == ' ')
+		{
+			list++;
+		}
+
+		seq = GhoulKit_Sequence(self->model, name, &first, &count, &ms);
+
+		if (seq >= 0)
+		{
+			P_SEQUENCE(self) = seq + 1;
+			P_ELAPSED(self) = 0;
+			self->s.frame = first;
+			return true;
+		}
+	}
+
+	return false;
+}
+
+static void
+SF_Do(edict_t *self, int what, const char *list, float seconds)
+{
+	P_DOES(self) = what;
+	P_UNTIL(self) = level.time + seconds;
+	SF_Move(self, list);
+}
+
+static void
+SF_Speak(edict_t *self, const char *what, int of)
+{
+	const sf_place_t *place = SF_Place();
+	const sf_person_t *who = SF_Person(self);
+
+	if (!place || !place->dying || (level.time < P_SPOKE(self)))
+	{
+		return;
+	}
+
+	P_SPOKE(self) = level.time + 0.5f;
+	gi.sound(self, CHAN_VOICE, gi.soundindex(va("enemy/dth/%s/%s%d.wav",
+				(who->body == 'f') ? "fem" : place->dying, what, 1 + randk() % of)), 1, ATTN_NORM, 0);
+}
+
+/* (he has seen somebody) */
+static void
+SF_Call(edict_t *self)
+{
+	const sf_person_t *who = SF_Person(self);
+
+	if (!who->voice || !SF_Place() || (level.time < P_SPOKE(self)) || (random() < 0.3))
+	{
+		return;
+	}
+
+	P_SPOKE(self) = level.time + 2;
+	gi.sound(self, CHAN_VOICE, gi.soundindex(va("enemy/%s1/%s/wake%d.wav",
+				who->voice, SF_Place()->map, 1 + randk() % 3)), 1, ATTN_NORM, 0);
+}
+
+void
+SF_PersonStand(edict_t *self)
+{
+	const sf_arm_t *arm = SF_Arm(self);
+
+	SF_Do(self, DO_STAND, moves_stand[arm->kind], 3 + random() * 6);
+}
+
+void
+SF_PersonWalk(edict_t *self)
+{
+	SF_Do(self, DO_WALK, moves_walk[SF_Arm(self)->kind], 0);
+}
+
+/* (who has nothing to fight with is off the other way) */
+void
+SF_PersonRun(edict_t *self)
+{
+	const sf_arm_t *arm = SF_Arm(self);
+
+	if (arm->kind == ARMS_NONE)
+	{
+		P_STUCK(self) = 0;
+		SF_Do(self, DO_FLEE, "STD_RAFRAID_N_N_N STD_R_N_PK_N STD_R_N_MRS_2 STD_WNORMAL_N_PK_A", 2.5f + random() * 2);
+		return;
+	}
+
+	SF_Do(self, DO_RUN, moves_run[arm->kind], 0);
+}
+
+static qboolean
+SF_IsFoe(edict_t *self, edict_t *other)
+{
+	if (!other || !other->inuse || (other->health <= 0) || (other->flags & FL_NOTARGET) ||
+		(!other->client && !SF_Person(other)))
+	{
+		return false;
+	}
+
+	if (!other->client && ((other->svflags & SVF_NOCLIENT) || (SF_Arm(other)->kind == ARMS_NONE)))
+	{
+		return false;
+	}
+
+	return !SF_SameSide(self, other);
+}
+
+/* can he shoot at whom he is after from here */
+static qboolean
+SF_ClearShot(edict_t *self)
+{
+	const sf_arm_t *arm = SF_Arm(self);
+	vec3_t from, to;
+	trace_t tr;
+
+	if (!SF_IsFoe(self, self->enemy))
+	{
+		return false;
+	}
+
+	VectorCopy(self->s.origin, from);
+	from[2] += self->viewheight - 8;
+	VectorCopy(self->enemy->s.origin, to);
+	to[2] += self->enemy->viewheight * 0.5f;
+	VectorSubtract(to, from, to);
+
+	if (VectorLength(to) > arm->range)
+	{
+		return false;
+	}
+
+	VectorAdd(from, to, to);
+	tr = gi.trace(from, NULL, NULL, to, self, MASK_SHOT);
+	return (tr.fraction == 1) || (tr.ent == self->enemy) || SF_IsFoe(self, tr.ent);
+}
+
+/* what is next when something is done */
+static void
+SF_Decide(edict_t *self)
+{
+	const sf_arm_t *arm = SF_Arm(self);
+	int side;
+
+	if (!SF_IsFoe(self, self->enemy))
+	{
+		self->enemy = NULL;
+
+		if (self->movetarget && !(self->monsterinfo.aiflags & AI_COMBAT_POINT) &&
+			!strcmp(self->movetarget->classname, "path_corner"))
+		{
+			self->goalentity = self->movetarget;
+			SF_PersonWalk(self);
+			return;
+		}
+
+		self->monsterinfo.pausetime = level.time + 100000000;
+		SF_PersonStand(self);
+		return;
+	}
+
+	if (arm->kind == ARMS_NONE)
+	{
+		SF_PersonRun(self);
+		return;
+	}
+
+	if (P_CLIP(self) <= 0)
+	{
+		P_CLIP(self) = arm->clip;
+
+		if (SF_Move(self, moves_reload[arm->kind]))
+		{
+			P_DOES(self) = DO_RELOAD;
+			return;
+		}
+	}
+
+	if (self->monsterinfo.aiflags & AI_COMBAT_POINT)
+	{
+		SF_PersonRun(self);
+		return;
+	}
+
+	if (!visible(self, self->enemy) || !SF_ClearShot(self))
+	{
+		if (self->monsterinfo.aiflags & AI_STAND_GROUND)
+		{
+			SF_Do(self, DO_AIM, moves_aim[arm->kind], 1);
+		}
+		else
+		{
+			self->monsterinfo.attack_state = AS_STRAIGHT;
+			SF_PersonRun(self);
+		}
+
+		return;
+	}
+
+	/* (nobody who can help it stays where he is) */
+	side = randk() & 1;
+
+	if (!(self->monsterinfo.aiflags & AI_STAND_GROUND) && (random() < 0.4) &&
+		SF_Move(self, moves_side[arm->kind][side]))
+	{
+		P_DOES(self) = DO_SIDE;
+		P_UNTIL(self) = level.time + 0.6f + random() * 0.8f;
+		self->monsterinfo.lefty = side;
+		return;
+	}
+
+	SF_Do(self, DO_AIM, moves_aim[arm->kind], arm->delay * (0.6f + random() * 0.6f));
+}
+
+void
+SF_PersonAttack(edict_t *self)
+{
+	/* (he is seen a moment before he shoots) */
+	SF_Do(self, DO_AIM, moves_aim[SF_Arm(self)->kind], 0.3f + (3 - skill->value) * 0.15f);
+}
+
+qboolean
+SF_PersonCheck(edict_t *self)
+{
+	if (!SF_ClearShot(self))
+	{
+		return false;
+	}
+
+	self->monsterinfo.attack_state = AS_MISSILE;
+	return true;
+}
+
+/*
+ * A shot that finds what of somebody it goes into: past his ear is past him.
+ */
+void
+SF_Bullet(edict_t *self, vec3_t start, vec3_t aim, int damage, int kick,
+		float spread, float range, int mod)
+{
+	vec3_t dir, right, up, from, end, a, b, v, forward, angles;
+	edict_t *skip = self;
+	const char *part;
+	trace_t tr;
+	float at, r, u;
+	int i, take;
+
+	vectoangles(aim, angles);
+	AngleVectors(angles, forward, right, up);
+	r = crandom() * spread;
+	u = crandom() * spread;
+
+	for (i = 0; i < 3; i++)
+	{
+		dir[i] = forward[i] + right[i] * r + up[i] * u;
+	}
+
+	VectorNormalize(dir);
+	VectorCopy(start, from);
+	VectorMA(start, range, dir, end);
+
+	if (!(gi.pointcontents(start) & MASK_WATER))
+	{
+		tr = gi.trace(start, NULL, NULL, end, self, MASK_SHOT | MASK_WATER);
+
+		if ((tr.fraction < 1.0) && (tr.contents & MASK_WATER))
+		{
+			gi.WriteByte(svc_temp_entity);
+			gi.WriteByte(TE_SPLASH);
+			gi.WriteByte(8);
+			gi.WritePosition(tr.endpos);
+			gi.WriteDir(tr.plane.normal);
+			gi.WriteByte((tr.contents & CONTENTS_WATER) ? SPLASH_BLUE_WATER : SPLASH_LAVA);
+			gi.multicast(tr.endpos, MULTICAST_PVS);
+		}
+	}
+
+	for (i = 0; i < 8; i++)
+	{
+		tr = gi.trace(from, NULL, NULL, end, skip, MASK_SHOT);
+
+		if ((tr.fraction == 1.0) || (tr.surface && (tr.surface->flags & SURF_SKY)))
+		{
+			return;
+		}
+
+		if (!SF_Person(tr.ent) || (tr.ent->health <= 0))
+		{
+			break;
+		}
+
+		/* (as he sees it) */
+		AngleVectors(tr.ent->s.angles, forward, right, up);
+		VectorSubtract(tr.endpos, tr.ent->s.origin, v);
+		VectorMA(v, -16, dir, v);
+		a[0] = DotProduct(v, forward);
+		a[1] = -DotProduct(v, right);
+		a[2] = DotProduct(v, up);
+		VectorMA(v, 128, dir, v);
+		b[0] = DotProduct(v, forward);
+		b[1] = -DotProduct(v, right);
+		b[2] = DotProduct(v, up);
+		part = GhoulKit_Hit(tr.ent->model, tr.ent->s.frame, a, b, &at);
+
+		if (!part)
+		{
+			skip = tr.ent;
+			VectorCopy(tr.endpos, from);
+			continue;
+		}
+
+		VectorMA(tr.endpos, at * 128 - 16, dir, tr.endpos);
+		SF_ShotPerson(self, tr.ent, part, damage, kick, dir, tr.endpos, mod);
+		return;
+	}
+
+	if (tr.ent->takedamage)
+	{
+		take = damage;
+
+		/* (a shot of theirs is a tenth as bad as one's own, or more; the
+		 * base game has it halved again where it is easy) */
+		if (tr.ent->client && SF_Person(self))
+		{
+			static const float worse[4] = { 0.1f, 0.1f, 0.15f, 0.25f };
+
+			take = (int)(damage * worse[(int)skill->value & 3]);
+			take = take < 1 ? 1 : take;
+		}
+
+		VectorCopy(tr.plane.normal, v);
+		T_Damage(tr.ent, self, self, dir, tr.endpos, v, take, kick, DAMAGE_BULLET, mod);
+		return;
+	}
+
+	gi.WriteByte(svc_temp_entity);
+	gi.WriteByte(TE_GUNSHOT);
+	gi.WritePosition(tr.endpos);
+	gi.WriteDir(tr.plane.normal);
+	gi.multicast(tr.endpos, MULTICAST_PVS);
+}
+
+/* is one of the words in a name */
+static qboolean
+SF_NameHas(const char *name, const char *words)
+{
+	const char *at;
+	int n;
+
+	while (*words)
+	{
+		for (n = 0; words[n] && (words[n] != ' '); n++)
+		{
+		}
+
+		for (at = name; *at; at++)
+		{
+			if (!Q_strncasecmp((char *)at, (char *)words, n))
+			{
+				return true;
+			}
+		}
+
+		words += words[n] ? n + 1 : n;
+	}
+
+	return false;
+}
+
+void
+SF_ShotPerson(edict_t *self, edict_t *who, const char *part, int damage,
+		int kick, vec3_t dir, vec3_t point, int mod)
+{
+	const sf_person_t *is = SF_Person(who);
+	vec3_t normal;
+
+	VectorNegate(dir, normal);
+	P_HITIN(who) = PART_BODY;
+
+	if (SF_NameHas(part, "HEAD FACE NECK EAR HAIR BANG PONYTAIL MOHAWK"))
+	{
+		P_HITIN(who) = PART_HEAD;
+	}
+	else if (SF_NameHas(part, "BICEP FOREARM OPEN CLOSED HAND"))
+	{
+		P_HITIN(who) = PART_ARM;
+	}
+	else if (SF_NameHas(part, "THIGH CALF FOOT HEELS"))
+	{
+		P_HITIN(who) = PART_LEG;
+	}
+
+	/* (what he wears takes it for a while) */
+	if ((P_ARMOR(who) > 0) && ((is->armor & 2) || (P_HITIN(who) == PART_BODY)))
+	{
+		if (damage <= P_ARMOR(who))
+		{
+			P_ARMOR(who) -= damage;
+			gi.WriteByte(svc_temp_entity);
+			gi.WriteByte(TE_BULLET_SPARKS);
+			gi.WritePosition(point);
+			gi.WriteDir(normal);
+			gi.multicast(point, MULTICAST_PVS);
+			gi.sound(who, CHAN_BODY, gi.soundindex("impact/armor/hit.wav"), 0.6f, ATTN_NORM, 0);
+			M_ReactToDamage(who, self);
+			return;
+		}
+
+		damage -= P_ARMOR(who);
+		P_ARMOR(who) = 0;
+	}
+
+	if (P_HITIN(who) == PART_HEAD)
+	{
+		damage *= 10;
+	}
+	else if (P_HITIN(who) != PART_BODY)
+	{
+		damage = (damage + 1) / 2;
+	}
+
+	if (damage > who->health + 150)
+	{
+		damage = who->health + 150;
+	}
+
+	T_Damage(who, self, self, dir, point, normal, damage, kick, DAMAGE_BULLET, mod);
+
+	if (who->inuse)
+	{
+		P_HITIN(who) = PART_NONE;
+	}
+}
+
+static void
+SF_PersonFire(edict_t *self)
+{
+	const sf_person_t *who = SF_Person(self);
+	const sf_arm_t *arm = SF_Arm(self);
+	vec3_t forward, right, start, to, dir;
+	int i;
+
+	if ((arm->kind == ARMS_NONE) || (P_CLIP(self) <= 0) || !SF_IsFoe(self, self->enemy))
+	{
+		return;
+	}
+
+	AngleVectors(self->s.angles, forward, right, NULL);
+	VectorMA(self->s.origin, 20, forward, start);
+	start[2] += 16;
+	VectorCopy(self->enemy->s.origin, to);
+	to[2] += self->enemy->viewheight * 0.5f;
+	VectorSubtract(to, start, dir);
+	VectorNormalize(dir);
+
+	/* (not at who is not before him) */
+	if (dir[0] * forward[0] + dir[1] * forward[1] < 0.6)
+	{
+		return;
+	}
+
+	P_CLIP(self)--;
+	gi.sound(self, CHAN_WEAPON, gi.soundindex((char *)arm->noise), 1, ATTN_NORM, 0);
+
+	if (arm->kind == ARMS_LAUNCHER)
+	{
+		SF_FireRocket(self, start, dir, arm->damage);
+	}
+	else if (who->weapon == W_SHOTGUN)
+	{
+		for (i = 0; i < 6; i++)
+		{
+			SF_Bullet(self, start, dir, arm->damage / 2, 1, arm->spread, 1200, MOD_SHOTGUN);
+		}
+	}
+	else
+	{
+		SF_Bullet(self, start, dir, arm->damage, 2, arm->spread, arm->range * 1.5f, MOD_MACHINEGUN);
+	}
+
+	gi.WriteByte(svc_muzzleflash);
+	gi.WriteShort(self - g_edicts);
+	gi.WriteByte(MZ_SILENCED | MZ_BLASTER2);
+	gi.multicast(start, MULTICAST_PVS);
+}
+
+/* is there anybody to go after */
+static qboolean
+SF_Look(edict_t *self)
+{
+	edict_t *other = level.sight_client, *seen = NULL;
+	const sf_person_t *who = SF_Person(self);
+	vec3_t v, forward;
+	float dist;
+	int flags = P_FLAGS(self), i;
+
+	if (SF_Arm(self)->kind == ARMS_NONE)
+	{
+		/* (it is shots they fear) */
+		if (level.sound_entity && level.sound_entity->inuse &&
+			(level.sound_entity_framenum >= (level.framenum - 1)) && !(flags & FLAG_DEAF))
+		{
+			VectorSubtract(level.sound_entity->s.origin, self->s.origin, v);
+
+			if ((VectorLength(v) < 700) && gi.inPHS(level.sound_entity->s.origin, self->s.origin))
+			{
+				VectorCopy(level.sound_entity->s.origin, self->monsterinfo.last_sighting);
+				self->enemy = NULL;
+				SF_PersonRun(self);
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	AngleVectors(self->s.angles, forward, NULL, NULL);
+
+	if (SF_IsFoe(self, other))
+	{
+		VectorSubtract(other->s.origin, self->s.origin, v);
+		dist = VectorNormalize(v);
+
+		if ((dist < 75) || (!(flags & FLAG_BLIND) && (dist < 1500) &&
+			 (DotProduct(v, forward) > ((flags & FLAG_INATTENTIVE) ? 0.5f : -0.2f))))
+		{
+			if (visible(self, other))
+			{
+				seen = other;
+			}
+		}
+
+		if (!seen && !(flags & FLAG_DEAF) && level.sound_entity &&
+			(level.sound_entity_framenum >= (level.framenum - 1)) && (dist < 1000) &&
+			gi.inPHS(self->s.origin, other->s.origin))
+		{
+			seen = other;
+		}
+
+		/* (somebody else has) */
+		if (!seen && !(flags & FLAG_BLIND) && level.sight_entity && (level.sight_entity != self) &&
+			(level.sight_entity_framenum >= (level.framenum - 1)) && level.sight_entity->inuse &&
+			(level.sight_entity->enemy == other) && SF_SameSide(self, level.sight_entity))
+		{
+			VectorSubtract(level.sight_entity->s.origin, self->s.origin, v);
+
+			if ((VectorLength(v) < 500) && visible(self, level.sight_entity))
+			{
+				seen = other;
+			}
+		}
+	}
+
+	/* (now and then, whether any of the others' are about) */
+	if (!seen && !(flags & FLAG_BLIND) && (level.time >= P_LOOKED(self)))
+	{
+		P_LOOKED(self) = level.time + 0.5f + random() * 0.5f;
+
+		for (i = 1; !seen && (i < globals.num_edicts); i++)
+		{
+			other = &g_edicts[i];
+
+			if (!SF_Person(other) || (other == self) || !SF_IsFoe(self, other))
+			{
+				continue;
+			}
+
+			VectorSubtract(other->s.origin, self->s.origin, v);
+
+			if ((VectorLength(v) < 1000) && visible(self, other))
+			{
+				seen = other;
+			}
+		}
+	}
+
+	if (!seen)
+	{
+		return false;
+	}
+
+	self->enemy = seen;
+	P_FLAGS(self) &= ~(FLAG_BLIND | FLAG_DEAF | FLAG_INATTENTIVE);
+
+	if (seen->client && (who->side != SIDE_OURS))
+	{
+		SF_Call(self);
+	}
+
+	FoundTarget(self);
+	return true;
+}
+
+/* A sequence goes on by a frame of the game's: what happened in it does, and
+ * true is that it ended (it begins again). */
+static qboolean
+SF_Advance(edict_t *self, float *step)
+{
+	const char *type, *what;
+	float ms, at, before = P_ELAPSED(self), length, one[2];
+	int first, count, n, was = self->s.frame, frame;
+	int seq = P_SEQUENCE(self) - 1;
+	qboolean over = false;
+
+	step[0] = step[1] = 0;
+
+	if (!GhoulKit_SequenceAt(self->model, seq, &first, &count, &ms))
+	{
+		return true;
+	}
+
+	length = count * ms;
+	P_ELAPSED(self) += FRAMETIME * 1000;
+
+	if (P_ELAPSED(self) >= length)
+	{
+		over = true;
+		P_ELAPSED(self) = (P_DOES(self) >= DO_DIE) ? length - 1 : (float)fmod(P_ELAPSED(self), length);
+	}
+
+	frame = first + (int)(P_ELAPSED(self) / ms);
+	frame = (frame >= first + count) ? first + count - 1 : frame;
+
+	/* (longer frames than the game's have a part of their step in each) */
+	if (ms > FRAMETIME * 1000)
+	{
+		GhoulKit_Step(self->model, frame, step);
+		step[0] *= FRAMETIME * 1000 / ms;
+		step[1] *= FRAMETIME * 1000 / ms;
+	}
+	else if (!over || (P_DOES(self) < DO_DIE) || (was != frame))
+	{
+		for (n = was; n != frame; )
+		{
+			n = (n + 1 >= first + count) ? first : n + 1;
+			GhoulKit_Step(self->model, n, one);
+			step[0] += one[0];
+			step[1] += one[1];
+		}
+	}
+
+	self->s.frame = frame;
+
+	for (n = 0; GhoulKit_Event(self->model, seq, n, &at, &type, &what); n++)
+	{
+		if ((at < before) || (at >= before + FRAMETIME * 1000) || (at >= length))
+		{
+			continue;
+		}
+
+		if (!Q_stricmp(type, "sound"))
+		{
+			SF_EventSound(self, what);
+		}
+		else if (!Q_stricmp(type, "fire") && (P_DOES(self) == DO_FIRE))
+		{
+			P_STUCK(self) = 1; /* (the sequence knows when) */
+			SF_PersonFire(self);
+		}
+	}
+
+	return over;
+}
+
+static void
+SF_Flee(edict_t *self, float dist)
+{
+	vec3_t v;
+
+	VectorSubtract(self->s.origin, self->monsterinfo.last_sighting, v);
+
+	if (!P_STUCK(self))
+	{
+		self->ideal_yaw = vectoyaw(v);
+	}
+
+	M_ChangeYaw(self);
+
+	if (!M_walkmove(self, self->s.angles[YAW], dist))
+	{
+		P_STUCK(self)++;
+		self->ideal_yaw = anglemod(self->ideal_yaw + ((randk() & 1) ? 90 : -90) + crandom() * 40);
+	}
+
+	if ((level.time > P_UNTIL(self)) || (P_STUCK(self) > 8))
+	{
+		SF_Do(self, DO_COWER, "CCH_XCCHCOWER_MID_A_A CCH_XCCHCOWER2_MID_A_A STD_XAFRAIDSHAKE_N_N_N STD_ISTAND_N_A_N", 8 + random() * 6);
+	}
+}
+
+void
+SF_PersonThink(edict_t *self)
+{
+	const sf_arm_t *arm = SF_Arm(self);
+	float step[2], ahead;
+	qboolean over;
+
+	if (!SF_Person(self))
+	{
+		return;
+	}
+
+	self->nextthink = level.time + FRAMETIME;
+	over = SF_Advance(self, step);
+	ahead = (step[0] < 0) ? 0 : step[0];
+
+	if ((self->s.skinnum & SKIN_PAIN) && (level.time > self->pain_debounce_time + 3))
+	{
+		self->s.skinnum &= ~SKIN_PAIN;
+	}
+
+	switch (P_DOES(self))
+	{
+		case DO_STAND:
+
+			if (self->enemy && (self->monsterinfo.aiflags & AI_STAND_GROUND))
+			{
+				SF_Decide(self);
+				break;
+			}
+
+			if (SF_Look(self))
+			{
+				break;
+			}
+
+			if (level.time > self->monsterinfo.pausetime)
+			{
+				SF_PersonWalk(self);
+				break;
+			}
+
+			/* (he looks about between whiles) */
+			if (over && (level.time > P_UNTIL(self)))
+			{
+				const char *list = moves_look[arm->kind];
+				int skip = randk() % 3;
+
+				while (skip-- && strchr(list, ' '))
+				{
+					list = strchr(list, ' ') + 1;
+				}
+
+				P_UNTIL(self) = level.time + 5 + random() * 8;
+
+				if (!SF_Move(self, list))
+				{
+					SF_Move(self, moves_stand[arm->kind]);
+				}
+			}
+			else if (over)
+			{
+				SF_Move(self, moves_stand[arm->kind]);
+			}
+
+			break;
+
+		case DO_WALK:
+
+			if (SF_Look(self))
+			{
+				break;
+			}
+
+			if (!self->goalentity)
+			{
+				self->monsterinfo.pausetime = level.time + 100000000;
+				SF_PersonStand(self);
+				break;
+			}
+
+			M_MoveToGoal(self, ahead);
+			break;
+
+		case DO_RUN:
+
+			if (!self->enemy && !(self->monsterinfo.aiflags & AI_COMBAT_POINT))
+			{
+				SF_Decide(self);
+				break;
+			}
+
+			ai_run(self, ahead);
+			break;
+
+		case DO_AIM:
+
+			if (!SF_IsFoe(self, self->enemy))
+			{
+				SF_Decide(self);
+				break;
+			}
+
+			ai_charge(self, 0);
+
+			if (level.time >= P_UNTIL(self))
+			{
+				if (!SF_ClearShot(self))
+				{
+					SF_Decide(self);
+					break;
+				}
+
+				P_BURST(self) = 1 + randk() % arm->burst;
+				P_STUCK(self) = 0;
+				SF_Do(self, DO_FIRE, moves_fire[arm->kind], 1.2f);
+			}
+
+			break;
+
+		case DO_FIRE:
+
+			if (self->enemy)
+			{
+				ai_charge(self, 0);
+			}
+
+			/* (one that does not say when: at once, or while it lasts) */
+			if (!P_STUCK(self) && ((arm->kind == ARMS_AUTO) || (P_ELAPSED(self) <= FRAMETIME * 1000)))
+			{
+				SF_PersonFire(self);
+			}
+
+			if ((P_CLIP(self) <= 0) || (level.time > P_UNTIL(self)) || (over && (--P_BURST(self) <= 0)))
+			{
+				SF_Decide(self);
+			}
+
+			break;
+
+		case DO_SIDE:
+
+			if (!SF_IsFoe(self, self->enemy) || (level.time > P_UNTIL(self)))
+			{
+				SF_Do(self, DO_AIM, moves_aim[arm->kind], 0.2f);
+				break;
+			}
+
+			ai_charge(self, 0);
+
+			if (!M_walkmove(self, self->s.angles[YAW] + (self->monsterinfo.lefty ? 90 : -90),
+						(float)sqrt(step[0] * step[0] + step[1] * step[1])))
+			{
+				P_UNTIL(self) = level.time;
+			}
+
+			break;
+
+		case DO_RELOAD:
+		case DO_PAIN:
+
+			if (self->enemy && (P_DOES(self) == DO_RELOAD))
+			{
+				ai_charge(self, 0);
+			}
+
+			if (over)
+			{
+				SF_Decide(self);
+			}
+
+			break;
+
+		case DO_FLEE:
+			SF_Flee(self, ahead);
+			break;
+
+		case DO_COWER:
+
+			if (level.time > P_UNTIL(self))
+			{
+				self->enemy = NULL;
+				self->monsterinfo.pausetime = level.time + 100000000;
+				SF_PersonStand(self);
+			}
+
+			break;
+
+		case DO_DIE:
+
+			if (step[0] || step[1])
+			{
+				float yaw = self->s.angles[YAW] + (float)(atan2(step[1], step[0]) * 180 / M_PI);
+
+				M_walkmove(self, yaw, (float)sqrt(step[0] * step[0] + step[1] * step[1]));
+			}
+
+			if (over)
+			{
+				P_DOES(self) = DO_LIE;
+			}
+
+			break;
+
+		default:
+
+			/* (he is still when he is on the ground) */
+			if (self->groundentity)
+			{
+				self->nextthink = 0;
+			}
+
+			break;
+	}
+
+	if (!self->inuse)
+	{
+		return;
+	}
+
+	if (self->linkcount != self->monsterinfo.linkcount)
+	{
+		self->monsterinfo.linkcount = self->linkcount;
+		M_CheckGround(self);
+	}
+
+	M_CatagorizePosition(self);
+
+	if (self->health > 0)
+	{
+		M_WorldEffects(self);
+	}
+}
+
+/* does he stand with his back to it */
+static qboolean
+SF_Behind(edict_t *self, edict_t *other)
+{
+	vec3_t forward, v;
+
+	AngleVectors(self->s.angles, forward, NULL, NULL);
+	VectorSubtract(other->s.origin, self->s.origin, v);
+	return DotProduct(forward, v) < 0;
+}
+
+void
+SF_PersonPain(edict_t *self, edict_t *other, float kick, int damage)
+{
+	const char *list;
+
+	P_FLAGS(self) &= ~(FLAG_BLIND | FLAG_DEAF | FLAG_INATTENTIVE);
+	self->s.skinnum |= SKIN_PAIN;
+
+	if (level.time < self->pain_debounce_time)
+	{
+		return;
+	}
+
+	self->pain_debounce_time = level.time + 1.5f;
+
+	if (P_HITIN(self) == PART_ARM)
+	{
+		list = "STD_SARMUNHURT_RT_A_N STD_SARM_RT_N_N STD_SUNHURT_BK_MRS_2 STD_SUNHURT_BK_PK_N";
+	}
+	else if (P_HITIN(self) == PART_LEG)
+	{
+		list = (randk() & 1) ? "STD_SLEGUNHURT_RT_A_N STD_SLEG_RT_N_N STD_SUNHURT_BK_PK_N" :
+			"STD_SLEGUNHURT_LT_A_N STD_SLEG_LT_N_N STD_SUNHURT_BK_PK_N";
+	}
+	else if (other && SF_Behind(self, other))
+	{
+		list = "STD_SUNHURT_FWD_MRS_2 STD_SUNHURT_FWD_PK_N STD_SUNHURT_BK_PK_N";
+	}
+	else
+	{
+		list = "STD_SUNHURT_BK_MRS_2 STD_SUNHURT_BK_PK_N";
+	}
+
+	if (!self->enemy && other)
+	{
+		VectorCopy(other->s.origin, self->monsterinfo.last_sighting);
+	}
+
+	SF_Speak(self, (damage > 30) ? "scream" : "hit", (damage > 30) ? 8 : 3);
+
+	if (SF_Move(self, list))
+	{
+		P_DOES(self) = DO_PAIN;
+	}
+
+	/* (who only stood there has somebody to run from now) */
+	if (SF_Arm(self)->kind == ARMS_NONE)
+	{
+		SF_PersonRun(self);
+	}
+}
+
+/* what he held is on the floor */
+static void
+SF_LoseWeapon(edict_t *self)
+{
+	const sf_arm_t *arm = SF_Arm(self);
+	edict_t *drop;
+
+	self->s.skinnum |= SKIN_NOWEAPON;
+
+	if (!arm->classname)
+	{
+		return;
+	}
+
+	drop = G_Spawn();
+	drop->classname = (char *)arm->classname;
+	VectorCopy(self->s.origin, drop->s.origin);
+	drop->s.origin[2] -= 8;
+	drop->s.angles[YAW] = random() * 360;
+	drop->spawnflags = DROPPED_ITEM;
+	SF_SpawnItem(drop);
+}
+
+void
+SF_PersonDie(edict_t *self, edict_t *inflictor, edict_t *attacker, int damage,
+		vec3_t point)
+{
+	const char *list;
+	qboolean behind;
+
+	if (self->deadflag == DEAD_DEAD)
+	{
+		return;
+	}
+
+	behind = attacker && (attacker != self) && SF_Behind(self, attacker);
+	self->deadflag = DEAD_DEAD;
+	self->takedamage = DAMAGE_YES;
+	self->movetype = MOVETYPE_TOSS;
+	self->svflags |= SVF_DEADMONSTER;
+	self->mins[0] = self->mins[1] = -16;
+	self->maxs[0] = self->maxs[1] = 16;
+	self->maxs[2] = -12;
+	self->monsterinfo.aiflags &= AI_GOOD_GUY;
+	self->use = NULL;
+
+	SF_LoseWeapon(self);
+	self->s.skinnum = SKIN_NOWEAPON | SKIN_DEAD;
+
+	if (P_HITIN(self) == PART_HEAD)
+	{
+		list = "STD_SHEAD_2FRNT_N_N STD_SVIOLENT_N_N_N STD_SCHEST_2FRNT_N_N STD_STOKNEES_2BK_N_N CCH_SDEAD_2BK_N_N";
+	}
+	else
+	{
+		SF_Speak(self, "scream", 8);
+
+		if (P_HITIN(self) == PART_LEG)
+		{
+			list = (randk() & 1) ? "STD_SLEGLT_2BK_N_N STD_SLEGRT_2BK_N_N STD_SVIOLENT_N_N_N STD_SHEAD_2FRNT_N_N" :
+				"STD_SLEGRT_2BK_N_N STD_SLEGLT_2BK_N_N STD_SVIOLENT_N_N_N STD_SHEAD_2FRNT_N_N";
+		}
+		else if (behind)
+		{
+			list = "STD_SINBACK_2FRNT_N_N STD_SCHEST_2FRNT_N_N STD_SHEAD_2FRNT_N_N STD_SVIOLENT_N_N_N";
+		}
+		else if ((damage > 70) || !(randk() % 3))
+		{
+			list = "STD_SBLOWN_2BK_N_N STD_SVIOLENT_N_N_N STD_STOKNEES_2BK_N_N STD_SHEAD_2FRNT_N_N";
+		}
+		else
+		{
+			list = (randk() & 1) ? "STD_SCHEST_2FRNT_N_N STD_STOKNEES_2BK_N_N STD_SHEAD_2FRNT_N_N" :
+				"STD_STOKNEES_2BK_N_N STD_SVIOLENT_N_N_N STD_SCHEST_2FRNT_N_N STD_SHEAD_2FRNT_N_N";
+		}
+	}
+
+	SF_Do(self, DO_DIE, list, 0);
+	self->think = SF_PersonThink;
+	self->nextthink = level.time + FRAMETIME;
+	gi.linkentity(self);
+}
+
+void
+SF_PersonStart(edict_t *self)
+{
+	if (level.time < 2)
+	{
+		M_droptofloor(self);
+	}
+
+	monster_start_go(self);
+	self->think = SF_PersonThink;
+}
+
+/* what triggers do to them */
+void
+SF_PersonUse(edict_t *self, edict_t *other, edict_t *activator)
+{
+	vec3_t v;
+	int i;
+
+	if (self->health <= 0)
+	{
+		return;
+	}
+
+	P_FLAGS(self) &= ~(FLAG_BLIND | FLAG_DEAF | FLAG_INATTENTIVE);
+
+	if (P_FLAGS(self) & FLAG_DORMANT)
+	{
+		P_FLAGS(self) &= ~FLAG_DORMANT;
+		self->svflags &= ~SVF_NOCLIENT;
+		self->solid = SOLID_BBOX;
+		self->movetype = MOVETYPE_STEP;
+		self->takedamage = DAMAGE_AIM;
+
+		/* (somebody who fell just where he comes in is not there) */
+		for (i = 1; i < globals.num_edicts; i++)
+		{
+			if (SF_Person(&g_edicts[i]) && (g_edicts[i].deadflag == DEAD_DEAD))
+			{
+				VectorSubtract(g_edicts[i].s.origin, self->s.origin, v);
+
+				if (VectorLength(v) < 40)
+				{
+					G_FreeEdict(&g_edicts[i]);
+				}
+			}
+		}
+
+		gi.linkentity(self);
+		SF_PersonStart(self);
+	}
+
+	if (!self->enemy && (SF_Arm(self)->kind != ARMS_NONE) && SF_IsFoe(self, activator))
+	{
+		self->enemy = activator;
+		SF_Call(self);
+		FoundTarget(self);
+	}
+}
+
+/* (what is heard in the first there is of a list's) */
+static void
+SF_PrecacheMove(const char *model, const char *list)
+{
+	const char *type, *what;
+	char name[64];
+	int first, count, seq, n;
+	float ms;
+
+	while (list && *list)
+	{
+		for (n = 0; *list && (*list != ' '); list++)
+		{
+			if (n < (int)sizeof(name) - 1)
+			{
+				name[n++] = *list;
+			}
+		}
+
+		name[n] = 0;
+		list += (*list == ' ');
+		seq = GhoulKit_Sequence(model, name, &first, &count, &ms);
+
+		if (seq < 0)
+		{
+			continue;
+		}
+
+		for (n = 0; GhoulKit_Event(model, seq, n, &ms, &type, &what); n++)
+		{
+			if (!Q_stricmp(type, "sound"))
+			{
+				SF_EventSound(NULL, what);
+			}
+		}
+
+		return;
+	}
+}
+
+/* everything he is heard and seen with, before the level begins */
+static void
+SF_PrecachePerson(const sf_person_t *who, const char *model)
+{
+	const sf_place_t *place = SF_Place();
+	const sf_arm_t *arm = &sf_arms[who->weapon];
+	gitem_t *item;
+	int i;
+
+	if (arm->noise)
+	{
+		gi.soundindex((char *)arm->noise);
+	}
+
+	SF_PrecacheMove(model, moves_fire[arm->kind]);
+	SF_PrecacheMove(model, moves_reload[arm->kind]);
+
+	if (arm->classname)
+	{
+		item = FindItemByClassname((char *)arm->classname);
+
+		if (item)
+		{
+			SV_GhoulIndex(item->world_model);
+			gi.soundindex(item->pickup_sound);
+			SF_PrecacheWeapon(item);
+		}
+	}
+
+	if (arm->kind == ARMS_LAUNCHER)
+	{
+		SV_GhoulIndex("ghoul/weapon/projectiles/rocket/rocket.ghb");
+	}
+
+	if (who->armor & 3)
+	{
+		gi.soundindex("impact/armor/hit.wav");
+	}
+
+	if (!place)
+	{
+		return;
+	}
+
+	for (i = 1; who->voice && (i <= 3); i++)
+	{
+		gi.soundindex(va("enemy/%s1/%s/wake%d.wav", who->voice, place->map, i));
+	}
+
+	for (i = 1; place->dying && (i <= 8); i++)
+	{
+		gi.soundindex(va("enemy/dth/%s/scream%d.wav", (who->body == 'f') ? "fem" : place->dying, i));
+
+		if (i <= 3)
+		{
+			gi.soundindex(va("enemy/dth/%s/hit%d.wav", (who->body == 'f') ? "fem" : place->dying, i));
+		}
+	}
+}
+
+qboolean
+SF_SpawnPerson(edict_t *ent)
+{
+	const sf_person_t *who;
+	const sf_place_t *place = SF_Place();
+	const char *body, *dir;
+	char name[MAX_QPATH];
+	vec3_t mins, maxs;
+	float ms;
+	int frames, i;
+
+	for (i = 0; (i < SF_PEOPLE) && strcmp(sf_people[i].classname, ent->classname); i++)
+	{
+	}
+
+	if (i == SF_PEOPLE)
+	{
+		return false;
+	}
+
+	if (deathmatch->value)
+	{
+		G_FreeEdict(ent);
+		return true;
+	}
+
+	who = &sf_people[i];
+	dir = (who->body == 'm') ? "meso" : (who->body == 'e') ? "ecto" : "female";
+	body = !place ? dir : (who->body == 'm') ? va("meso_%s", place->meso) :
+		(who->body == 'e') ? place->ecto : place->female;
+	Com_sprintf(name, sizeof(name), "ghoul/enemy/%s/%s:%s.%d", dir, body, who->who, ((randk() & 1) ? 0x50 : 0xa0) + randk() % 3);
+
+	if (!SF_ModelSize(name, mins, maxs, &frames, &ms))
+	{
+		gi.dprintf("%s: no %s\n", ent->classname, name);
+		G_FreeEdict(ent);
+		return true;
+	}
+
+	ent->model = G_CopyString(name);
+	SF_SetModel(ent, name);
+	SF_PrecachePerson(who, ent->model);
+	P_WHO(ent) = i + 1;
+	P_FLAGS(ent) = ent->spawnflags;
+	ent->spawnflags = 0;
+	VectorSet(ent->mins, -16, -16, -32);
+	VectorSet(ent->maxs, 16, 16, 41);
+	ent->mass = 200;
+	ent->viewheight = 28;
+	ent->yaw_speed = 30;
+	ent->health = ent->health ? ent->health : 100;
+	ent->health = (who->armor & 8) ? ent->health * 2 : (who->armor & 4) ? ent->health * 3 / 2 : ent->health;
+	ent->max_health = ent->health;
+	P_ARMOR(ent) = (who->armor & 3) ? 300 : 0;
+	P_CLIP(ent) = sf_arms[who->weapon].clip;
+	P_STUCK(ent) = 0;
+	P_HITIN(ent) = PART_NONE;
+
+	/* (that which others have deleted when they die is set off by theirs) */
+	if (ent->killtarget)
+	{
+		ent->deathtarget = ent->killtarget;
+		ent->killtarget = NULL;
+	}
+
+	ent->monsterinfo.stand = SF_PersonStand;
+	ent->monsterinfo.walk = SF_PersonWalk;
+	ent->monsterinfo.run = SF_PersonRun;
+	ent->monsterinfo.attack = SF_PersonAttack;
+	ent->monsterinfo.checkattack = SF_PersonCheck;
+	ent->monsterinfo.scale = 1;
+	ent->pain = SF_PersonPain;
+	ent->die = SF_PersonDie;
+
+	if ((who->side == SIDE_OURS) || (who->weapon == W_NONE))
+	{
+		ent->monsterinfo.aiflags |= AI_GOOD_GUY;
+	}
+
+	ent->solid = SOLID_BBOX;
+	ent->movetype = MOVETYPE_STEP;
+	monster_start(ent);
+	ent->use = SF_PersonUse;
+	ent->think = SF_PersonStart;
+	ent->nextthink = level.time + FRAMETIME;
+	SF_PersonStand(ent);
+	P_ELAPSED(ent) = random() * 400;
+
+	if (P_FLAGS(ent) & FLAG_FIRM)
+	{
+		ent->flags |= FL_NO_KNOCKBACK;
+	}
+
+	if (P_FLAGS(ent) & FLAG_UNARMED)
+	{
+		ent->s.skinnum |= SKIN_NOWEAPON;
+	}
+
+	if (P_FLAGS(ent) & FLAG_LIES)
+	{
+		/* (dead before one came) */
+		ent->health = -1;
+		ent->deadflag = DEAD_DEAD;
+		ent->svflags |= SVF_DEADMONSTER;
+		ent->maxs[2] = -12;
+		ent->movetype = MOVETYPE_TOSS;
+		ent->use = NULL;
+		ent->s.skinnum = SKIN_NOWEAPON | SKIN_DEAD;
+		SF_Do(ent, DO_DIE, "LF_SAUTOFIRE_END_N_N LB_SAUTOFIRE_END_N_N STD_SHEAD_2FRNT_N_N", 0);
+		P_ELAPSED(ent) = 100000;
+		ent->think = SF_PersonThink;
+	}
+	else if (P_FLAGS(ent) & FLAG_DORMANT)
+	{
+		ent->svflags |= SVF_NOCLIENT;
+		ent->solid = SOLID_NOT;
+		ent->movetype = MOVETYPE_NONE;
+		ent->takedamage = DAMAGE_NO;
+		ent->nextthink = 0;
+	}
+
+	gi.linkentity(ent);
+	return true;
+}

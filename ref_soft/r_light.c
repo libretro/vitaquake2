@@ -293,7 +293,7 @@ void SWR_BuildPalmap (void)
 {
 	static unsigned	built_for;
 	unsigned	sum = 1;
-	byte		near[255];
+	byte		closest[255];
 	int			br, bg, bb, r, g, b, i, count;
 
 	/* (the map is the palette's, and the next game may have another) */
@@ -330,7 +330,7 @@ void SWR_BuildPalmap (void)
 				count = 0;
 				for (i=0 ; i<255 ; i++)
 					if (dist[i] <= bound)
-						near[count++] = (byte)i;
+						closest[count++] = (byte)i;
 
 				for (r=br ; r<br+8 ; r++)
 					for (g=bg ; g<bg+8 ; g++)
@@ -341,13 +341,13 @@ void SWR_BuildPalmap (void)
 							/* (in order of index: of equals the first stays) */
 							for (i=0 ; i<count ; i++)
 							{
-								const byte	*pal = (const byte *)&d_refsoft_8to24table[near[i]];
+								const byte	*pal = (const byte *)&d_refsoft_8to24table[closest[i]];
 								int			dr = (r<<2) - pal[0], dg = (g<<2) - pal[1], db = (b<<2) - pal[2];
 								int			d = dr*dr + dg*dg + db*db;
 								if (d < bestdist)
 								{
 									bestdist = d;
-									bestcolor = near[i];
+									bestcolor = closest[i];
 								}
 							}
 							palmap2[r][g][b] = (byte)bestcolor;

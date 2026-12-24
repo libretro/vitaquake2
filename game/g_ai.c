@@ -415,10 +415,7 @@ HuntTarget(edict_t *self)
 		self->monsterinfo.run(self);
 	}
 
-	if(visible(self, self->enemy))
-	{
-		VectorSubtract(self->enemy->s.origin, self->s.origin, vec);
-	}
+	VectorSubtract(self->enemy->s.origin, self->s.origin, vec);
 
 	self->ideal_yaw = vectoyaw(vec);
 
@@ -1117,7 +1114,9 @@ void
 ai_run(edict_t *self, float dist)
 {
 	vec3_t v;
-	edict_t *tempgoal;
+	/* (only its place is looked at: one of the level's for each who runs,
+	 * in every frame, and there are soon none) */
+	static edict_t tempgoal;
 	edict_t *save;
 	qboolean new;
 	edict_t *marker;
@@ -1187,8 +1186,7 @@ ai_run(edict_t *self, float dist)
 	}
 
 	save = self->goalentity;
-	tempgoal = G_Spawn();
-	self->goalentity = tempgoal;
+	self->goalentity = &tempgoal;
 
 	new = false;
 
@@ -1312,8 +1310,6 @@ ai_run(edict_t *self, float dist)
 	}
 
 	M_MoveToGoal(self, dist);
-
-	G_FreeEdict(tempgoal);
 
 	self->goalentity = save;
 }

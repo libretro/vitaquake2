@@ -6,9 +6,6 @@
 
 extern refimport_t ri;
 
-float	r_ghoulxyz[GHOUL_MAX_CORNERS][3];
-float	r_ghoulnormal[GHOUL_MAX_CORNERS][3];
-
 /*
 =================
 R_GhoulList
@@ -59,6 +56,24 @@ static int R_GhoulList (const char *dir, const char *texture, char (*names)[MAX_
 	return 0;
 }
 
+/* A face that has others for pain and for death. */
+static int R_GhoulFaces (const char *texture, char (*names)[MAX_QPATH], int max)
+{
+	static const char	kinds[] = "ndp";
+	int					i, len = (int)strlen (texture);
+
+	if (max < 3 || len < 3 || texture[len - 2] != '_' || texture[len - 1] != 'n')
+		return 0;
+	for (i=0 ; i<3 ; i++)
+	{
+		Com_sprintf (names[i], MAX_QPATH, "ghoul/comskin/%s", texture);
+		Com_sprintf (names[i] + strlen (names[i]) - 1, 6, "%c.tga", kinds[i]);
+		if (ri.FS_LoadFile (names[i], NULL) < 0)
+			return i;
+	}
+	return 3;
+}
+
 qboolean R_GhoulOpen (rghoul_t *r, const char *name)
 {
 	char		dir[MAX_QPATH], *slash;
@@ -85,7 +100,11 @@ qboolean R_GhoulOpen (rghoul_t *r, const char *name)
 			for (k=0 ; k<r->kit.numskins ; k++)
 				if (!i && !Q_stricmp (r->kit.skins[k][0], (char *)g->mats[j].name))
 					texture = r->kit.skins[k][1];
-			if (texture[0])
+			if (r->kit.pieces[i].skin[0])
+				texture = r->kit.pieces[i].skin;
+			if (r->kit.person && !i && !Q_stricmp ((char *)g->mats[j].name, "F"))
+				r->count[m] = R_GhoulFaces (texture, r->names + r->numimages, RGHOUL_IMAGES - r->numimages);
+			if (!r->count[m] && texture[0])
 				r->count[m] = R_GhoulList (dir, texture, r->names + r->numimages, RGHOUL_IMAGES - r->numimages);
 			for (k=0 ; k<r->count[m] ; k++)
 				r->solid[r->numimages++] = !g->mats[j].alpha;
@@ -109,6 +128,9 @@ struct image_s *R_GhoulImage (const rghoul_t *r, int piece, int material, int fr
 	const ghoulmat_t	*m = &r->kit.pieces[piece].g->mats[material];
 	int					i;
 
+	/* (a person's number is of his face, and of what R_GhoulSeen knows) */
+	if (r->kit.person)
+		skin = piece || Q_stricmp ((char *)m->name, "F") ? 0 : skin >> 1;
 	material += r->firstmat[piece];
 	if (material >= RGHOUL_MATERIALS || !r->count[material])
 		return NULL;
@@ -126,11 +148,13 @@ float R_GhoulGunScale (float fov_y)
 	return scale < 1 ? scale : 1;
 }
 
-qboolean R_GhoulSeen (const rghoul_t *r, int piece, int mesh, int frame)
+qboolean R_GhoulSeen (const rghoul_t *r, int piece, int mesh, int frame, int skin)
 {
 	const ghoul_t	*g = r->kit.pieces[piece].g;
 
 	if (!piece && mesh < (int)sizeof(r->kit.off)*8 && (r->kit.off[mesh >> 3] & (1 << (mesh & 7))))
+		return false;
+	if (r->kit.person && (skin & PERSON_NOWEAPON) && !Q_strncasecmp (strrchr (g->name, '/'), "/w_", 3))
 		return false;
 	return Ghoul_Seen (g, &g->meshes[mesh], frame);
 }
@@ -198,7 +222,7 @@ int R_GhoulPose (const rghoul_t *r, int piece, int frame, int oldframe, float ba
 	own = frame % g->numframes;
 	ownold = oldframe % g->numframes;
 	moved = GhoulKit_Place (&r->kit, piece, frame, now);
-	if (moved && piece && backlerp > 0 && oldframe != frame)
+	if (moved && (piece || r->kit.ground >= 0) && backlerp > 0 && oldframe != frame)
 	{
 		GhoulKit_Place (&r->kit, piece, oldframe, old);
 		for (i=0 ; i<4 ; i++)
@@ -225,7 +249,7 @@ int R_GhoulPose (const rghoul_t *r, int piece, int frame, int oldframe, float ba
 				r_ghoulxyz[i][j] = (now[3][j] + v[0]*now[0][j] + v[1]*now[1][j] + v[2]*now[2][j])*r->kit.scale;
 			VectorCopy (r_ghoulnormal[i], v);
 			for (j=0 ; j<3 ; j++)
-				r_ghoulnormal[i][j] = v[0]*now[0][j] + v[1]*now[1][j] + v[2]*now[2][j];
+				r_ghoulnormal[i][j] = (v[0]*now[0][j] + v[1]*now[1][j] + v[2]*now[2][j]) / r->kit.pieces[piece].scale;
 		}
 	return own;
 }

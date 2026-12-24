@@ -17,7 +17,6 @@ qboolean GhoulKit_Event(const char *name, int sequence, int n, float *ms,
 		const char **type, const char **what);
 qboolean GhoulKit_SequenceAt(const char *name, int sequence, int *first,
 		int *count, float *ms);
-int SV_GhoulIndex(char *name);
 
 typedef struct
 {
@@ -268,7 +267,7 @@ SF_Fire(edict_t *ent, const sf_weapon_t *weapon)
 {
 	gclient_t *client = ent->client;
 	vec3_t start, forward, right, offset;
-	int spread;
+	int spread; /* (which of the pellets) */
 	float wide;
 
 	AngleVectors(client->v_angle, forward, right, NULL);
@@ -289,16 +288,17 @@ SF_Fire(edict_t *ent, const sf_weapon_t *weapon)
 	}
 
 	SF_BURST(client)++;
-	spread = (int)(wide * 143); /* (a degree, 8192 away) */
 
 	if (weapon->pellets)
 	{
-		fire_shotgun(ent, start, forward, weapon->damage, 4, spread, spread,
-				weapon->pellets, MOD_SHOTGUN);
+		for (spread = 0; spread < weapon->pellets; spread++)
+		{
+			SF_Bullet(ent, start, forward, weapon->damage, 4, wide * 0.01745f, 8192, MOD_SHOTGUN);
+		}
 	}
 	else if (weapon->range)
 	{
-		fire_bullet(ent, start, forward, weapon->damage, 2, spread, spread, MOD_MACHINEGUN);
+		SF_Bullet(ent, start, forward, weapon->damage, 2, wide * 0.01745f, 8192, MOD_MACHINEGUN);
 	}
 	else
 	{
@@ -326,6 +326,24 @@ SF_Reserve(gclient_t *client, const sf_weapon_t *weapon)
 	gitem_t *item = weapon->ammo ? FindItemByClassname((char *)weapon->ammo) : NULL;
 
 	return item ? &client->pers.inventory[ITEM_INDEX(item)] : NULL;
+}
+
+/* (what is in a weapon like one's own) */
+qboolean
+SF_TakeRounds(gclient_t *client, const gitem_t *item)
+{
+	const sf_weapon_t *weapon = SF_Weapon(item);
+	int *reserve = weapon ? SF_Reserve(client, weapon) : NULL;
+	int most = reserve ? FindItemByClassname((char *)weapon->ammo)->tag % 1000 : 0;
+
+	if (!reserve || (*reserve >= most))
+	{
+		return false;
+	}
+
+	*reserve += (weapon->clip + 1) / 2;
+	*reserve = (*reserve > most) ? most : *reserve;
+	return true;
 }
 
 static qboolean
@@ -613,6 +631,28 @@ SF_SetStats(edict_t *ent)
 }
 
 /* (the knife, and the pistol with as much again as is in it) */
+/* (what is held as a level begins is loaded with it) */
+void
+SF_PrecacheHeld(void)
+{
+	gitem_t *item;
+	int i, n;
+
+	for (i = 0; i < SF_WEAPONS; i++)
+	{
+		item = FindItemByClassname((char *)sf_weapons[i].classname);
+
+		for (n = 0; item && (n < game.maxclients); n++)
+		{
+			if ((i < 2) || game.clients[n].pers.inventory[ITEM_INDEX(item)])
+			{
+				SF_PrecacheWeapon(item);
+				break;
+			}
+		}
+	}
+}
+
 void
 SF_StartKit(gclient_t *client)
 {

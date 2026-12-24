@@ -601,6 +601,24 @@ linux() {
       return 0
    }
    check "core in software: Soldier of Fortune's pistol: its shots break a pane" sof_shot
+   # (a man who has not noticed the player: he lives till he is shot, and one
+   # who is not where the shot goes is not hit by it. One who has kills him)
+   python3 $T/make_pak.py "$WORK/sofman" sofman && python3 $T/make_pak.py "$WORK/sofpast" sofpast && python3 $T/make_pak.py "$WORK/soffoe" soffoe || fails=$((fails + 1))
+   sof_people() {
+      met() { mode=$1; frames=$2; shift 2; env RHITEST_VERBOSE=1 "$@" "$WORK/host_soft" "$CORE" "$WORK/$mode/base/pak0.pak" $frames 960x544 960 544 > "$WORK/log.txt" 2>&1 || { tail -5 "$WORK/log.txt"; return 1; }
+         tr '\r' '\n' < "$WORK/log.txt" > "$WORK/met.txt"; }
+      met sofman 300 A=1 || return 1
+      grep -a "no ghoul\|man is dead\| died" "$WORK/met.txt" && { echo "the man did not just stand there"; return 1; }
+      met sofman 300 RHITEST_PAD=120:13:150 || return 1
+      grep -a -q "man is dead" "$WORK/met.txt" || { echo "the man lives, shot at"; return 1; }
+      met sofpast 300 RHITEST_PAD=120:13:150 || return 1
+      grep -a -q "man is dead" "$WORK/met.txt" && { echo "the shots that went past the man killed him"; return 1; }
+      grep -a -q "is broken" "$WORK/met.txt" || { echo "the shots that went past the man went nowhere"; return 1; }
+      met soffoe 1500 A=1 || return 1
+      grep -a -q " died" "$WORK/met.txt" || { echo "who has seen the player does nothing to him"; return 1; }
+      return 0
+   }
+   check "core in software: Soldier of Fortune's people: one is shot, one is missed, and one shoots" sof_people
    python3 $T/make_pak.py "$WORK/h2base" h2base || fails=$((fails + 1))
    h2_base() {
       RHITEST_VERBOSE=1 "$WORK/host_soft" "$CORE" "$WORK/h2base/base/Htic2-0.pak" 120 960x544 960 544 > "$WORK/log.txt" 2>&1 || { tail -5 "$WORK/log.txt"; return 1; }
@@ -826,6 +844,7 @@ linux() {
       # (its figures are loaded with the level, and what is under none of
       # a picture's names is looked for once)
       check "core in software: ...nor in one of Soldier of Fortune's, shooting" env RHITEST_PAD=120:13:150 LD_PRELOAD="$WORK/alloc_count.so" "$WORK/host_soft" "$CORE" "$WORK/sof/base/pak0.pak" 300 960x544 960 544
+      check "core in software: ...nor when somebody is shot there" env RHITEST_PAD=250:13:150 LD_PRELOAD="$WORK/alloc_count.so" "$WORK/host_soft" "$CORE" "$WORK/sofman/base/pak0.pak" 330 960x544 960 544
       check "core on Vulkan: the core allocates nothing in a frame of play" env LD_PRELOAD="$WORK/alloc_count.so" "$WORK/host_vulkan" "$WORK/core_alloc.rgba" 240 plain "$CORE" "$WORK/data/baseq2/pak0.pak"
    fi
 }

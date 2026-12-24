@@ -21,6 +21,9 @@ import os
 import struct
 import sys
 
+# (Soldier of Fortune's layout)
+SOF_MODES = ('sof', 'sofbare', 'sofman', 'sofpast', 'soffoe')
+
 
 def pcx(width, height, pixels, palette):
     """8-bit run-length PCX with a 256-colour palette."""
@@ -307,7 +310,7 @@ def box_map(mode=''):
     rope = mode == 'h2rope'
     # (h2errand: a rat is sent to a place, and says so when it is there)
     errand = mode == 'h2errand'
-    props = mode in ('sof', 'sofbare')
+    props = mode in SOF_MODES
     if shot or rat or played or fire or rope or errand:
         mode = 'h2base'
     lo, hi = (-128.0, -128.0, -64.0), (128.0, 128.0, 64.0)
@@ -536,6 +539,14 @@ def box_map(mode=''):
         entities = entities.replace(b'"origin" "-64 -100 -30"', b'"origin" "-120 -100 40"')
         entities = entities.replace(b'"classname" "misc_teleporter_dest"', b'"classname" "item_ammo_sp_pistol"')
         entities = entities.replace(b'"angle" "20"', b'"angle" "0"')
+        if mode in ('sofman', 'sofpast', 'soffoe'):
+            # (somebody before the player, whose death is told of: with his
+            # back to him, or - soffoe - facing him, and he has seen him)
+            entities = entities.replace(b'"classname" "misc_iraq_pottery"\n"origin" "40 30 -40"',
+                                        b'"classname" "m_irq_msoldier2b"\n"origin" "40 0 -30"\n"killtarget" "said"\n' + (
+                                            b'"angle" "180"' if mode == 'soffoe' else b'"angle" "0"\n"spawnflags" "6"')
+                                        + b'\n}\n{\n"classname" "trigger_relay"\n"origin" "0 0 0"\n"targetname" "said"\n"message" "The man is dead."')
+            assert b'm_irq_msoldier2b' in entities
     if mode == 'h2base':
         # (a thing of Heretic II's in the room: a barrel, by the game's
         # name for one and in its second skin)
@@ -769,7 +780,7 @@ def ghb(texture, size, bolts=(), sequences=(('BOX', ()),), place=(0.0, 0.0, 0.0)
 
 def main():
     # (Heretic II's own layout: base/Htic2-0.pak)
-    out = os.path.join(sys.argv[1], 'base' if (len(sys.argv) > 2 and sys.argv[2] in ('h2base', 'h2shot', 'h2rat', 'h2spell', 'h2lead', 'h2scene', 'h2fire', 'h2lit', 'h2out', 'h2rope', 'h2errand', 'sof', 'sofbare')) else 'baseq2')
+    out = os.path.join(sys.argv[1], 'base' if (len(sys.argv) > 2 and sys.argv[2] in ('h2base', 'h2shot', 'h2rat', 'h2spell', 'h2lead', 'h2scene', 'h2fire', 'h2lit', 'h2out', 'h2rope', 'h2errand') + SOF_MODES) else 'baseq2')
     os.makedirs(out, exist_ok=True)
     palette = []
     for i in range(256):
@@ -935,7 +946,7 @@ def main():
         files['big.cfg'] = b'echo yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\n' * 2350
         files['default.cfg'] = (b'exec big.cfg\n' + b'echo ' + b'x' * 3000 + b'\n' + words[:1023] + b'\n'
                                 + files['default.cfg'])
-    if mode in ('sof46', 'sof', 'sofbare'):
+    if mode == 'sof46' or mode in SOF_MODES:
         # (Soldier of Fortune's files for the room's own: the level in its
         # version of the format, every wall an .m32 - the picture is the
         # room's)
@@ -946,7 +957,7 @@ def main():
                 wall = files.pop(name)
                 files[name[:-4] + '.m32'] = m32(name[9:-4], 64, 64, b''.join(
                     bytes(palette[c * 3:c * 3 + 3]) + b'\xff' for c in wall[100:100 + 64 * 64]))
-    if mode in ('sof', 'sofbare'):
+    if mode in SOF_MODES:
         # (as the game is laid out: its directory and pack, its letters, a
         # sky that is a list, and props - a crate, and a chair of a base
         # and a top. sofbare: the same with none of the models)
@@ -956,7 +967,7 @@ def main():
             bytes((184, 184, 184, 255)) if c != 255 else bytes(4) for c in chars))
         files['pics/sky/rhitest.txt'] = b'textures/sky/side\r\n' * 5 + b'none\r\n'
         files['textures/sky/side.m32'] = m32('sky/side', 256, 256, bytes((60, 90, 150, 255)) * 65536)
-        if mode == 'sof':
+        if mode != 'sofbare':
             crate = 'ghoul/objects/iraq/pottery/pottery'
             files[crate + '.ghb'] = ghb('POTTERY', 24.0)
             files['ghoul/objects/iraq/pottery/pottery.ifl'] = b'pot.tga\r\n'
@@ -969,8 +980,20 @@ def main():
                 ('READY_A', ()), ('IDLE_A', ()), ('FIRE1_A', ((50.0, 'fire', ''),)),
                 ('RELOAD_A', ((0.0, 'sound', '/weapons/gpistol/reloadout'),)), ('DONE_A', ()), ('DRYFIRE_1HAND', ())))
             files[gun + '.tga'] = tga(32, 32, lambda x, y: (200, 200, 60))
+            files['sound/weapons/gpistol/fire.wav'] = wav(22050, 0.2, 90)
             files['ghoul/items/pick-ups/ammo/box.ghb'] = ghb('BOX', 6.0)
             files['ghoul/items/pick-ups/ammo/box.tga'] = tga(32, 32, lambda x, y: (90, 90, 90))
+            # (a man: a box that stands on the ground, with a gun. sofpast:
+            # that box is not one of his parts)
+            man = 'ghoul/enemy/meso/'
+            files[man + 'meso.ghb'] = ghb('B', 48.0, [('QUAKE_GROUND', (0.0, 0.0, -24.0)), ('WBOLT_HAND_R', (0.0, -28.0, 0.0))], (
+                ('STD_ISTAND_N_MRS_2', ()), ('STD_R_N_MRS_2', ()), ('STD_A_FWD_MS_2', ()), ('STD_F_FWD_M_2', ((0.0, 'fire', ''),)),
+                ('STD_L_N_MS_2', ()), ('STD_SUNHURT_BK_MRS_2', ()), ('STD_STOKNEES_2BK_N_N', ())))
+            files[man + 'b.tga'] = tga(32, 32, lambda x, y: (120, 160, 90))
+            files[man + 'irqsoldier2b_poff.gsq'] = b'#everyone_poff\r\n'
+            files[man + 'everyone_poff.gsq'] = b'box\r\n' if mode == 'sofpast' else b'_crewhead\r\n'
+            files['ghoul/enemy/bolt/w_machinegun.ghb'] = ghb('B', 8.0, [('TO_WBOLT_HAND_R', (0.0, 0.0, 0.0))])
+            files['ghoul/enemy/bolt/b.tga'] = tga(32, 32, lambda x, y: (40, 40, 40))
             files['ghoul/objects/generic/chair_office/office.tga'] = tga(32, 32, lambda x, y: (40, 230, 60))
     if mode in ('h2', 'h2base'):
         # (Heretic II's files for the room's own: every wall an .m8, every

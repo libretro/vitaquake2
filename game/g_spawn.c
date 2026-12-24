@@ -956,6 +956,7 @@ SP_worldspawn(edict_t *ent)
 	if (sof_active)
 	{
 		gi.configstring(CS_STATUSBAR, (char *)sf_statusbar);
+		SF_PrecacheHeld();
 	}
 
 	/* --------------- */

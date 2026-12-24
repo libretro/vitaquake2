@@ -1117,9 +1117,21 @@ void SF_FireRocket(edict_t *self, vec3_t start, vec3_t dir, int damage);
 void SF_EventSound(edict_t *ent, const char *what);
 void SF_FillClip(gclient_t *client, const gitem_t *item);
 void SF_PrecacheWeapon(const gitem_t *item);
+void SF_PrecacheHeld(void);
 void SF_WeaponThink(edict_t *ent);
 void SF_UseWeapon(edict_t *ent, gitem_t *item);
 void SF_SetStats(edict_t *ent);
+qboolean SF_TakeRounds(gclient_t *client, const gitem_t *item);
+qboolean SF_SpawnPerson(edict_t *ent);
+qboolean SF_SameSide(const edict_t *a, const edict_t *b);
+void SF_Bullet(edict_t *self, vec3_t start, vec3_t aim, int damage, int kick,
+		float spread, float range, int mod);
+void SF_ShotPerson(edict_t *self, edict_t *who, const char *part, int damage,
+		int kick, vec3_t dir, vec3_t point, int mod);
+int SV_GhoulIndex(char *name);
+void M_ReactToDamage(edict_t *targ, edict_t *attacker);
+void M_WorldEffects(edict_t *ent);
+qboolean monster_start(edict_t *self);
 
 extern qboolean h2_active;
 void H2_Init(void);
