@@ -949,6 +949,7 @@ void R_CalcPalette (void)
 		if (modified)
 		{	// set back to default
 			modified = false;
+			SWimp_SetOverlayBlend (NULL, 1);
 			R_GammaCorrectAndSetPalette( ( const unsigned char * ) d_refsoft_8to24table );
 			return;
 		}
@@ -964,6 +965,9 @@ void R_CalcPalette (void)
 	premult[2] = r_refsoft_newrefdef.blend[2]*alpha*255;
 
 	one_minus_alpha = (1.0 - alpha);
+	/* (the walls and the sky that are drawn in more than the palette's
+	 * colours are mixed as it is) */
+	SWimp_SetOverlayBlend (premult, one_minus_alpha);
 
 	in = (byte *)d_refsoft_8to24table;
 	out = palette[0];

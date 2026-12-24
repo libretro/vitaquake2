@@ -19,6 +19,34 @@ extern int      sw_truecolor_sky_enabled;
 
 void VID_NewWindow (int width, int height);
 
+/* each channel of the overlay's colours as the view's blend leaves it */
+static uint16_t overlay_red[32], overlay_green[64], overlay_blue[32];
+static int      overlay_blended;
+
+#define OVERLAY_COLOR(v) (overlay_blended ? (overlay_red[(v) >> 11] \
+	| overlay_green[((v) >> 5) & 63] | overlay_blue[(v) & 31]) : (v))
+
+void SWimp_SetOverlayBlend (const float *color, float left)
+{
+	int		i, v;
+
+	overlay_blended = color != NULL;
+	if (!color)
+		return;
+	for (i=0 ; i<32 ; i++)
+	{
+		v = (int)(color[0]*31/255 + left*i + 0.5f);
+		overlay_red[i] = (uint16_t)((v > 31 ? 31 : v) << 11);
+		v = (int)(color[2]*31/255 + left*i + 0.5f);
+		overlay_blue[i] = (uint16_t)(v > 31 ? 31 : v);
+	}
+	for (i=0 ; i<64 ; i++)
+	{
+		v = (int)(color[1]*63/255 + left*i + 0.5f);
+		overlay_green[i] = (uint16_t)((v > 63 ? 63 : v) << 5);
+	}
+}
+
 void SWimp_BeginFrame( float camera_separation )
 {
 }
@@ -52,7 +80,7 @@ void SWimp_EndFrame (void)
 					o[x] = 0;
 					if (s[x] == SKY_SENTINEL_INDEX && v != 0)
 					{
-						dst[x] = v;
+						dst[x] = OVERLAY_COLOR(v);
 						continue;
 					}
 				}
@@ -74,7 +102,7 @@ void SWimp_EndFrame (void)
 				ovl[i] = 0;
 				if (src[i] == SKY_SENTINEL_INDEX && v != 0)
 				{
-					dst[i] = v;
+					dst[i] = OVERLAY_COLOR(v);
 					continue;
 				}
 			}

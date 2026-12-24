@@ -35,6 +35,7 @@ extern unsigned long rhitest_alloc_count(const char *module) __attribute__((weak
 static const char *resolution;
 static unsigned frames, runs, width, height, distinct;
 /* (of every pixel of every frame) */
+static double last_light[3];	/* (the last one's red, green and blue) */
 static unsigned picture_hash = 2166136261u, last_hash;	/* (of all the pictures, and of the last) */
 
 static void RETRO_CALLCONV logger(enum retro_log_level level, const char *fmt, ...)
@@ -145,6 +146,7 @@ static void RETRO_CALLCONV video(const void *data, unsigned w, unsigned h, size_
    height   = h;
    distinct = 0;
    last_hash = 2166136261u;
+   last_light[0] = last_light[1] = last_light[2] = 0;
    /* (RGB565) */
    for (y = 0; y < h; y++)
    {
@@ -154,6 +156,9 @@ static void RETRO_CALLCONV video(const void *data, unsigned w, unsigned h, size_
          distinct += row[x] != ((const unsigned short *)data)[0];
          picture_hash = (picture_hash ^ row[x]) * 16777619u;
          last_hash = (last_hash ^ row[x]) * 16777619u;
+         last_light[0] += row[x] >> 11;
+         last_light[1] += (row[x] >> 5) & 63;
+         last_light[2] += row[x] & 31;
       }
    }
 }
@@ -335,6 +340,9 @@ int main(int argc, char **argv)
       }
    }
    printf("software: %u frames of %ux%u, %u pixels drawn over\n", frames, width, height, distinct);
+   if (width && height)
+      printf("last picture's light: %.1f %.1f %.1f\n", last_light[0]/width/height*255/31,
+            last_light[1]/width/height*255/63, last_light[2]/width/height*255/31);
    printf("last picture: %08x\n", last_hash);
    printf("picture hash: %08x\n", picture_hash);
    {

@@ -562,6 +562,16 @@ linux() {
    soft_in() { dir=$1; shift; "$WORK/host_soft" "$CORE" "$WORK/$dir/baseq2/pak0.pak" "$@"; }
    # (and laid out as the game itself is - base/Htic2-0.pak, no palette or
    # colour map, the console's letters in pics/misc: the level is up)
+   # (what the view is mixed with - here the red of a wound - is mixed with
+   # the walls too, which are drawn in more colours than the palette's: the
+   # room is the redder for it, and has not half the green)
+   python3 $T/make_pak.py "$WORK/unhurt" unhurt || fails=$((fails + 1))
+   soft_flash() {
+      hurt=$("$WORK/host_soft" "$CORE" "$WORK/data/baseq2/pak0.pak" 120 960x544 960 544 2>&1 | grep -a "picture's light") || return 1
+      well=$("$WORK/host_soft" "$CORE" "$WORK/unhurt/baseq2/pak0.pak" 120 960x544 960 544 2>&1 | grep -a "picture's light") || return 1
+      echo "$hurt $well" | awk '{ if ($5 < $11*0.5) exit 0; print "hurt:", $4, $5, $6, "not:", $10, $11, $12; exit 1 }'
+   }
+   check "core in software: a wound's flash is over the walls as well" soft_flash
    # (Soldier of Fortune's own layout: base/pak0.pak, a pottery whose model
    # has a frame to each chunk, and a chair of two pieces, which are in the
    # picture; without their files the level is up all the same)

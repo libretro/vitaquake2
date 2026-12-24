@@ -525,6 +525,10 @@ extern int              r_screenwidth;
  * stage composites the overlay over the paletted frame. Everything stays
  * integer/CPU so the path remains deterministic and headless-capable. */
 #define SKY_SENTINEL_INDEX 255
+/* what the view is mixed with, of 255, and how much of itself is left; NULL:
+ * nothing */
+void SWimp_SetOverlayBlend (const float *color, float left);
+
 extern unsigned short *sw_sky_overlay;   /* full-screen 565, parallel to vid.buffer */
 extern unsigned short *sw_sky565[6];     /* per-face 256x256 truecolor sky, NULL if none */
 extern unsigned short *sw_sky565_cur;    /* face currently being rasterized */

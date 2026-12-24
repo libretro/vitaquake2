@@ -522,6 +522,9 @@ def box_map(mode=''):
                                         b'"targetname" "lift"\n"lip" "-70"\n"speed" "20"\n"wait" "-1"\n"dmg" "20"\n}\n'
                                         b'{\n"classname" "trigger_always"\n"origin" "0 0 0"\n"target" "lift"\n"delay" "1"\n}\n')
             assert b'trigger_always' in entities
+    if mode == 'unhurt':
+        # (without the laser that burns the player: no flash)
+        entities = entities.replace(b'"origin" "-64 -100 -30"', b'"origin" "-120 -100 40"')
     if props:
         entities = entities.replace(b'"classname" "misc_explobox"', b'"classname" "misc_iraq_pottery"')
         entities = entities.replace(b'"classname" "misc_teleporter"\n"origin" "70 -40 -40"\n"target" "dest"',
