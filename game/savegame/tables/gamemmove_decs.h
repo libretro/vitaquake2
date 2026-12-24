@@ -301,4 +301,4 @@ extern mmove_t berserk_move_run1 ;
 extern mmove_t berserk_move_walk ;
 extern mmove_t berserk_move_stand_fidget ;
 extern mmove_t berserk_move_stand ;
-extern mmove_t h2_moves[H2_MONSTER_KINDS][7] ;
+extern mmove_t h2_moves[H2_MONSTER_KINDS][H2_MONSTER_ACTS] ;

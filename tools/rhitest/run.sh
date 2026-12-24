@@ -586,6 +586,26 @@ linux() {
       return 0
    }
    check "core in software: Heretic II's monsters: a rat comes for the player and dies on his staff" h2_rat
+   # (the same rat, and the player only casts: the meteors about him, saved
+   # and loaded, go for it by themselves)
+   python3 $T/make_pak.py "$WORK/h2spell" h2spell || fails=$((fails + 1))
+   h2_spell() {
+      RHITEST_VERBOSE=1 "$WORK/host_soft" "$CORE" "$WORK/h2spell/base/Htic2-0.pak" 600 960x544 960 544 > "$WORK/log.txt" 2>&1 || { tail -5 "$WORK/log.txt"; return 1; }
+      tr '\r' '\n' < "$WORK/log.txt" | grep -a -q "is broken" || { echo "the meteors did not go for the rat"; return 1; }
+      return 0
+   }
+   check "core in software: Heretic II's defensive spells: a meteor swarm, saved and loaded, kills by itself" h2_spell
+   # (one of the leaders: he lives if nothing is done to him, and dies of
+   # the fire of the player's fists)
+   python3 $T/make_pak.py "$WORK/h2lead" h2lead || fails=$((fails + 1))
+   h2_lead() {
+      RHITEST_VERBOSE=1 "$WORK/host_soft" "$CORE" "$WORK/h2lead/base/Htic2-0.pak" 180 960x544 960 544 > "$WORK/log.txt" 2>&1 || { tail -5 "$WORK/log.txt"; return 1; }
+      tr '\r' '\n' < "$WORK/log.txt" | grep -a -q "is broken" && { echo "the leader died with nobody striking him"; return 1; }
+      RHITEST_VERBOSE=1 RHITEST_PAD=50:1,70:13:200 "$WORK/host_soft" "$CORE" "$WORK/h2lead/base/Htic2-0.pak" 300 960x544 960 544 > "$WORK/log.txt" 2>&1 || { tail -5 "$WORK/log.txt"; return 1; }
+      tr '\r' '\n' < "$WORK/log.txt" | grep -a -q "is broken" || { echo "the leader did not die, shot at"; return 1; }
+      return 0
+   }
+   check "core in software: Heretic II's leaders: the mutant ssithra stands till he is shot dead" h2_lead
    # (a script moves the panel and has someone act, each waited for, and
    # is saved and loaded as it does; one beside it never ends, and one is
    # cut short)

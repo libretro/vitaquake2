@@ -955,6 +955,55 @@ H2_trigger_mission_take(edict_t *ent)
 	H2_SpawnMission(ent, 0);
 }
 
+/* ----------------------------------------------------------- the end */
+
+/* trigger_endgame: the game is played through. Who made it, and the menu
+ * behind that. */
+void
+H2_EndgameUse(edict_t *self, edict_t *other /* unused */, edict_t *activator)
+{
+	if (!self || !activator || !activator->client || (activator->health <= 0))
+	{
+		return;
+	}
+
+	self->use = NULL;
+	self->touch = NULL;
+	gi.AddCommandString("disconnect\nmenu_credits\n");
+}
+
+void
+H2_EndgameTouch(edict_t *self, edict_t *other, cplane_t *plane /* unused */, csurface_t *surf /* unused */)
+{
+	H2_EndgameUse(self, other, other);
+}
+
+static void
+H2_trigger_endgame(edict_t *ent)
+{
+	ent->solid = SOLID_NOT;
+	ent->movetype = MOVETYPE_NONE;
+	ent->svflags |= SVF_NOCLIENT;
+
+	if (ent->model)
+	{
+		gi.setmodel(ent, ent->model);
+	}
+
+	/* (one with a name waits for it to be called) */
+	if (ent->targetname)
+	{
+		ent->use = H2_EndgameUse;
+	}
+	else
+	{
+		ent->solid = SOLID_TRIGGER;
+		ent->touch = H2_EndgameTouch;
+	}
+
+	gi.linkentity(ent);
+}
+
 /* -------------------------------------------------------------- spawns */
 
 typedef struct
@@ -982,7 +1031,9 @@ static const h2_spawn_t h2_spawns[] = {
 	{ "obj_lever1", H2_obj_lever },
 	{ "obj_lever2", H2_obj_lever },
 	{ "obj_lever3", H2_obj_lever },
+	{ "obj_morcalavin_barrier", H2_obj_morcalavin_barrier },
 	{ "script_runner", H2_script_runner },
+	{ "trigger_endgame", H2_trigger_endgame },
 	{ "target_changelevel", H2_target_changelevel },
 	{ "trigger_Activate", H2_trigger_multiple },
 	{ "trigger_Damage", SP_trigger_hurt },
@@ -1028,7 +1079,11 @@ H2_Spawn(edict_t *ent)
 	}
 
 	/* (what the scripts call it, where nothing else is kept in it) */
-	if (st.scripttarget && !ent->combattarget && strncmp(ent->classname, "monster_", 8))
+	if (st.scripttarget && !strncmp(ent->classname, "monster_", 8))
+	{
+		ent->map = st.scripttarget;
+	}
+	else if (st.scripttarget && !ent->combattarget)
 	{
 		ent->combattarget = st.scripttarget;
 	}

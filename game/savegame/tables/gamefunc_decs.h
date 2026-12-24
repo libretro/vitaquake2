@@ -1092,3 +1092,16 @@ extern void H2_CameraUse ( edict_t * self , edict_t * other , edict_t * activato
 extern void H2_ScriptUse ( edict_t * self , edict_t * other , edict_t * activator ) ;
 extern void H2_ScriptBegin ( edict_t * self ) ;
 extern void H2_ScriptBlocked ( edict_t * self , edict_t * other ) ;
+extern void H2_ShieldThink ( edict_t * self ) ;
+extern void H2_MeteorThink ( edict_t * self ) ;
+extern void H2_MeteorTouch ( edict_t * self , edict_t * other , cplane_t * plane , csurface_t * surf ) ;
+extern void H2_MorphThink ( edict_t * self ) ;
+extern void H2_EggTouch ( edict_t * self , edict_t * other , cplane_t * plane , csurface_t * surf ) ;
+extern void H2_ShotHome ( edict_t * self ) ;
+extern void H2_BeastUse ( edict_t * self , edict_t * other , edict_t * activator ) ;
+extern void H2_BarrierThink ( edict_t * self ) ;
+extern void H2_BarrierTouch ( edict_t * self , edict_t * other , cplane_t * plane , csurface_t * surf ) ;
+extern void H2_BarrierUse ( edict_t * self , edict_t * other , edict_t * activator ) ;
+extern void H2_EndgameUse ( edict_t * self , edict_t * other , edict_t * activator ) ;
+extern void H2_EndgameTouch ( edict_t * self , edict_t * other , cplane_t * plane , csurface_t * surf ) ;
+extern void H2_BoltThink ( edict_t * self ) ;

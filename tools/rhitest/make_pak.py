@@ -292,7 +292,10 @@ def box_map(mode=''):
     # broken by what he shoots)
     shot = mode == 'h2shot'
     # (h2rat: the room with a rat in it that bites, and says so as it dies)
-    rat = mode == 'h2rat'
+    # (h2spell: the same, for a spell to kill it. h2lead: one of the
+    # monsters' leaders there instead, not long for this world)
+    leader = mode == 'h2lead'
+    rat = mode in ('h2rat', 'h2spell') or leader
     # (h2scene: the room with a script that plays a scene in it, and two
     # that are damaged)
     played = mode == 'h2scene'
@@ -540,6 +543,9 @@ def box_map(mode=''):
             entities = entities.replace(b'{\n"classname" "obj_barrel"\n"origin" "40 30 -40"\n"skinnum" "1"\n}\n',
                                         b'{\n"classname" "monster_rat"\n"origin" "60 40 -40"\n"angle" "200"\n"target" "said"\n}\n')
             assert b'monster_rat' in entities
+            if leader:
+                entities = entities.replace(b'"monster_rat"\n"origin" "60 40 -40"\n', b'"monster_mssithra"\n"origin" "60 40 -56"\n"health" "30"\n')
+                assert b'monster_mssithra' in entities
         if played:
             entities = entities.replace(b'"target" "panel"\n}\n', b'"target" "nothing"\n}\n', 1)
             # (nothing burns the player: it is a long scene)
@@ -593,7 +599,7 @@ def box_map(mode=''):
 
 def main():
     # (Heretic II's own layout: base/Htic2-0.pak)
-    out = os.path.join(sys.argv[1], 'base' if (len(sys.argv) > 2 and sys.argv[2] in ('h2base', 'h2shot', 'h2rat', 'h2scene')) else 'baseq2')
+    out = os.path.join(sys.argv[1], 'base' if (len(sys.argv) > 2 and sys.argv[2] in ('h2base', 'h2shot', 'h2rat', 'h2spell', 'h2lead', 'h2scene')) else 'baseq2')
     os.makedirs(out, exist_ok=True)
     palette = []
     for i in range(256):
@@ -641,7 +647,9 @@ def main():
     # or with "console" as the second argument only the console)
     mode = sys.argv[2] if len(sys.argv) > 2 else ''
     played = mode == 'h2scene'
-    if mode in ('h2shot', 'h2rat', 'h2scene'):
+    # (a spell is cast, and saved and loaded with what it called up about)
+    cast = mode == 'h2spell'
+    if mode in ('h2shot', 'h2rat', 'h2spell', 'h2lead', 'h2scene'):
         mode = 'h2base'
     # (a "wait" puts the rest of the line off by a frame)
     later = b'w100;w100'
@@ -726,6 +734,8 @@ def main():
              'save': b'map box;' + later + b';save rhitest;' + later + b';load rhitest',
              'load': b'map box;' + later + b';load rhitest'}.get(mode, b'map box')
     # (a scene is saved and loaded in the middle of it)
+    if cast:
+        start = b'map box;w100;give Meteor swarm;w10;use Meteor swarm;w10;save cast;w10;load cast'
     if played:
         start = b'map box;w100;w100;save scene;w10;load scene'
     files['default.cfg'] = (b'alias l1 "set name hostman;set hostname rhitest;set deathmatch 1;set maxclients 4"\n'
@@ -769,6 +779,8 @@ def main():
         files['players/male/tris.md2'] = files['models/objects/barrels/tris.md2']
         files['models/objects/barrel/normal/tris.fm'] = files['models/objects/barrels/tris.md2']
         files['models/monsters/rat/tris.fm'] = files['models/objects/barrels/tris.md2']
+        files['models/monsters/mutantsithra/tris.fm'] = files['models/objects/barrels/tris.md2']
+        files['models/spells/meteorbarrier/tris.fm'] = files['models/objects/barrels/tris.md2']
         files['models/objects/levers/lever3/tris.fm'] = files['models/objects/barrels/tris.md2']
         # (a sprite says it is 48 across, and its picture is 32)
         files['sprites/fx/redexpl.sp2'] = b'IDS2' + struct.pack('<ii', 2, 6) + b''.join(

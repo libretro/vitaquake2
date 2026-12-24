@@ -93,6 +93,7 @@
 {"skinnum", STOFS(skinnum), F_INT, FFL_SPAWNTEMP},
 {"materialtype", STOFS(materialtype), F_LSTRING, FFL_SPAWNTEMP},
 {"zangle", STOFS(zangle), F_FLOAT, FFL_SPAWNTEMP},
+{"pain_target", STOFS(pain_target), F_LSTRING, FFL_SPAWNTEMP},
 {"script", STOFS(script), F_LSTRING, FFL_SPAWNTEMP},
 {"scripttarget", STOFS(scripttarget), F_LSTRING, FFL_SPAWNTEMP},
 {"parm1", STOFS(parm[0]), F_LSTRING, FFL_SPAWNTEMP},

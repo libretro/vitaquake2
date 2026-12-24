@@ -528,6 +528,13 @@ T_Damage(edict_t *targ, edict_t *inflictor, edict_t *attacker,
 		return;
 	}
 
+	/* (Corvus has the Tome of Power read) */
+	if (h2_active && attacker->client && (attacker != targ) &&
+		(attacker->client->quad_framenum > level.framenum))
+	{
+		damage *= 2;
+	}
+
 	/* (nobody is hurt who is not let move) */
 	if (h2_active && targ->client && H2_Held(targ))
 	{

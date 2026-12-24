@@ -350,6 +350,7 @@ typedef struct
 	char *materialtype; /* (Heretic II: what a breakable is made of) */
 	float zangle; /* (Heretic II: how far down from up a push is) */
 	float time; /* (Heretic II: how long a quake is) */
+	char *pain_target; /* (Heretic II: what a hurt monster sets off) */
 	char *script, *scripttarget; /* (Heretic II: h2_script.c) */
 	char *parm[5];
 	int distance;
@@ -1121,11 +1122,22 @@ void H2_StartKit(gclient_t *client);
 /* (what is shot: the player's, then the monsters') */
 enum { SHOT_FIST, SHOT_THUNDER, SHOT_HELLORB, SHOT_SPHERE, SHOT_STORM, SHOT_PHOENIX,
 	SHOT_SPELL, SHOT_PSPELL, SHOT_ARROW, SHOT_SPOO, SHOT_INSECT, SHOT_DAGGER, SHOT_SERAPH, SHOT_GAS,
+	SHOT_MUTANT, SHOT_STAR, SHOT_LORDSPHERE, SHOT_HPBALL, SHOT_HPHOMING, SHOT_HPBUG,
+	SHOT_MBEAM, SHOT_MHOMING, SHOT_MISSILE,
 	SHOTS };
 void H2_Shoot(edict_t *ent, int kind, vec3_t start, vec3_t dir);
 void H2_PrecacheShot(int kind);
 
-#define H2_MONSTER_KINDS 17
+void H2_Burst(vec3_t at, const char *sprite, int frames, const char *noise);
+void H2_Bolt(vec3_t from, vec3_t to, int color, int width, float time);
+void H2_UseSpell(edict_t *ent, gitem_t *item);
+void H2_DefensePrecache(void);
+void H2_PrecacheKind(const char *classname);
+int H2_LeaderLife(void);
+void H2_obj_morcalavin_barrier(edict_t *ent);
+
+#define H2_MONSTER_KINDS 24
+#define H2_MONSTER_ACTS 9
 
 void H2_ClearScripts(void);
 void H2_RunScripts(void);

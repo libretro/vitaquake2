@@ -86,7 +86,7 @@ H2_BurstThink(edict_t *self)
 	self->nextthink = level.time + FRAMETIME;
 }
 
-static void
+void
 H2_Burst(vec3_t at, const char *sprite, int frames, const char *noise)
 {
 	edict_t *burst = G_Spawn();
@@ -152,7 +152,26 @@ static const h2_shot_t h2_shots[] = {
 	{ "seraph_spell", "sprites/fx/haloblue.sp2", EF_BLUEHYPERBLASTER, RF_TRANSLUCENT,
 		600, 4, 10, 6, 0, 0, "sprites/fx/haloblue.sp2", 3, "monsters/seraph/guard/spellhit.wav" },
 	{ "gas_bomb", "models/monsters/spreader/bomb/tris.fm", 0, 0,
-		450, 4, 0, 0, 14, 110, "sprites/fx/puff.sp2", 5, "monsters/spreader/gasbomb.wav" }
+		450, 4, 0, 0, 14, 110, "sprites/fx/puff.sp2", 5, "monsters/spreader/gasbomb.wav" },
+	/* (the leaders') */
+	{ "mutant_arrow", "models/objects/exarrow/tris.fm", EF_BLASTER, RF_FULLBRIGHT,
+		600, 5, 8, 8, 14, 128, "sprites/fx/redexpl.sp2", 8, "weapons/flyingfistimpact.wav" },
+	{ "lord_star", "sprites/fx/bluestar.sp2", EF_BLUEHYPERBLASTER, RF_TRANSLUCENT,
+		750, 4, 8, 4, 0, 0, "sprites/fx/haloblue.sp2", 4, "monsters/elflord/impact.wav" },
+	{ "lord_sphere", "models/spells/sphere/tris.fm", EF_BLUEHYPERBLASTER, RF_FULLBRIGHT,
+		600, 6, 30, 10, 40, 100, "sprites/fx/haloblue.sp2", 4, "weapons/sphereimpact.wav" },
+	{ "priestess_ball", "sprites/fx/hpproj1_1.sp2", 0, RF_TRANSLUCENT,
+		550, 4, 4, 4, 0, 0, "sprites/fx/hp_halo.sp2", 3, "monsters/highpriestess/ballhit.wav" },
+	{ "priestess_homing", "sprites/fx/hpproj1_2.sp2", EF_BLUEHYPERBLASTER, RF_TRANSLUCENT,
+		400, 4, 6, 4, 0, 0, "sprites/fx/hp_halo.sp2", 3, "monsters/highpriestess/homhit.wav" },
+	{ "priestess_bug", "sprites/fx/hp_light.sp2", 0, RF_TRANSLUCENT,
+		450, 4, 4, 4, 0, 0, "sprites/fx/hp_halo.sp2", 3, "monsters/highpriestess/bughit.wav" },
+	{ "mork_beam", "sprites/fx/morc_halo.sp2", EF_BLUEHYPERBLASTER, RF_TRANSLUCENT,
+		1250, 3, 10, 10, 0, 0, "sprites/fx/morc_halo.sp2", 3, "monsters/seraph/guard/spellhit.wav" },
+	{ "mork_homing", "sprites/fx/halogreen.sp2", EF_GREENGIB, RF_TRANSLUCENT,
+		350, 8, 5, 5, 0, 0, "sprites/fx/halogreen.sp2", 3, "monsters/mork/homehit.wav" },
+	{ "mork_missile", "sprites/fx/morc_halo.sp2", EF_BFG, RF_TRANSLUCENT,
+		600, 5, 40, 0, 20, 96, "sprites/fx/redexpl.sp2", 8, "monsters/mork/ppexplode.wav" }
 };
 
 /*
@@ -246,6 +265,37 @@ H2_Rain(edict_t *owner, vec3_t at)
 	rain->think = H2_RainThink;
 	rain->nextthink = level.time + FRAMETIME;
 	gi.linkentity(rain);
+}
+
+/* (some shots follow whom they were meant for, none too sharply) */
+void
+H2_ShotHome(edict_t *self)
+{
+	vec3_t way, to;
+	float speed;
+
+	if (!self || (level.time >= self->timestamp))
+	{
+		G_FreeEdict(self);
+		return;
+	}
+
+	self->nextthink = level.time + FRAMETIME;
+
+	if (!self->enemy || !self->enemy->inuse || (self->enemy->health <= 0))
+	{
+		return;
+	}
+
+	speed = VectorLength(self->velocity);
+	VectorCopy(self->velocity, way);
+	VectorNormalize(way);
+	VectorSubtract(self->enemy->s.origin, self->s.origin, to);
+	VectorNormalize(to);
+	VectorMA(way, 0.22f, to, way);
+	VectorNormalize(way);
+	VectorScale(way, speed, self->velocity);
+	vectoangles(way, self->s.angles);
 }
 
 void
@@ -349,6 +399,14 @@ H2_Shoot(edict_t *ent, int kind, vec3_t start, vec3_t dir)
 	bolt->touch = H2_ShotTouch;
 	bolt->think = G_FreeEdict;
 	bolt->nextthink = level.time + shot->life;
+
+	if ((kind == SHOT_HPHOMING) || (kind == SHOT_HPBUG) || (kind == SHOT_MHOMING))
+	{
+		bolt->enemy = ent->enemy;
+		bolt->timestamp = bolt->nextthink;
+		bolt->think = H2_ShotHome;
+		bolt->nextthink = level.time + 3 * FRAMETIME;
+	}
 
 	/* (translucent and nothing else, or it is not drawn so) */
 	if (shot->renderfx == RF_TRANSLUCENT)
@@ -894,10 +952,14 @@ H2_StartKit(gclient_t *client)
 	item = FindItemByClassname("weapon_h2staff");
 	client->pers.inventory[ITEM_INDEX(item)] = 1;
 	client->pers.weapon = item;
-	client->pers.selected_item = -1;
 
 	item = FindItemByClassname("weapon_h2fist");
 	client->pers.inventory[ITEM_INDEX(item)] = 1;
+
+	/* (and the Tome, for when he has the mana for it) */
+	item = FindItemByClassname("item_defense_powerup");
+	client->pers.inventory[ITEM_INDEX(item)] = 1;
+	client->pers.selected_item = ITEM_INDEX(item);
 
 	client->pers.inventory[ITEM_INDEX(FindItem("Offensive mana"))] = 50;
 	client->pers.inventory[ITEM_INDEX(FindItem("Defensive mana"))] = 50;

@@ -1110,6 +1110,20 @@ void SCR_ExecuteLayoutString (char *s)
 			continue;
 		}
 
+		if (!strcmp(token, "lifebar"))
+		{	/* a Heretic II leader's life: a stat's hundredth parts of
+			 * a bar 200 wide (red, by R_SynthPalette) */
+			token = COM_Parse (&s);
+			value = cl.frame.playerstate.stats[atoi(token) & (MAX_STATS - 1)];
+			value = (value < 0) ? 0 : (value > 100) ? 100 : value;
+			SCR_AddDirtyPoint (x, y);
+			SCR_AddDirtyPoint (x+203*scale, y+9*scale);
+			re.DrawFill (x, y, 204*scale, 10*scale, 0);
+			if (value)
+				re.DrawFill (x+2*scale, y+2*scale, 2*value*scale, 6*scale, 0x90);
+			continue;
+		}
+
 		if (!strcmp(token, "num"))
 		{	// draw a number
 			token = COM_Parse (&s);

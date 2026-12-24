@@ -1324,12 +1324,18 @@ H2_Call(h2_run_t *run, h2_item_t *item)
 	switch (which)
 	{
 		case 0:		/* by targetname */
-		case 3:		/* by scripttarget (H2_Spawn keeps it as combattarget) */
+		case 3:		/* by scripttarget (H2_Spawn keeps it as combattarget, or map) */
 			arg = H2_Pop(run);
 
 			if (arg.string)
 			{
 				found = G_Find(NULL, (which == 0) ? FOFS(targetname) : FOFS(combattarget), (char *)arg.string);
+
+				/* (a monster's combattarget is its own) */
+				if (!found && (which == 3))
+				{
+					found = G_Find(NULL, FOFS(map), (char *)arg.string);
+				}
 			}
 
 			break;

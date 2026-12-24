@@ -5,8 +5,8 @@
  *
  * The items come after the base game's in the item list, and only when
  * Heretic II is played: a saved game of Quake II knows the list it had.
- * What the weapons do is in h2_weapon.c; the defensive spells can be had,
- * and do nothing yet.
+ * What the weapons do is in h2_weapon.c, and the defensive spells in
+ * h2_defense.c.
  */
 
 #include "../header/local.h"
@@ -20,6 +20,7 @@ extern qboolean Pickup_Key(edict_t *ent, edict_t *other);
 #define H2_MANA_MAX 100
 #define STAT_H2_OFFENSIVE 20
 #define STAT_H2_DEFENSIVE 21
+#define STAT_H2_LEADER 30
 
 static int h2_offensive, h2_defensive;	/* (the mana's places in the list) */
 
@@ -139,34 +140,34 @@ static const gitem_t h2_items[] = {
 		NULL, "i_fwall", "Firewall", 3, 5, "Offensive mana", IT_WEAPON | IT_STAY_COOP, 0, NULL, 0, ""
 	},
 	{
-		"item_defense_ringofrepulsion", H2_PickupWeapon, NULL, NULL, NULL,
+		"item_defense_ringofrepulsion", H2_PickupWeapon, H2_UseSpell, NULL, NULL,
 		"player/getweapon.wav",
 		"models/items/Defense/Repulsion/tris.fm", EF_ROTATE,
-		NULL, "i_ring", "Ring of repulsion", 3, 0, NULL, IT_STAY_COOP, 0, NULL, 0, ""
+		NULL, "i_ring", "Ring of repulsion", 3, 5, NULL, IT_STAY_COOP, 0, NULL, 0, ""
 	},
 	{
-		"item_defense_shield", H2_PickupWeapon, NULL, NULL, NULL,
+		"item_defense_shield", H2_PickupWeapon, H2_UseSpell, NULL, NULL,
 		"player/getweapon.wav",
 		"models/items/Defense/lightshield/tris.fm", EF_ROTATE,
-		NULL, "i_shield", "Lightning shield", 3, 0, NULL, IT_STAY_COOP, 0, NULL, 0, ""
+		NULL, "i_shield", "Lightning shield", 3, 20, NULL, IT_STAY_COOP, 0, NULL, 0, ""
 	},
 	{
-		"item_defense_teleport", H2_PickupWeapon, NULL, NULL, NULL,
+		"item_defense_teleport", H2_PickupWeapon, H2_UseSpell, NULL, NULL,
 		"player/getweapon.wav",
 		"models/items/Defense/Teleport/tris.fm", EF_ROTATE,
-		NULL, "i_tele", "Teleport", 3, 0, NULL, IT_STAY_COOP, 0, NULL, 0, ""
+		NULL, "i_tele", "Teleport", 3, 15, NULL, IT_STAY_COOP, 0, NULL, 0, ""
 	},
 	{
-		"item_defense_polymorph", H2_PickupWeapon, NULL, NULL, NULL,
+		"item_defense_polymorph", H2_PickupWeapon, H2_UseSpell, NULL, NULL,
 		"player/getweapon.wav",
 		"models/items/Defense/Polymorph/tris.fm", EF_ROTATE,
-		NULL, "i_morph", "Morph ovum", 3, 0, NULL, IT_STAY_COOP, 0, NULL, 0, ""
+		NULL, "i_morph", "Morph ovum", 3, 30, NULL, IT_STAY_COOP, 0, NULL, 0, ""
 	},
 	{
-		"item_defense_meteorbarrier", H2_PickupWeapon, NULL, NULL, NULL,
+		"item_defense_meteorbarrier", H2_PickupWeapon, H2_UseSpell, NULL, NULL,
 		"player/getweapon.wav",
 		"models/items/Defense/Meteorbarrier/tris.fm", EF_ROTATE,
-		NULL, "i_meteor", "Meteor swarm", 3, 0, NULL, IT_STAY_COOP, 0, NULL, 0, ""
+		NULL, "i_meteor", "Meteor swarm", 3, 20, NULL, IT_STAY_COOP, 0, NULL, 0, ""
 	},
 	{
 		"item_puzzle_townkey", Pickup_Key, H2_UsePuzzle, NULL, NULL,
@@ -300,6 +301,12 @@ static const gitem_t h2_items[] = {
 		NULL, 0,
 		NULL, "i_fball", "Flying fist", 3, 2, "Offensive mana", IT_WEAPON | IT_STAY_COOP, 0, NULL, 0, ""
 	},
+	{
+		"item_defense_powerup", H2_PickupWeapon, H2_UseSpell, NULL, NULL,
+		"player/getweapon.wav",
+		"models/spells/book/tris.fm", EF_ROTATE,
+		NULL, "i_tome", "Tome of power", 3, 60, NULL, IT_STAY_COOP, 0, NULL, 0, ""
+	},
 };
 
 /*
@@ -404,6 +411,11 @@ H2_PickupWeapon(edict_t *ent, edict_t *other)
 	if (taken && (ent->item->flags & IT_WEAPON))
 	{
 		H2_UseWeapon(other, ent->item);
+	}
+	/* (and a new spell is the one that is used) */
+	else if (taken)
+	{
+		other->client->pers.selected_item = ITEM_INDEX(ent->item);
 	}
 
 	/* (a spell's is mana, which it does not bring) */
@@ -517,6 +529,11 @@ H2_SpawnItem(edict_t *ent)
 	}
 
 	PrecacheItem(item);
+
+	if (!strncmp(ent->classname, "item_defense_", 13))
+	{
+		H2_DefensePrecache();
+	}
 
 	if (deathmatch->value && ((int)dmflags->value & DF_NO_HEALTH) &&
 		(item->pickup == H2_PickupHealth))
@@ -1113,6 +1130,10 @@ const char *h2_statusbar =
 	"	xr -80 yb -32 pic 9 "
 	"	xr -68 yb -28 snum 10 "
 	"endif "
+	/* (how much life the leader he is up against has) */
+	"if 30 "
+	"	xv 58 yt 12 lifebar 30 "
+	"endif "
 	/* (a deathmatch's score) */
 	"if 22 "
 	"	xr -50 yt 2 num 3 14 "
@@ -1137,9 +1158,11 @@ H2_SetStats(edict_t *ent)
 		stats[STAT_AMMO_ICON] = 0;
 	}
 
-	/* (its breath, while a shrine's lungs last) */
+	/* (the Tome's time, or his breath, while a shrine's lungs last) */
 	if (stats[STAT_TIMER_ICON])
 	{
-		stats[STAT_TIMER_ICON] = gi.imageindex("breath");
+		stats[STAT_TIMER_ICON] = gi.imageindex((ent->client->quad_framenum > level.framenum) ? "i_tome" : "breath");
 	}
+
+	stats[STAT_H2_LEADER] = H2_LeaderLife();
 }

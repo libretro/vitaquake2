@@ -504,8 +504,12 @@ doors, levers, triggers, pickups, locks and shrines work, and so do his
 weapons and offensive spells (`h2_weapon.c`) and seventeen kinds of
 monster (`h2_monster.c`: the base game's AI, and a table of what makes
 each its own; a new kind goes at the table's end, with its acts in
-`game/savegame/tables/gamemmove_list.h`); nothing else of Heretic II's
-own game (its leaders, defensive spells, effects) is there yet. The
+`game/savegame/tables/gamemmove_list.h`); and so do its leaders
+(`h2_leaders`, in the same file: up to three ways each to strike, and
+what each is got the better of by) and his defensive spells
+(`h2_defense.c`: what outlasts its casting is an entity that belongs to
+him). Nothing of its effects (fire, water, dust, what the levels sound
+like) is there yet. The
 levels' scripts (`ds/*.os`, bytecode) and cameras are `h2_script.c`, with
 the actors of the scenes in `h2_actors.h`: a script comes from a file, so
 every read, jump and index in it is checked, and it runs so many
