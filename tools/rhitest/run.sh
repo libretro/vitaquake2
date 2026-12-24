@@ -563,6 +563,17 @@ linux() {
       return 0
    }
    check "core in software: Heretic II's lever is pushed with the pad's A, and breaks what it is to" h2_lever
+   # (what breaks throws out a key, and the lock the player stands at
+   # asks for it, and opens for it - once)
+   h2_key() {
+      RHITEST_VERBOSE=1 RHITEST_PAD=100:8,240:8,340:8 "$WORK/host_soft" "$CORE" "$WORK/h2base/base/Htic2-0.pak" 420 960x544 960 544 > "$WORK/log.txt" 2>&1 || { tail -5 "$WORK/log.txt"; return 1; }
+      tr '\r' '\n' < "$WORK/log.txt" > "$WORK/h2key.txt"
+      asked=$(grep -a -c "You need the key" "$WORK/h2key.txt"); opened=$(grep -a -c "It is open" "$WORK/h2key.txt")
+      [ "$asked" = 1 ] || { echo "the lock asked for its key $asked times, not once"; return 1; }
+      [ "$opened" = 1 ] || { echo "the lock opened $opened times, not once"; return 1; }
+      return 0
+   }
+   check "core in software: Heretic II's lock asks for its key, and opens for it" h2_key
    h2_soft() {
       want=$("$WORK/host_soft" "$CORE" "$WORK/data/baseq2/pak0.pak" 120 960x544 960 544 2>&1 | grep "^picture hash") || return 1
       got=$("$WORK/host_soft" "$CORE" "$WORK/h2/baseq2/pak0.pak" 120 960x544 960 544 2>&1 | grep "^picture hash") || return 1

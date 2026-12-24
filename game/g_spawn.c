@@ -948,6 +948,11 @@ SP_worldspawn(edict_t *ent)
 		gi.configstring(CS_STATUSBAR, single_statusbar);
 	}
 
+	if (h2_active)
+	{
+		gi.configstring(CS_STATUSBAR, (char *)h2_statusbar);
+	}
+
 	/* --------------- */
 
 	/* help icon for statusbar */

@@ -500,8 +500,11 @@ keyboard's E are `+use`, a `message` is a line number of `levelmsg.txt`,
 and any new think, touch or use function goes in
 `game/savegame/tables/gamefunc_*.h` or a saved game cannot name it. `base` is run by the base game's module
 for now: the levels load, furnished, can be walked as Corvus, and their
-doors, levers and triggers work; nothing else of Heretic II's own game
-(its monsters, items, weapons, effects, scripts) is there yet.
+doors, levers, triggers, pickups, locks and shrines work; nothing else
+of Heretic II's own game (its monsters, what its weapons and spells do,
+effects, scripts) is there yet. Its items are in `h2_items.c`, put after
+the base game's in the item list when Heretic II is played and only then:
+a saved game of Quake II counts the items it knows.
 A function called with no declaration in sight returns an `int`: the
 colour map's pointer came back cut in half that way. CI builds with
 `-Werror=implicit-function-declaration`.

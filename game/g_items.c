@@ -2687,6 +2687,11 @@ InitItems(void)
 	memset(itemlist, 0, sizeof(itemlist));
 	memcpy(itemlist, gameitemlist, sizeof(gameitemlist));
 	game.num_items = sizeof(gameitemlist) / sizeof(gameitemlist[0]) - 1;
+
+	if (h2_active)
+	{
+		game.num_items = H2_InitItems(itemlist, game.num_items);
+	}
 }
 
 /*

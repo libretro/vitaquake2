@@ -1099,6 +1099,18 @@ void H2_Init(void);
 void H2_SetClientFrame(edict_t *ent);
 qboolean H2_SpawnProp(edict_t *ent);
 qboolean H2_Spawn(edict_t *ent);
+qboolean H2_SpawnItem(edict_t *ent);
+qboolean H2_SpawnShrine(edict_t *ent);
+void H2_SpawnMission(edict_t *ent, int line);
+void H2_item_spitter(edict_t *ent);
+void H2_trigger_puzzle(edict_t *ent);
+void H2_trigger_playerusepuzzle(edict_t *ent);
+void H2_ToggleUse(edict_t *self, edict_t *other, edict_t *activator);
+qboolean H2_TextLine(const char *file, int line, char *text, int size, char *sound, int soundsize);
+int H2_InitItems(gitem_t *list, int first);
+void H2_HelpMessage(edict_t *ent);
+void H2_SetStats(edict_t *ent);
+extern const char *h2_statusbar;
 qboolean H2_UseTarget(edict_t *target, edict_t *ent);
 void H2_BreakDie(edict_t *self, edict_t *inflictor, edict_t *attacker, int damage, vec3_t point);
 

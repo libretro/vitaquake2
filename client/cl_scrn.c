@@ -1074,6 +1074,42 @@ void SCR_ExecuteLayoutString (char *s)
 			continue;
 		}
 
+		if (!strcmp(token, "snum"))
+		{	/* a number in the console's letters, three wide */
+			token = COM_Parse (&s);
+			DrawString (x, y, va("%3i",
+				cl.frame.playerstate.stats[atoi(token) & (MAX_STATS - 1)]));
+			continue;
+		}
+
+		if (!strcmp(token, "tube"))
+		{	/* Heretic II's mana: a tube 64 high, filled to a stat's
+			 * hundredth parts with a tile 8 high */
+			char	fill[MAX_QPATH];
+			int		at;
+
+			token = COM_Parse (&s);
+			value = cl.frame.playerstate.stats[atoi(token) & (MAX_STATS - 1)];
+			value = (value < 0) ? 0 : (value > 100) ? 100 : value;
+			token = COM_Parse (&s);
+			re.DrawPic (x, y, token, scale);
+			token = COM_Parse (&s);
+			Q_strlcpy (fill, token, sizeof(fill));
+			SCR_AddDirtyPoint (x, y);
+			SCR_AddDirtyPoint (x+15*scale, y+63*scale);
+
+			/* (52 rows between its caps; the topmost tile lies over the
+			 * one below by as much as it must) */
+			value = (value * 52 + 99) / 100;
+			if (value && value < 8)
+				value = 8;
+			for (at = 8; at < value; at += 8)
+				re.DrawPic (x, y+(61-at)*scale, fill, scale);
+			if (value)
+				re.DrawPic (x, y+(61-value)*scale, fill, scale);
+			continue;
+		}
+
 		if (!strcmp(token, "num"))
 		{	// draw a number
 			token = COM_Parse (&s);

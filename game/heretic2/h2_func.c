@@ -39,29 +39,29 @@ extern void FS_FreeFile(void *buffer);
 /* ------------------------------------------------------------ messages */
 
 /*
- * A message is a line of levelmsg.txt, by its number: what is said, with
- * an @ for each line's end, and after a # the voice that says it.
+ * Line "line" (from 1) of one of the game's text files, in text: with an
+ * @ for each line's end made one, and what comes after a # - the voice
+ * that says it - in sound, if that is asked for. False if there is none.
  */
-static void
-H2_Message(edict_t *ent)
+qboolean
+H2_TextLine(const char *file, int line, char *text, int size, char *sound, int soundsize)
 {
-	char *data, *p, *end, *voice;
-	char text[1024], sound[MAX_QPATH];
-	int length, line;
+	char *data = NULL, *p, *end, *voice;
+	int length;
 	size_t n;
 
-	if (!ent->message || (ent->message[0] < '0') || (ent->message[0] > '9'))
+	text[0] = 0;
+
+	if (sound)
 	{
-		return;
+		sound[0] = 0;
 	}
 
-	line = atoi(ent->message);
-	ent->message = NULL;
-	length = FS_LoadFile("levelmsg.txt", (void **)&data);
+	length = FS_LoadFile((char *)file, (void **)&data);
 
 	if (!data)
 	{
-		return;
+		return false;
 	}
 
 	p = data;
@@ -79,15 +79,14 @@ H2_Message(edict_t *ent)
 	{
 	}
 
-	if ((line != 1) || !n)
+	if (line != 1)
 	{
-		FS_FreeFile(data);
-		return;
+		n = 0;
 	}
 
-	if (n > sizeof(text) - 1)
+	if (n > (size_t)size - 1)
 	{
-		n = sizeof(text) - 1;
+		n = (size_t)size - 1;
 	}
 
 	memcpy(text, p, n);
@@ -99,52 +98,81 @@ H2_Message(edict_t *ent)
 	if (voice)
 	{
 		*voice++ = 0;
-		Q_strlcpy(sound, voice, sizeof(sound));
 
-		for (p = sound; *p; p++)
+		if (sound)
 		{
-			if (*p == '\\')
+			Q_strlcpy(sound, voice, soundsize);
+
+			for (p = sound; *p; p++)
 			{
-				*p = '/';
+				if (*p == '\\')
+				{
+					*p = '/';
+				}
+			}
+
+			while ((p > sound) && (p[-1] == ' '))
+			{
+				*--p = 0;
 			}
 		}
+	}
 
-		while ((p > sound) && (p[-1] == ' '))
-		{
-			*--p = 0;
-		}
+	for (n = strlen(text); n && (text[n - 1] == ' '); n--)
+	{
+		text[n - 1] = 0;
+	}
 
-		if (sound[0])
+	/* ($ and % are where a colour begins and ends) */
+	for (p = text, voice = text; *p; p++)
+	{
+		if ((*p != '$') && (*p != '%'))
 		{
-			ent->noise_index = gi.soundindex(sound);
+			*voice++ = (*p == '@') ? '\n' : *p;
 		}
 	}
 
-	n = strlen(text);
+	*voice = 0;
+	return text[0] != 0;
+}
+
+/*
+ * A level's messages are lines of levelmsg.txt, by their numbers.
+ */
+static void
+H2_Message(edict_t *ent)
+{
+	char text[1024], sound[MAX_QPATH];
+	size_t n;
+	int line;
+
+	if (!ent->message || (ent->message[0] < '0') || (ent->message[0] > '9'))
+	{
+		return;
+	}
+
+	line = atoi(ent->message);
+	ent->message = NULL;
+
+	if (!H2_TextLine("levelmsg.txt", line, text, sizeof(text), sound, sizeof(sound)))
+	{
+		return;
+	}
+
+	if (sound[0])
+	{
+		ent->noise_index = gi.soundindex(sound);
+	}
 
 	/* (a level's name goes in a configstring) */
-	if (!strcmp(ent->classname, "worldspawn") && (n > MAX_QPATH - 1))
+	if (!strcmp(ent->classname, "worldspawn"))
 	{
-		n = MAX_QPATH - 1;
+		text[MAX_QPATH - 1] = 0;
 	}
 
-	while (n && (text[n - 1] == ' '))
-	{
-		n--;
-	}
-
-	text[n] = 0;
-
-	for (p = text; *p; p++)
-	{
-		if (*p == '@')
-		{
-			*p = '\n';
-		}
-	}
-
-	ent->message = gi.TagMalloc((int)n + 1, TAG_LEVEL);
-	memcpy(ent->message, text, n + 1);
+	n = strlen(text) + 1;
+	ent->message = gi.TagMalloc((int)n, TAG_LEVEL);
+	memcpy(ent->message, text, n);
 }
 
 /* -------------------------------------------------------------- movers */
@@ -914,6 +942,18 @@ H2_target_changelevel(edict_t *ent)
 	SP_target_changelevel(ent);
 }
 
+static void
+H2_trigger_mission_give(edict_t *ent)
+{
+	H2_SpawnMission(ent, ent->message ? atoi(ent->message) : 0);
+}
+
+static void
+H2_trigger_mission_take(edict_t *ent)
+{
+	H2_SpawnMission(ent, 0);
+}
+
 /* -------------------------------------------------------------- spawns */
 
 typedef struct
@@ -932,6 +972,7 @@ static const h2_spawn_t h2_spawns[] = {
 	{ "func_rotating", H2_func_rotating },
 	{ "func_train", H2_func_train },
 	{ "func_water", H2_func_water },
+	{ "item_spitter", H2_item_spitter },
 	{ "misc_teleporter", H2_misc_teleporter },
 	{ "misc_teleporter_dest", SP_info_notnull },
 	{ "obj_lever1", H2_obj_lever },
@@ -942,11 +983,15 @@ static const h2_spawn_t h2_spawns[] = {
 	{ "trigger_Damage", SP_trigger_hurt },
 	{ "trigger_Deactivate", H2_trigger_multiple },
 	{ "trigger_MonsterJump", SP_trigger_monsterjump },
+	{ "trigger_mission_give", H2_trigger_mission_give },
+	{ "trigger_mission_take", H2_trigger_mission_take },
 	{ "trigger_multiple", H2_trigger_multiple },
 	{ "trigger_once", H2_trigger_once },
 	{ "trigger_playerpushbutton", H2_trigger_push_thing },
 	{ "trigger_playerpushlever", H2_trigger_push_thing },
+	{ "trigger_playerusepuzzle", H2_trigger_playerusepuzzle },
 	{ "trigger_push", H2_trigger_push },
+	{ "trigger_puzzle", H2_trigger_puzzle },
 	{ "trigger_quake", H2_trigger_quake },
 	{ NULL, NULL }
 };
@@ -961,7 +1006,11 @@ H2_Spawn(edict_t *ent)
 {
 	const h2_spawn_t *s;
 
-	H2_Message(ent);
+	/* (an objective's stays a number: it is read when it is shown) */
+	if (strcmp(ent->classname, "trigger_mission_give"))
+	{
+		H2_Message(ent);
+	}
 
 	for (s = h2_spawns; s->name; s++)
 	{
@@ -972,5 +1021,5 @@ H2_Spawn(edict_t *ent)
 		}
 	}
 
-	return H2_SpawnProp(ent);
+	return H2_SpawnItem(ent) || H2_SpawnShrine(ent) || H2_SpawnProp(ent);
 }

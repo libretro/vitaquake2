@@ -347,6 +347,12 @@ HelpComputerMessage(edict_t *ent)
 		return;
 	}
 
+	if (h2_active)
+	{
+		H2_HelpMessage(ent);
+		return;
+	}
+
 	if (skill->value == SKILL_EASY)
 	{
 		sk = "easy";
@@ -594,6 +600,11 @@ G_SetStats(edict_t *ent)
 	}
 
 	ent->client->ps.stats[STAT_SPECTATOR] = 0;
+
+	if (h2_active)
+	{
+		H2_SetStats(ent);
+	}
 }
 
 void

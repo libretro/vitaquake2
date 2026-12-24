@@ -1062,3 +1062,11 @@ extern void H2_BreakDie ( edict_t * self , edict_t * inflictor , edict_t * attac
 extern void H2_BreakUse ( edict_t * self , edict_t * other , edict_t * activator ) ;
 extern void H2_BreakPain ( edict_t * self , edict_t * other , float kick , int damage ) ;
 extern void H2_TeleportTouch ( edict_t * self , edict_t * other , cplane_t * plane , csurface_t * surf ) ;
+extern void H2_ItemStart ( edict_t * self ) ;
+extern void H2_SpitterUse ( edict_t * self , edict_t * other , edict_t * activator ) ;
+extern void H2_PuzzleUse ( edict_t * self , edict_t * other , edict_t * activator ) ;
+extern void H2_PuzzleTouch ( edict_t * self , edict_t * other , cplane_t * plane , csurface_t * surf ) ;
+extern void H2_ShrineBack ( edict_t * self ) ;
+extern void H2_ShrineTouch ( edict_t * self , edict_t * other , cplane_t * plane , csurface_t * surf ) ;
+extern void H2_MissionTouch ( edict_t * self , edict_t * other , cplane_t * plane , csurface_t * surf ) ;
+extern void H2_MissionUse ( edict_t * self , edict_t * other , edict_t * activator ) ;

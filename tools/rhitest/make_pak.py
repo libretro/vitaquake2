@@ -457,7 +457,15 @@ def box_map(mode=''):
                                     b'{\n"classname" "breakable_brush"\n"model" "*1"\n"spawnflags" "16"\n"targetname" "panel"\n"target" "said"\n}\n'
                                     b'{\n"classname" "trigger_playerpushlever"\n"model" "*1"\n"origin" "-164 0 0"\n"target" "lever"\n}\n'
                                     b'{\n"classname" "obj_lever3"\n"origin" "60 0 -20"\n"targetname" "lever"\n"target" "panel"\n}\n'
-                                    b'{\n"classname" "trigger_relay"\n"origin" "0 0 0"\n"targetname" "said"\n"message" "2"\n}\n')
+                                    b'{\n"classname" "trigger_relay"\n"origin" "0 0 0"\n"targetname" "said"\n"message" "2"\n"target" "spitter"\n}\n'
+                                    # (...and out of it comes a key, thrown up from
+                                    # where the player stands; the way in it opens
+                                    # says line 3)
+                                    b'{\n"classname" "item_spitter"\n"origin" "-64 0 -10"\n"targetname" "spitter"\n"target" "item_puzzle_townkey"\n}\n'
+                                    b'{\n"classname" "trigger_playerusepuzzle"\n"model" "*1"\n"origin" "-164 0 0"\n"target" "lock"\n}\n'
+                                    b'{\n"classname" "trigger_puzzle"\n"origin" "0 0 0"\n"targetname" "lock"\n"item" "item_puzzle_townkey"\n"target" "opened"\n}\n'
+                                    b'{\n"classname" "trigger_relay"\n"origin" "0 0 0"\n"targetname" "opened"\n"message" "3"\n}\n'
+                                    b'{\n"classname" "shrine_mana"\n"model" "*1"\n"origin" "-164 0 0"\n}\n')
         assert b'obj_lever3' in entities
     if mode in ('door', 'walk', 'hubload'):
         # (the panel's colours are looked for as they are: nothing burns
@@ -669,6 +677,9 @@ def main():
         files['models/objects/barrel/normal/tris.fm'] = files['models/objects/barrels/tris.md2']
         files['models/objects/levers/lever3/tris.fm'] = files['models/objects/barrels/tris.md2']
         files['levelmsg.txt'] = b'// # signifies a .wav file\r\nThe panel@is broken.#corvus\\locked.wav\r\n'
+        files['levelmsg.txt'] += b'It is open.\r\n'
+        files['gamemsg.txt'] = b';\r\n' * 86 + b'You need the key.\r\n'
+        files['models/items/puzzles/townkey/tris.fm'] = files['models/objects/barrels/tris.md2']
         files['players/male/Corvus.m8'] = files['models/objects/barrels/skin.m8']
         files['players/male/Corvus_i.m8'] = files['models/objects/barrels/skin.m8']
         # (and as the game itself is laid out: no palette or colour map, the

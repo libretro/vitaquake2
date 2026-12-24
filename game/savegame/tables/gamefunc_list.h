@@ -1060,4 +1060,12 @@
 {"H2_BreakUse", (byte *)H2_BreakUse},
 {"H2_BreakPain", (byte *)H2_BreakPain},
 {"H2_TeleportTouch", (byte *)H2_TeleportTouch},
+{"H2_ItemStart", (byte *)H2_ItemStart},
+{"H2_SpitterUse", (byte *)H2_SpitterUse},
+{"H2_PuzzleUse", (byte *)H2_PuzzleUse},
+{"H2_PuzzleTouch", (byte *)H2_PuzzleTouch},
+{"H2_ShrineBack", (byte *)H2_ShrineBack},
+{"H2_ShrineTouch", (byte *)H2_ShrineTouch},
+{"H2_MissionTouch", (byte *)H2_MissionTouch},
+{"H2_MissionUse", (byte *)H2_MissionUse},
 {0, 0}

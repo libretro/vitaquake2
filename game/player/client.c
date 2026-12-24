@@ -996,6 +996,10 @@ InitClientPersistant(gclient_t *client)
 
 		client->pers.weapon = item;
 	}
+	else
+	{
+		client->pers.selected_item = -1;
+	}
 
 	client->pers.health = 100;
 	client->pers.max_health = 100;
