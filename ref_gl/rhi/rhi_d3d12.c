@@ -32,6 +32,8 @@
 #define MAX_SYNC 8
 #define V1_SLOTS 3
 #define CONSTANT_STRIDE 256
+/* the rows a vertex shader reads: five strides at most */
+#define CONSTANT_RANGE ((RHI_CONSTANT_FLOATS + RHI_MORE_ROWS * 4) * sizeof(float))
 #define STAGING_CHUNK (4u << 20)
 #define MAX_GARBAGE 4096
 #define SRV_SLOTS (RHI_MAX_TEXTURES * 2)
@@ -129,8 +131,8 @@ static struct
    bool v2;
    D3D12_RESOURCE_STATES required_state;
    ID3D12RootSignature *root;
-   /* [motion][key] */
-   ID3D12PipelineState *pipelines[2][RHI_KEY_COUNT];
+   /* [motion][shader][key] */
+   ID3D12PipelineState *pipelines[2][RHI_SHADER_COUNT][RHI_KEY_COUNT];
    ID3D12DescriptorHeap *srv_heap, *sampler_heap, *rtv_heap, *dsv_heap;
    D3D12_CPU_DESCRIPTOR_HANDLE srv_cpu, sampler_cpu, rtv_cpu, dsv_cpu;
    D3D12_GPU_DESCRIPTOR_HANDLE srv_gpu, sampler_gpu;
@@ -146,6 +148,11 @@ static struct
    unsigned hole_count;
    d3d12_slot slots[MAX_SYNC];
    d3d12_target targets[MAX_SYNC];
+   /* the level's geometry, and what it is written in on its way there */
+   ID3D12Resource *fixed;
+   d3d12_buffer fixed_staging;
+   D3D12_GPU_VIRTUAL_ADDRESS fixed_address;
+   UINT64 fixed_vertex_bytes, fixed_index_bytes;
    unsigned next;
    d3d12_garbage *orphans;
    unsigned orphan_count;
@@ -159,6 +166,8 @@ static struct
    ID3D12PipelineState *bound_pipeline;
    int bound_srv;
    unsigned bound_sampler;
+   /* the vertices and indices bound: the frame's own (0) or the fixed */
+   int bound_vertices, bound_indices;
 } dx;
 
 /* The C declarations of the methods that return a structure differ
@@ -483,7 +492,7 @@ static bool slot_make(d3d12_slot *s)
    ID3D12GraphicsCommandList_Close(s->cmd);
    if (!buffer_make(&s->vertices, (UINT64)RHI_MAX_VERTICES * sizeof(rhi_vertex_t))
          || !buffer_make(&s->indices, (UINT64)RHI_MAX_INDICES * sizeof(uint32_t))
-         || !buffer_make(&s->constants, (UINT64)RHI_MAX_BATCHES * CONSTANT_STRIDE))
+         || !buffer_make(&s->constants, (UINT64)RHI_MAX_BATCHES * CONSTANT_STRIDE + CONSTANT_RANGE))
       return false;
    s->garbage = (d3d12_garbage *)calloc(MAX_GARBAGE, sizeof(d3d12_garbage));
    if (!s->garbage || !staging_make(s, STAGING_CHUNK))
@@ -567,8 +576,6 @@ static bool d3d12_frame_ready(void)
 static bool d3d12_frame_begin(rhi_frame_t *frame)
 {
    ID3D12DescriptorHeap *heaps[2];
-   D3D12_VERTEX_BUFFER_VIEW vbv;
-   D3D12_INDEX_BUFFER_VIEW ibv;
    D3D12_CPU_DESCRIPTOR_HANDLE rtvs[3], dsv;
    d3d12_slot *s;
    d3d12_target *t;
@@ -639,14 +646,7 @@ static bool d3d12_frame_begin(rhi_frame_t *frame)
    ID3D12GraphicsCommandList_SetDescriptorHeaps(s->cmd, 2, heaps);
    ID3D12GraphicsCommandList_SetGraphicsRootSignature(s->cmd, dx.root);
    ID3D12GraphicsCommandList_IASetPrimitiveTopology(s->cmd, D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
-   vbv.BufferLocation = s->vertices.address;
-   vbv.SizeInBytes = RHI_MAX_VERTICES * sizeof(rhi_vertex_t);
-   vbv.StrideInBytes = sizeof(rhi_vertex_t);
-   ID3D12GraphicsCommandList_IASetVertexBuffers(s->cmd, 0, 1, &vbv);
-   ibv.BufferLocation = s->indices.address;
-   ibv.SizeInBytes = RHI_MAX_INDICES * sizeof(uint32_t);
-   ibv.Format = DXGI_FORMAT_R32_UINT;
-   ID3D12GraphicsCommandList_IASetIndexBuffer(s->cmd, &ibv);
+   dx.bound_vertices = dx.bound_indices = -1;
    ID3D12GraphicsCommandList_OMSetStencilRef(s->cmd, 1);
 
    frame->vertices = (rhi_vertex_t *)s->vertices.mapped;
@@ -869,6 +869,130 @@ static void d3d12_clear(unsigned mask, const float *color, const int *rect)
             flags, 1.0f, 1, rect ? 1 : 0, rect ? &r : NULL);
 }
 
+/* --- what stays: a level's geometry --- */
+
+/* (frames already handed over may still draw from it: released when the
+ * fence has passed this frame) */
+static void buffer_retire(ID3D12Resource **resource)
+{
+   d3d12_slot *s = dx.cur;
+   d3d12_garbage g;
+   if (!*resource)
+      return;
+   memset(&g, 0, sizeof(g));
+   g.resource = *resource;
+   g.srv = -1;
+   if (s && s->garbage_count < MAX_GARBAGE)
+      s->garbage[s->garbage_count++] = g;
+   else
+   {
+      fence_wait(dx.fence_value);
+      garbage_drop(&g);
+   }
+   *resource = NULL;
+}
+
+static unsigned d3d12_shaders(void)
+{
+   return (1u << RHI_SHADER_WARP) | (1u << RHI_SHADER_MODEL) | (1u << RHI_SHADER_PARTICLE);
+}
+
+static bool d3d12_fixed_begin(size_t vertex_bytes, size_t indices, void **vertices, uint32_t **index)
+{
+   if (!dx.cur)
+      return false;
+   buffer_retire(&dx.fixed);
+   buffer_free(&dx.fixed_staging);
+   dx.fixed_vertex_bytes = ((UINT64)vertex_bytes + 3) & ~(UINT64)3;
+   dx.fixed_index_bytes = (UINT64)indices * sizeof(uint32_t);
+   dx.bound_vertices = dx.bound_indices = -1;
+   if (!buffer_make(&dx.fixed_staging, dx.fixed_vertex_bytes + dx.fixed_index_bytes))
+   {
+      buffer_free(&dx.fixed_staging);
+      return false;
+   }
+   *vertices = dx.fixed_staging.mapped;
+   *index = (uint32_t *)(void *)((unsigned char *)dx.fixed_staging.mapped + (size_t)dx.fixed_vertex_bytes);
+   return true;
+}
+
+static bool d3d12_fixed_end(void)
+{
+   D3D12_HEAP_PROPERTIES props;
+   D3D12_RESOURCE_DESC desc;
+   if (!dx.cur || !dx.fixed_staging.resource)
+      return false;
+   heap_properties(&props, D3D12_HEAP_TYPE_DEFAULT);
+   memset(&desc, 0, sizeof(desc));
+   desc.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
+   desc.Width = dx.fixed_vertex_bytes + dx.fixed_index_bytes;
+   desc.Height = 1;
+   desc.DepthOrArraySize = 1;
+   desc.MipLevels = 1;
+   desc.SampleDesc.Count = 1;
+   desc.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
+   /* (a buffer starts as COMMON, and is a copy's destination by being one) */
+   if (FAILED(ID3D12Device_CreateCommittedResource(dx.device, &props, D3D12_HEAP_FLAG_NONE, &desc,
+               D3D12_RESOURCE_STATE_COMMON, NULL, &IID_ID3D12Resource, (void **)&dx.fixed)))
+   {
+      dx.fixed = NULL;
+      buffer_free(&dx.fixed_staging);
+      return false;
+   }
+   dx.fixed_address = ID3D12Resource_GetGPUVirtualAddress(dx.fixed);
+   ID3D12GraphicsCommandList_CopyBufferRegion(dx.cur->cmd, dx.fixed, 0, dx.fixed_staging.resource, 0, desc.Width);
+   transition(dx.cur->cmd, dx.fixed, D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES, D3D12_RESOURCE_STATE_COPY_DEST,
+         (D3D12_RESOURCE_STATES)(D3D12_RESOURCE_STATE_VERTEX_AND_CONSTANT_BUFFER | D3D12_RESOURCE_STATE_INDEX_BUFFER));
+   buffer_retire(&dx.fixed_staging.resource);
+   buffer_free(&dx.fixed_staging);
+   return true;
+}
+
+/* The vertices and indices @d is drawn with, where the last one's are not
+ * the same */
+static void streams_bind(const rhi_draw_t *d)
+{
+   d3d12_slot *s = dx.cur;
+   D3D12_VERTEX_BUFFER_VIEW views[5];
+   D3D12_INDEX_BUFFER_VIEW ibv;
+   unsigned i, count;
+   if (d->shader == RHI_SHADER_MODEL || d->shader == RHI_SHADER_PARTICLE)
+   {
+      count = d->shader == RHI_SHADER_MODEL ? 5 : 2;
+      for (i = 0; i < count; i++)
+      {
+         views[i].BufferLocation = dx.fixed_address + d->streams[i];
+         views[i].SizeInBytes = (UINT)(dx.fixed_vertex_bytes - d->streams[i]);
+         views[i].StrideInBytes = i ? 4 : 8;
+      }
+      if (d->shader == RHI_SHADER_PARTICLE)
+      {
+         views[1].BufferLocation = s->vertices.address + d->streams[1];
+         views[1].SizeInBytes = d->instances * (UINT)sizeof(rhi_particle_t);
+         views[1].StrideInBytes = sizeof(rhi_particle_t);
+      }
+      ID3D12GraphicsCommandList_IASetVertexBuffers(s->cmd, 0, count, views);
+      dx.bound_vertices = -1;
+   }
+   else if (dx.bound_vertices != d->fixed)
+   {
+      views[0].BufferLocation = d->fixed ? dx.fixed_address : s->vertices.address;
+      views[0].SizeInBytes = d->fixed ? (UINT)dx.fixed_vertex_bytes : RHI_MAX_VERTICES * (UINT)sizeof(rhi_vertex_t);
+      views[0].StrideInBytes = sizeof(rhi_vertex_t);
+      ID3D12GraphicsCommandList_IASetVertexBuffers(s->cmd, 0, 1, views);
+      dx.bound_vertices = d->fixed;
+   }
+   i = d->shader == RHI_SHADER_MODEL;
+   if (d->shader != RHI_SHADER_PARTICLE && dx.bound_indices != (int)i)
+   {
+      ibv.BufferLocation = i ? dx.fixed_address + dx.fixed_vertex_bytes : s->indices.address;
+      ibv.SizeInBytes = i ? (UINT)dx.fixed_index_bytes : RHI_MAX_INDICES * (UINT)sizeof(uint32_t);
+      ibv.Format = DXGI_FORMAT_R32_UINT;
+      ID3D12GraphicsCommandList_IASetIndexBuffer(s->cmd, &ibv);
+      dx.bound_indices = (int)i;
+   }
+}
+
 static void d3d12_draw(const rhi_draw_t *d)
 {
    d3d12_slot *s = dx.cur;
@@ -883,7 +1007,7 @@ static void d3d12_draw(const rhi_draw_t *d)
    t = &dx.textures[d->texture];
    if (!t->resource)
       t = &dx.textures[RHI_TEX_WHITE];
-   pipeline = dx.pipelines[dx.target->motion ? 1 : 0][d->key & (RHI_KEY_COUNT - 1)];
+   pipeline = dx.pipelines[dx.target->motion ? 1 : 0][d->shader][d->key & (RHI_KEY_COUNT - 1)];
    if (!t->resource || !pipeline)
       return;
    if (pipeline != dx.bound_pipeline)
@@ -904,6 +1028,9 @@ static void d3d12_draw(const rhi_draw_t *d)
    scissor.bottom = d->scissor[1] + d->scissor[3];
    ID3D12GraphicsCommandList_RSSetScissorRects(s->cmd, 1, &scissor);
    memcpy((unsigned char *)s->constants.mapped + (size_t)dx.draws * CONSTANT_STRIDE, d->constants, sizeof(d->constants));
+   if (d->more_rows)
+      memcpy((unsigned char *)s->constants.mapped + (size_t)dx.draws * CONSTANT_STRIDE + sizeof(d->constants), d->more,
+            d->more_rows * 4 * sizeof(float));
    ID3D12GraphicsCommandList_SetGraphicsRootConstantBufferView(s->cmd, 0,
          s->constants.address + (UINT64)dx.draws * CONSTANT_STRIDE);
    if (t->srv != dx.bound_srv)
@@ -920,15 +1047,19 @@ static void d3d12_draw(const rhi_draw_t *d)
       ID3D12GraphicsCommandList_SetGraphicsRootDescriptorTable(s->cmd, 2, handle);
       dx.bound_sampler = d->sampler;
    }
-   ID3D12GraphicsCommandList_DrawIndexedInstanced(s->cmd, d->index_count, 1, d->first_index, 0, 0);
-   dx.draws++;
+   streams_bind(d);
+   if (d->shader == RHI_SHADER_PARTICLE)
+      ID3D12GraphicsCommandList_DrawInstanced(s->cmd, d->vertex_count, d->instances, 0, 0);
+   else
+      ID3D12GraphicsCommandList_DrawIndexedInstanced(s->cmd, d->index_count, 1, d->first_index, 0, 0);
+   dx.draws += (unsigned)((sizeof(d->constants) + d->more_rows * 4 * sizeof(float) + CONSTANT_STRIDE - 1) / CONSTANT_STRIDE);
 }
 
 /* --- the context --- */
 
 static void d3d12_destroy(void)
 {
-   unsigned i, m;
+   unsigned i, m, k;
    if (dx.fence && dx.queue)
    {
       /* everything submitted has run before anything is released */
@@ -951,9 +1082,12 @@ static void d3d12_destroy(void)
    for (i = 0; i < POOL_BLOCKS; i++)
       RELEASE(dx.blocks[i].heap);
    free(dx.srv_free);
+   RELEASE(dx.fixed);
+   buffer_free(&dx.fixed_staging);
    for (m = 0; m < 2; m++)
-      for (i = 0; i < RHI_KEY_COUNT; i++)
-         RELEASE(dx.pipelines[m][i]);
+      for (k = 0; k < RHI_SHADER_COUNT; k++)
+         for (i = 0; i < RHI_KEY_COUNT; i++)
+            RELEASE(dx.pipelines[m][k][i]);
    RELEASE(dx.root);
    RELEASE(dx.srv_heap);
    RELEASE(dx.sampler_heap);
@@ -1022,7 +1156,9 @@ static bool root_make(void)
    return ok;
 }
 
-static bool pipeline_make(bool motion, unsigned key, bool dxil, ID3D12PipelineState **out)
+#define SHADER_CODE(name) { { name##_dxbc, sizeof(name##_dxbc) }, { name##_dxil, sizeof(name##_dxil) } }
+
+static bool pipeline_make(bool motion, unsigned shader, unsigned key, bool dxil, ID3D12PipelineState **out)
 {
    static const D3D12_INPUT_ELEMENT_DESC elements[3] =
    {
@@ -1030,23 +1166,48 @@ static bool pipeline_make(bool motion, unsigned key, bool dxil, ID3D12PipelineSt
       { "COLOR", 0, DXGI_FORMAT_R8G8B8A8_UNORM, 0, 12, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0 },
       { "TEXCOORD", 0, DXGI_FORMAT_R32G32_FLOAT, 0, 16, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0 }
    };
+   static const D3D12_INPUT_ELEMENT_DESC warp_elements[2] =
+   {
+      { "POSITION", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, 0, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0 },
+      { "TEXCOORD", 0, DXGI_FORMAT_R32G32_FLOAT, 0, 16, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0 }
+   };
+   static const D3D12_INPUT_ELEMENT_DESC model_elements[5] =
+   {
+      { "TEXCOORD", 0, DXGI_FORMAT_R32G32_FLOAT, 0, 0, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0 },
+      { "POSE", 0, DXGI_FORMAT_R8G8B8A8_UNORM, 1, 0, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0 },
+      { "POSE", 1, DXGI_FORMAT_R8G8B8A8_UNORM, 2, 0, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0 },
+      { "POSE", 2, DXGI_FORMAT_R8G8B8A8_UNORM, 3, 0, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0 },
+      { "POSE", 3, DXGI_FORMAT_R8G8B8A8_UNORM, 4, 0, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0 }
+   };
+   static const D3D12_INPUT_ELEMENT_DESC particle_elements[3] =
+   {
+      { "TEXCOORD", 0, DXGI_FORMAT_R32G32_FLOAT, 0, 0, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0 },
+      { "POSITION", 0, DXGI_FORMAT_R32G32B32_FLOAT, 1, 0, D3D12_INPUT_CLASSIFICATION_PER_INSTANCE_DATA, 1 },
+      { "COLOR", 0, DXGI_FORMAT_R8G8B8A8_UNORM, 1, 12, D3D12_INPUT_CLASSIFICATION_PER_INSTANCE_DATA, 1 }
+   };
+   static const struct { const D3D12_INPUT_ELEMENT_DESC *elements; unsigned count; } layouts[RHI_SHADER_COUNT] =
+   {
+      { elements, 3 }, { warp_elements, 2 }, { model_elements, 5 }, { particle_elements, 3 }
+   };
+   /* [shader][dxil] */
+   static const D3D12_SHADER_BYTECODE code[RHI_SHADER_COUNT][2] =
+   {
+      SHADER_CODE(q2_vs), SHADER_CODE(q2_vs_warp), SHADER_CODE(q2_vs_model), SHADER_CODE(q2_vs_particle)
+   };
    D3D12_GRAPHICS_PIPELINE_STATE_DESC desc;
    D3D12_RENDER_TARGET_BLEND_DESC *rt;
    unsigned cull = (key & RHI_KEY_CULL_MASK) >> RHI_KEY_CULL_SHIFT;
    memset(&desc, 0, sizeof(desc));
    desc.pRootSignature = dx.root;
    /* the bytecode is handed over in place */
+   desc.VS = code[shader][dxil ? 1 : 0];
    if (dxil)
    {
-      desc.VS.pShaderBytecode = q2_vs_dxil;
-      desc.VS.BytecodeLength = sizeof(q2_vs_dxil);
       desc.PS.pShaderBytecode = motion ? q2_ps_motion_dxil : q2_ps_dxil;
       desc.PS.BytecodeLength = motion ? sizeof(q2_ps_motion_dxil) : sizeof(q2_ps_dxil);
    }
    else
    {
-      desc.VS.pShaderBytecode = q2_vs_dxbc;
-      desc.VS.BytecodeLength = sizeof(q2_vs_dxbc);
       desc.PS.pShaderBytecode = motion ? q2_ps_motion_dxbc : q2_ps_dxbc;
       desc.PS.BytecodeLength = motion ? sizeof(q2_ps_motion_dxbc) : sizeof(q2_ps_dxbc);
    }
@@ -1108,8 +1269,8 @@ static bool pipeline_make(bool motion, unsigned key, bool dxil, ID3D12PipelineSt
    desc.DepthStencilState.FrontFace.StencilPassOp = D3D12_STENCIL_OP_INCR_SAT;
    desc.DepthStencilState.FrontFace.StencilFunc = D3D12_COMPARISON_FUNC_EQUAL;
    desc.DepthStencilState.BackFace = desc.DepthStencilState.FrontFace;
-   desc.InputLayout.pInputElementDescs = elements;
-   desc.InputLayout.NumElements = 3;
+   desc.InputLayout.pInputElementDescs = layouts[shader].elements;
+   desc.InputLayout.NumElements = layouts[shader].count;
    desc.PrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
    desc.NumRenderTargets = motion ? 3 : 1;
    desc.RTVFormats[0] = COLOR_FORMAT;
@@ -1125,18 +1286,18 @@ static bool pipeline_make(bool motion, unsigned key, bool dxil, ID3D12PipelineSt
 
 static bool pipelines_make(bool dxil)
 {
-   unsigned i, m;
+   unsigned i, m, k;
+   bool ok = true;
    for (m = 0; m < 2; m++)
-      for (i = 0; i < RHI_KEY_COUNT; i++)
-         if (RHI_KEY_VALID(i) && !pipeline_make(m != 0, i, dxil, &dx.pipelines[m][i]))
-         {
-            unsigned j, n;
-            for (n = 0; n < 2; n++)
-               for (j = 0; j < RHI_KEY_COUNT; j++)
-                  RELEASE(dx.pipelines[n][j]);
-            return false;
-         }
-   return true;
+      for (k = 0; k < RHI_SHADER_COUNT; k++)
+         for (i = 0; i < RHI_KEY_COUNT; i++)
+            if (ok && RHI_SHADER_KEY_VALID(k, i))
+               ok = pipeline_make(m != 0, k, i, dxil, &dx.pipelines[m][k][i]);
+   for (m = 0; m < 2 && !ok; m++)
+      for (k = 0; k < RHI_SHADER_COUNT; k++)
+         for (i = 0; i < RHI_KEY_COUNT; i++)
+            RELEASE(dx.pipelines[m][k][i]);
+   return ok;
 }
 
 static bool d3d12_make(void)
@@ -1276,7 +1437,11 @@ const rhi_backend_t rhi_backend_d3d12 =
    d3d12_texture_sub,
    d3d12_texture_free,
    d3d12_clear,
-   d3d12_draw
+   d3d12_draw,
+   NULL,
+   d3d12_shaders,
+   d3d12_fixed_begin,
+   d3d12_fixed_end
 };
 
 #endif

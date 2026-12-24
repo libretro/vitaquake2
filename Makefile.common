@@ -114,6 +114,7 @@ REFSOFT = \
 
 REFGL = \
 	$(CORE_DIR)/ref_gl/gl_draw.c \
+	$(CORE_DIR)/ref_gl/gl_gpu.c \
 	$(CORE_DIR)/ref_gl/gl_image.c \
 	$(CORE_DIR)/ref_gl/gl_light.c \
 	$(CORE_DIR)/ref_gl/gl_mesh.c \

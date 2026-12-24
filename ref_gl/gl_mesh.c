@@ -156,6 +156,12 @@ void GL_DrawAliasFrameLerp (dmdl_t *paliashdr, float backlerp)
 		backv[i] = backlerp*oldframe->scale[i];
 	}
 
+	/* (a shell stands off along the normals: from the arrays) */
+	if ( GL_GpuModel ((currententity->flags & ( RF_SHELL_RED | RF_SHELL_GREEN | RF_SHELL_BLUE | RF_SHELL_DOUBLE | RF_SHELL_HALF_DAM))
+				? NULL : currentmodel, currententity->frame, currententity->oldframe, move, frontv, backv,
+				shadedots, shadelight, alpha) )
+		return;
+
 	lerp = s_lerped[0];
 
 	GL_LerpVerts( paliashdr->num_xyz, v, ov, verts, lerp, move, frontv, backv );
@@ -275,6 +281,10 @@ void GL_DrawAliasShadow (dmdl_t *paliashdr, int posenum)
    qglStencilFunc(GL_EQUAL, 1, 2);
    qglStencilOp(GL_KEEP, GL_KEEP, GL_INCR);
 
+   qglDisableClientState(GL_TEXTURE_COORD_ARRAY);
+   if (GL_GpuModelShadow (lheight, height))
+      goto drawn;
+
    while (1)
    {
       int c;
@@ -313,12 +323,12 @@ void GL_DrawAliasShadow (dmdl_t *paliashdr, int posenum)
       }
       while (--count);
 
-      qglDisableClientState(GL_TEXTURE_COORD_ARRAY);
       glVertexAttribPointerMapped(0, pPos);
       GL_DrawPolygon(prim, c);
-      qglEnableClientState(GL_TEXTURE_COORD_ARRAY);
    }
 
+drawn:
+   qglEnableClientState(GL_TEXTURE_COORD_ARRAY);
    /* Stencilbuffer shadows (force enabled in libretro.c) */
    qglDisable(GL_STENCIL_TEST);
 }

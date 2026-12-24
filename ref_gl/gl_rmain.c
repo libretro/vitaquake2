@@ -129,6 +129,7 @@ cvar_t	*gl_texturemode;
 cvar_t	*gl_texturealphamode;
 cvar_t	*gl_texturesolidmode;
 cvar_t	*gl_lockpvs;
+cvar_t	*gl_gpu;		/* 0: a level loaded after draws all it does from the arrays */
 
 cvar_t	*vid_refgl_gamma;
 cvar_t	*vid_refgl_brightness;
@@ -430,6 +431,8 @@ void GL_DrawParticles( int num_particles, const particle_t particles[], const un
 
 	VectorScale (gl_vup, 1.5, up);
 	VectorScale (gl_vright, 1.5, right);
+	if (GL_GpuParticles (num_particles, particles, colortable, up, right))
+		goto drawn;
 
 	float* pPos = gVertexBuffer;
 	float* pColor = gColorBuffer;
@@ -487,7 +490,8 @@ void GL_DrawParticles( int num_particles, const particle_t particles[], const un
 	glVertexAttribPointerMapped(2, pColor);
 	GL_DrawPolygon(GL_TRIANGLES, num_vertices);
 	qglDisableClientState(GL_COLOR_ARRAY);
-	
+
+drawn:
 	qglDisable( GL_BLEND );
 	qglColor4f( 1,1,1,1 );
 	qglDepthMask( GL_TRUE );		/* back to normal Z buffering */
@@ -925,6 +929,7 @@ void R_Register( void )
 	gl_lightmap = ri.Cvar_Get ("gl_lightmap", "0", 0);
 	gl_shadows = ri.Cvar_Get ("gl_shadows", "0", CVAR_ARCHIVE );
 	gl_dynamic = ri.Cvar_Get ("gl_dynamic", "1", 0);
+	gl_gpu = ri.Cvar_Get ("gl_gpu", "1", 0);
 	gl_nobind = ri.Cvar_Get ("gl_nobind", "0", 0);
 	gl_round_down = ri.Cvar_Get ("gl_round_down", "0", 0);
 	gl_picmip = ri.Cvar_Get ("gl_picmip", "0", 0);

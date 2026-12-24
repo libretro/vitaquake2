@@ -3,8 +3,11 @@
  *
  * ref_gl is a fixed-function renderer and so is this: the batch's matrix
  * goes to the device's projection transform and its texture is modulated
- * by the vertex colour in the first texture stage. There are no shaders.
- * (No motion vectors either: the frontend has no upscaler for D3D9.)
+ * by the vertex colour in the first texture stage. What of a level lies
+ * on the GPU has vertex shaders, where the device takes shader model 2.0,
+ * before the same texture stage; particles are instances where it takes
+ * 3.0, whose vertex shaders need a pixel shader beside them. They are
+ * bytecode kept in shaders/q2_d3d9.inc. (No motion vectors either: the frontend has no upscaler for D3D9.)
  *
  * This program is free software; you can redistribute it and/or
  * modify it under the terms of the GNU General Public License
@@ -21,6 +24,8 @@
 #define COBJMACROS
 #define CINTERFACE
 #include <libretro_d3d9.h>
+
+#include "shaders/q2_d3d9.inc"
 
 #define MAX_SYNC 8
 #define FVF (D3DFVF_XYZ | D3DFVF_DIFFUSE | D3DFVF_TEX1)
@@ -46,6 +51,12 @@ static struct
    IDirect3DDevice9 *device;
    IDirect3DVertexBuffer9 *vertices;
    IDirect3DIndexBuffer9 *indices;
+   /* the level's geometry */
+   IDirect3DVertexBuffer9 *fixed_vertices;
+   IDirect3DIndexBuffer9 *fixed_indices;
+   IDirect3DVertexShader9 *vs[RHI_SHADER_COUNT];
+   IDirect3DVertexDeclaration9 *layout[RHI_SHADER_COUNT];
+   IDirect3DPixelShader9 *ps_particle;
    d3d9_texture textures[RHI_MAX_TEXTURES];
    d3d9_target targets[MAX_SYNC];
    IDirect3DSurface9 *depth;
@@ -59,6 +70,9 @@ static struct
    IDirect3DTexture9 *bound_texture;
    bool bound_alpha_test;
    float bound_bias;
+   /* the vertex shader (none for RHI_SHADER_BASE), and the vertices and
+    * indices (0: the frame's own) bound; -1 for neither */
+   int bound_shader, bound_vertices, bound_indices;
 } dx;
 
 static void target_free(d3d9_target *t)
@@ -87,11 +101,8 @@ static void state_defaults(void)
 {
    IDirect3DDevice9 *d = dx.device;
    static const D3DMATRIX identity = { { { 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1 } } };
-   IDirect3DDevice9_SetVertexShader(d, NULL);
    IDirect3DDevice9_SetPixelShader(d, NULL);
-   IDirect3DDevice9_SetFVF(d, FVF);
-   IDirect3DDevice9_SetStreamSource(d, 0, dx.vertices, 0, sizeof(rhi_vertex_t));
-   IDirect3DDevice9_SetIndices(d, dx.indices);
+   dx.bound_shader = dx.bound_vertices = dx.bound_indices = -1;
    IDirect3DDevice9_SetTransform(d, D3DTS_WORLD, &identity);
    IDirect3DDevice9_SetTransform(d, D3DTS_VIEW, &identity);
    IDirect3DDevice9_SetRenderState(d, D3DRS_LIGHTING, FALSE);
@@ -252,6 +263,14 @@ static void d3d9_frame_end(struct retro_hw_upscaler_inputs *inputs, bool picture
    if (!dx.cur)
       return;
    geometry_unlock();
+   /* (the frontend sets none of these back) */
+   if (dx.bound_shader > 0)
+   {
+      IDirect3DDevice9_SetStreamSourceFreq(dx.device, 0, 1);
+      IDirect3DDevice9_SetStreamSourceFreq(dx.device, 1, 1);
+      IDirect3DDevice9_SetPixelShader(dx.device, NULL);
+      IDirect3DDevice9_SetVertexShader(dx.device, NULL);
+   }
    IDirect3DDevice9_EndScene(dx.device);
    IDirect3DDevice9_SetTexture(dx.device, 0, NULL);
    if (dx.saved_target)
@@ -401,6 +420,107 @@ static void d3d9_clear(unsigned mask, const float *color, const int *rect)
    IDirect3DDevice9_SetRenderState(dx.device, D3DRS_SCISSORTESTENABLE, TRUE);
 }
 
+/* --- what stays: a level's geometry --- */
+
+static unsigned d3d9_shaders(void)
+{
+   unsigned i, bits = 0;
+   for (i = 1; i < RHI_SHADER_COUNT; i++)
+      if (dx.vs[i])
+         bits |= 1u << i;
+   return bits;
+}
+
+/* (lent as it is: the buffers' own memory. The device keeps what is freed
+ * for the frames that still draw from it.) */
+static bool d3d9_fixed_begin(size_t vertex_bytes, size_t indices, void **vertices, uint32_t **index)
+{
+   void *v = NULL, *i = NULL;
+   if (!dx.cur)
+      return false;
+   dx.bound_vertices = dx.bound_indices = -1;
+   IDirect3DDevice9_SetStreamSource(dx.device, 0, NULL, 0, 0);
+   IDirect3DDevice9_SetIndices(dx.device, NULL);
+   RELEASE(dx.fixed_vertices);
+   RELEASE(dx.fixed_indices);
+   if (FAILED(IDirect3DDevice9_CreateVertexBuffer(dx.device, (UINT)vertex_bytes, D3DUSAGE_WRITEONLY, 0, D3DPOOL_DEFAULT,
+               &dx.fixed_vertices, NULL))
+         || FAILED(IDirect3DDevice9_CreateIndexBuffer(dx.device, (UINT)(indices * sizeof(uint32_t)), D3DUSAGE_WRITEONLY,
+               D3DFMT_INDEX32, D3DPOOL_DEFAULT, &dx.fixed_indices, NULL))
+         || FAILED(IDirect3DVertexBuffer9_Lock(dx.fixed_vertices, 0, 0, &v, 0)))
+      goto fail;
+   if (FAILED(IDirect3DIndexBuffer9_Lock(dx.fixed_indices, 0, 0, &i, 0)))
+   {
+      IDirect3DVertexBuffer9_Unlock(dx.fixed_vertices);
+      goto fail;
+   }
+   *vertices = v;
+   *index = (uint32_t *)i;
+   return true;
+fail:
+   RELEASE(dx.fixed_vertices);
+   RELEASE(dx.fixed_indices);
+   return false;
+}
+
+static bool d3d9_fixed_end(void)
+{
+   if (!dx.fixed_vertices || !dx.fixed_indices)
+      return false;
+   return SUCCEEDED(IDirect3DVertexBuffer9_Unlock(dx.fixed_vertices))
+      && SUCCEEDED(IDirect3DIndexBuffer9_Unlock(dx.fixed_indices));
+}
+
+/* What @d is drawn by and from, where the last one's is not the same */
+static void streams_bind(const rhi_draw_t *d)
+{
+   IDirect3DDevice9 *dev = dx.device;
+   unsigned i;
+   if (dx.bound_shader != (int)d->shader)
+   {
+      if (dx.bound_shader == RHI_SHADER_PARTICLE)
+      {
+         IDirect3DDevice9_SetPixelShader(dev, NULL);
+         IDirect3DDevice9_SetStreamSourceFreq(dev, 0, 1);
+         IDirect3DDevice9_SetStreamSourceFreq(dev, 1, 1);
+      }
+      IDirect3DDevice9_SetVertexShader(dev, dx.vs[d->shader]);
+      if (d->shader == RHI_SHADER_BASE)
+         IDirect3DDevice9_SetFVF(dev, FVF);
+      else
+         IDirect3DDevice9_SetVertexDeclaration(dev, dx.layout[d->shader]);
+      if (d->shader == RHI_SHADER_PARTICLE)
+         IDirect3DDevice9_SetPixelShader(dev, dx.ps_particle);
+      dx.bound_shader = (int)d->shader;
+   }
+   if (d->shader == RHI_SHADER_MODEL)
+   {
+      /* (its poses of the frame before are for motion vectors) */
+      for (i = 0; i < 3; i++)
+         IDirect3DDevice9_SetStreamSource(dev, i, dx.fixed_vertices, d->streams[i], i ? 4 : 8);
+      dx.bound_vertices = -1;
+   }
+   else if (d->shader == RHI_SHADER_PARTICLE)
+   {
+      IDirect3DDevice9_SetStreamSource(dev, 0, dx.fixed_vertices, d->streams[0], 8);
+      IDirect3DDevice9_SetStreamSource(dev, 1, dx.vertices, d->streams[1], sizeof(rhi_particle_t));
+      IDirect3DDevice9_SetStreamSourceFreq(dev, 0, D3DSTREAMSOURCE_INDEXEDDATA | d->instances);
+      IDirect3DDevice9_SetStreamSourceFreq(dev, 1, D3DSTREAMSOURCE_INSTANCEDATA | 1u);
+      dx.bound_vertices = -1;
+   }
+   else if (dx.bound_vertices != d->fixed)
+   {
+      IDirect3DDevice9_SetStreamSource(dev, 0, d->fixed ? dx.fixed_vertices : dx.vertices, 0, sizeof(rhi_vertex_t));
+      dx.bound_vertices = d->fixed;
+   }
+   i = d->shader == RHI_SHADER_MODEL || d->shader == RHI_SHADER_PARTICLE;
+   if (dx.bound_indices != (int)i)
+   {
+      IDirect3DDevice9_SetIndices(dev, i ? dx.fixed_indices : dx.indices);
+      dx.bound_indices = (int)i;
+   }
+}
+
 static void d3d9_draw(const rhi_draw_t *d)
 {
    IDirect3DDevice9 *dev = dx.device;
@@ -421,10 +541,19 @@ static void d3d9_draw(const rhi_draw_t *d)
    geometry_unlock();
    /* the batch's rows are clip = rows . position; Direct3D 9's vectors
     * are rows, so its matrix is those turned over */
-   for (r = 0; r < 4; r++)
-      for (c = 0; c < 4; c++)
-         m.m[r][c] = d->constants[c * 4 + r];
-   IDirect3DDevice9_SetTransform(dev, D3DTS_PROJECTION, &m);
+   if (d->shader == RHI_SHADER_BASE)
+   {
+      for (r = 0; r < 4; r++)
+         for (c = 0; c < 4; c++)
+            m.m[r][c] = d->constants[c * 4 + r];
+      IDirect3DDevice9_SetTransform(dev, D3DTS_PROJECTION, &m);
+   }
+   else
+   {
+      IDirect3DDevice9_SetVertexShaderConstantF(dev, 0, d->constants, 4);
+      IDirect3DDevice9_SetVertexShaderConstantF(dev, 10, d->more,
+            d->more_rows - (d->shader == RHI_SHADER_MODEL ? RHI_MODEL_MOTION : 0));
+   }
    if (d->key != dx.bound_key)
    {
       unsigned cull = (d->key & RHI_KEY_CULL_MASK) >> RHI_KEY_CULL_SHIFT;
@@ -483,6 +612,7 @@ static void d3d9_draw(const rhi_draw_t *d)
       IDirect3DDevice9_SetSamplerState(dev, 0, D3DSAMP_MIPFILTER, min < 2 ? D3DTEXF_NONE : min >= 4 ? D3DTEXF_LINEAR : D3DTEXF_POINT);
       dx.bound_sampler = d->sampler;
    }
+   streams_bind(d);
    IDirect3DDevice9_DrawIndexedPrimitive(dev, D3DPT_TRIANGLELIST, 0, d->first_vertex, d->vertex_count,
          d->first_index, d->index_count / 3);
 }
@@ -505,7 +635,61 @@ static void d3d9_destroy(void)
    RELEASE(dx.saved_depth);
    RELEASE(dx.vertices);
    RELEASE(dx.indices);
+   RELEASE(dx.fixed_vertices);
+   RELEASE(dx.fixed_indices);
+   for (i = 0; i < RHI_SHADER_COUNT; i++)
+   {
+      RELEASE(dx.vs[i]);
+      RELEASE(dx.layout[i]);
+   }
+   RELEASE(dx.ps_particle);
    memset(&dx, 0, sizeof(dx));
+}
+
+/* The vertex shaders the device takes: what it does not is drawn by the
+ * fixed function, from the frame's own vertices */
+static void shader_make(unsigned shader, const uint32_t *code, const D3DVERTEXELEMENT9 *elements)
+{
+   if (FAILED(IDirect3DDevice9_CreateVertexShader(dx.device, (const DWORD *)code, &dx.vs[shader]))
+         || FAILED(IDirect3DDevice9_CreateVertexDeclaration(dx.device, elements, &dx.layout[shader])))
+   {
+      RELEASE(dx.vs[shader]);
+      RELEASE(dx.layout[shader]);
+   }
+}
+
+static void shaders_make(void)
+{
+   static const D3DVERTEXELEMENT9 warp[] =
+   {
+      { 0, 0, D3DDECLTYPE_FLOAT3, D3DDECLMETHOD_DEFAULT, D3DDECLUSAGE_POSITION, 0 },
+      { 0, 16, D3DDECLTYPE_FLOAT2, D3DDECLMETHOD_DEFAULT, D3DDECLUSAGE_TEXCOORD, 0 },
+      D3DDECL_END()
+   };
+   static const D3DVERTEXELEMENT9 model[] =
+   {
+      { 0, 0, D3DDECLTYPE_FLOAT2, D3DDECLMETHOD_DEFAULT, D3DDECLUSAGE_TEXCOORD, 0 },
+      { 1, 0, D3DDECLTYPE_D3DCOLOR, D3DDECLMETHOD_DEFAULT, D3DDECLUSAGE_POSITION, 0 },
+      { 2, 0, D3DDECLTYPE_D3DCOLOR, D3DDECLMETHOD_DEFAULT, D3DDECLUSAGE_POSITION, 1 },
+      D3DDECL_END()
+   };
+   static const D3DVERTEXELEMENT9 particle[] =
+   {
+      { 0, 0, D3DDECLTYPE_FLOAT2, D3DDECLMETHOD_DEFAULT, D3DDECLUSAGE_TEXCOORD, 0 },
+      { 1, 0, D3DDECLTYPE_FLOAT3, D3DDECLMETHOD_DEFAULT, D3DDECLUSAGE_POSITION, 0 },
+      { 1, 12, D3DDECLTYPE_D3DCOLOR, D3DDECLMETHOD_DEFAULT, D3DDECLUSAGE_COLOR, 0 },
+      D3DDECL_END()
+   };
+   D3DCAPS9 caps;
+   if (FAILED(IDirect3DDevice9_GetDeviceCaps(dx.device, &caps)) || caps.VertexShaderVersion < D3DVS_VERSION(2, 0)
+         || !(caps.DevCaps2 & D3DDEVCAPS2_STREAMOFFSET))
+      return;
+   shader_make(RHI_SHADER_WARP, q2_vs_warp_d3d9, warp);
+   shader_make(RHI_SHADER_MODEL, q2_vs_model_d3d9, model);
+   if (caps.VertexShaderVersion < D3DVS_VERSION(3, 0) || caps.PixelShaderVersion < D3DPS_VERSION(3, 0)
+         || FAILED(IDirect3DDevice9_CreatePixelShader(dx.device, (const DWORD *)q2_ps_particle_d3d9, &dx.ps_particle)))
+      return;
+   shader_make(RHI_SHADER_PARTICLE, q2_vs_particle_d3d9, particle);
 }
 
 static bool d3d9_reset(retro_environment_t env, retro_log_printf_t log)
@@ -534,6 +718,7 @@ static bool d3d9_reset(retro_environment_t env, retro_log_printf_t log)
       d3d9_destroy();
       return false;
    }
+   shaders_make();
    iface->unlock_context(iface->handle);
    return true;
 }
@@ -562,7 +747,10 @@ const rhi_backend_t rhi_backend_d3d9 =
    d3d9_texture_free,
    d3d9_clear,
    d3d9_draw,
-   d3d9_geometry_map
+   d3d9_geometry_map,
+   d3d9_shaders,
+   d3d9_fixed_begin,
+   d3d9_fixed_end
 };
 
 #endif

@@ -1,12 +1,12 @@
 /*
  * The renderers' shaders, written as the bytecode each API takes: SPIR-V
- * for Vulkan, DXBC (shader model 4) for Direct3D 11 and DXIL (shader
- * model 6.0) for Direct3D 12. There is no shading-language source and no
- * shader compiler: this program emits the instructions themselves, and
- * the core embeds what it writes (ref_gl/rhi/shaders/).
+ * for Vulkan, DXBC (shader model 4) for Direct3D 11, DXIL (shader model
+ * 6.0) for Direct3D 12 and Direct3D 9's own. There is no shading-language
+ * source and no shader compiler: this program emits the instructions
+ * themselves, and the core embeds what it writes (ref_gl/rhi/shaders/).
  *
- * The one vertex shader and one pixel shader, with the batch's ten rows
- * of constants c[0..9] (rhi.h):
+ * What the CPU writes each frame is drawn by one vertex shader and one
+ * pixel shader, with the batch's ten rows of constants c[0..9] (rhi.h):
  *
  *   vertex:  p        = (position, 1)
  *            clip     = (c0.p, c1.p, c2.p, c3.p)
@@ -24,15 +24,37 @@
  *                       (the motion vectors: only in the shader drawn
  *                       with while an upscaler takes the frames)
  *
+ * What lies on the GPU has three more vertex shaders, before the same
+ * pixel shader (vertex_ir.c; d3d9_gen.c; for OpenGL ref_gl/gl_gpu.c). The
+ * rows after the ten are theirs, and table(i) is number i of rows 14 on:
+ *
+ *   warp:    a level's water, and its faces in one colour:
+ *            of(o)    = c10.x * table(whole(o * 0.125 * 256 / 2pi + time) & 255)
+ *            texcoord = ((s + of(t) + c10.w) * c12.x, (t + of(s)) * c12.x)
+ *            colour   = c11
+ *            (time is c10.y, less whole turns, and c10.z as it is)
+ *   model:   two poses of a model, bytes as 0..1, a normal's number last:
+ *            position = c10.xyz + pose1.xyz * c12.xyz + pose0.xyz * c11.xyz
+ *            before     the same of poses 2 and 3 with c55, c57 and c56
+ *            colour   = (table(the normal of pose0) * c13.xyz, c10.w)
+ *   particle: a corner, (0,0), (1,0) or (0,1), of an instance:
+ *            away     = (position - c13).c12
+ *            size     = away < 20 ? 1 : 1 + away * 0.004
+ *            position + (corner.x * c10 + corner.y * c11) * size
+ *            texcoord = corner + 1/16
+ *
  *   shadergen update DIR    writes DIR/q2_spv.inc, q2_dxbc.inc, q2_dxil.inc
+ *                           and q2_d3d9.inc
  *   shadergen check DIR     fails unless they are what it would write
  *   shadergen dump DIR      the shaders as loose binaries, for validators
  */
 #include "shadergen.h"
+#include "vertex_ir.h"
 
-#define SLOT 16384
-static unsigned char bytes[3 * SLOT];
-static uint32_t words[3 * SLOT / 4];
+#define SLOT 32768
+#define SHADERS 6
+static unsigned char bytes[SHADERS * SLOT];
+static uint32_t words[SHADERS * SLOT / 4];
 
 typedef struct blob
 {
@@ -41,19 +63,22 @@ typedef struct blob
    unsigned count;
 } blob;
 
-static int emit_text(char *text, size_t room, const char *what, const char *made, const blob *blobs, int as_words)
+static int emit_text(char *text, size_t room, const char *what, const char *made, const blob *blobs, unsigned n, int as_words)
 {
    size_t at = 0;
    unsigned i, k;
    at += sprintf(text + at, "/* %s. Written by tools/shadergen (%s): do not edit;\n"
          " * change the generator and run `shadergen update`. */\n", what, made);
-   for (k = 0; k < 3; k++)
+   for (k = 0; k < n; k++)
    {
       at += sprintf(text + at, "static const %s %s[%u] =\n{", as_words ? "uint32_t" : "unsigned char", blobs[k].name, blobs[k].count);
       for (i = 0; i < blobs[k].count; i++)
       {
          if (at + 64 > room)
-            return -1;
+         {
+            fprintf(stderr, "shadergen: no room for %s\n", what);
+            exit(1);
+         }
          if (as_words)
             at += sprintf(text + at, "%s0x%08x%s", i % 6 ? " " : "\n   ", (unsigned)((const uint32_t *)blobs[k].data)[i],
                   i + 1 < blobs[k].count ? "," : "");
@@ -113,17 +138,39 @@ static void dump(const char *dir, const char *file, const void *data, unsigned s
    }
 }
 
-int main(int argc, char **argv)
+/* One include, or (@dumping) its shaders as files */
+static int include(const char *dir, const char *file, const char *what, const char *made, const char *extension,
+      const blob *blobs, unsigned n, int as_words, int check, int dumping)
 {
    static char text[1 << 20];
-   static const char *const files[3][3] =
+   char name[64];
+   unsigned k;
+   int size;
+   for (k = 0; k < n && dumping; k++)
    {
-      { "q2_vs.spv", "q2_fs.spv", "q2_fs_motion.spv" },
-      { "q2_vs.dxbc", "q2_ps.dxbc", "q2_ps_motion.dxbc" },
-      { "q2_vs.dxil", "q2_ps.dxil", "q2_ps_motion.dxil" }
+      /* (q2_vs_model_spv: q2_vs_model.spv) */
+      strcpy(name, blobs[k].name);
+      *strrchr(name, '_') = '\0';
+      strcat(name, extension);
+      dump(dir, name, blobs[k].data, blobs[k].count * (as_words ? 4 : 1));
+   }
+   if (dumping)
+      return 0;
+   size = emit_text(text, sizeof(text), what, made, blobs, n, as_words);
+   return file_sync(dir, file, text, size, check);
+}
+
+int main(int argc, char **argv)
+{
+   static const char *const names[4][SHADERS] =
+   {
+      { "q2_vs_spv", "q2_fs_spv", "q2_fs_motion_spv", "q2_vs_warp_spv", "q2_vs_model_spv", "q2_vs_particle_spv" },
+      { "q2_vs_dxbc", "q2_ps_dxbc", "q2_ps_motion_dxbc", "q2_vs_warp_dxbc", "q2_vs_model_dxbc", "q2_vs_particle_dxbc" },
+      { "q2_vs_dxil", "q2_ps_dxil", "q2_ps_motion_dxil", "q2_vs_warp_dxil", "q2_vs_model_dxil", "q2_vs_particle_dxil" },
+      { "q2_vs_warp_d3d9", "q2_vs_model_d3d9", "q2_vs_particle_d3d9", "q2_ps_particle_d3d9", NULL, NULL }
    };
-   blob blobs[3];
-   int check, dumping, size, fails = 0, k;
+   blob blobs[SHADERS];
+   int check, dumping, fails = 0, k;
    if (argc != 3 || (strcmp(argv[1], "update") && strcmp(argv[1], "check") && strcmp(argv[1], "dump")))
    {
       fprintf(stderr, "usage: shadergen update|check|dump DIR\n");
@@ -132,61 +179,41 @@ int main(int argc, char **argv)
    check = !strcmp(argv[1], "check");
    dumping = !strcmp(argv[1], "dump");
 
-   blobs[0].name = "q2_vs_spv";
-   blobs[0].data = words;
-   blobs[0].count = spirv_vertex(words);
-   blobs[1].name = "q2_fs_spv";
-   blobs[1].data = words + SLOT / 4;
-   blobs[1].count = spirv_fragment(words + SLOT / 4, 0);
-   blobs[2].name = "q2_fs_motion_spv";
-   blobs[2].data = words + 2 * SLOT / 4;
-   blobs[2].count = spirv_fragment(words + 2 * SLOT / 4, 1);
-   if (dumping)
+   for (k = 0; k < SHADERS; k++)
    {
-      for (k = 0; k < 3; k++)
-         dump(argv[2], files[0][k], blobs[k].data, blobs[k].count * 4);
+      uint32_t *at = words + k * SLOT / 4;
+      blobs[k].name = names[0][k];
+      blobs[k].data = at;
+      blobs[k].count = k == 0 ? spirv_vertex(at) : k < 3 ? spirv_fragment(at, k - 1) : spirv_vertex_kind(at, k - 2);
    }
-   else
+   fails += include(argv[2], "q2_spv.inc", "The Vulkan renderer's shaders as SPIR-V 1.0", "spirv_gen.c", ".spv",
+         blobs, SHADERS, 1, check, dumping);
+   for (k = 0; k < SHADERS; k++)
    {
-      size = emit_text(text, sizeof(text), "The Vulkan renderer's shaders as SPIR-V 1.0", "spirv_gen.c", blobs, 1);
-      fails += file_sync(argv[2], "q2_spv.inc", text, size, check);
+      unsigned char *at = bytes + k * SLOT;
+      blobs[k].name = names[1][k];
+      blobs[k].data = at;
+      blobs[k].count = k == 0 ? dxbc_vertex(at) : k < 3 ? dxbc_pixel(at, k - 1) : dxbc_vertex_kind(at, k - 2);
    }
-
-   blobs[0].name = "q2_vs_dxbc";
-   blobs[0].data = bytes;
-   blobs[0].count = dxbc_vertex(bytes);
-   blobs[1].name = "q2_ps_dxbc";
-   blobs[1].data = bytes + SLOT;
-   blobs[1].count = dxbc_pixel(bytes + SLOT, 0);
-   blobs[2].name = "q2_ps_motion_dxbc";
-   blobs[2].data = bytes + 2 * SLOT;
-   blobs[2].count = dxbc_pixel(bytes + 2 * SLOT, 1);
-   if (dumping)
+   fails += include(argv[2], "q2_dxbc.inc", "The Direct3D 11 and 12 renderers' shaders as DXBC, shader model 4.0", "dxbc_gen.c", ".dxbc",
+         blobs, SHADERS, 0, check, dumping);
+   for (k = 0; k < SHADERS; k++)
    {
-      for (k = 0; k < 3; k++)
-         dump(argv[2], files[1][k], blobs[k].data, blobs[k].count);
+      unsigned char *at = bytes + k * SLOT;
+      blobs[k].name = names[2][k];
+      blobs[k].data = at;
+      blobs[k].count = k == 0 ? dxil_vertex(at) : k < 3 ? dxil_pixel(at, k - 1) : dxil_vertex_kind(at, k - 2);
    }
-   else
+   fails += include(argv[2], "q2_dxil.inc", "The Direct3D 12 renderer's shaders as DXIL, shader model 6.0", "dxil_gen.c", ".dxil",
+         blobs, SHADERS, 0, check, dumping);
+   for (k = 0; k < 4; k++)
    {
-      size = emit_text(text, sizeof(text), "The Direct3D 11 and 12 renderers' shaders as DXBC, shader model 4.0", "dxbc_gen.c", blobs, 0);
-      fails += file_sync(argv[2], "q2_dxbc.inc", text, size, check);
+      uint32_t *at = words + k * SLOT / 4;
+      blobs[k].name = names[3][k];
+      blobs[k].data = at;
+      blobs[k].count = k < 3 ? d3d9_vertex_kind(at, k + 1) : d3d9_pixel(at);
    }
-
-   blobs[0].name = "q2_vs_dxil";
-   blobs[0].count = dxil_vertex(bytes);
-   blobs[1].name = "q2_ps_dxil";
-   blobs[1].count = dxil_pixel(bytes + SLOT, 0);
-   blobs[2].name = "q2_ps_motion_dxil";
-   blobs[2].count = dxil_pixel(bytes + 2 * SLOT, 1);
-   if (dumping)
-   {
-      for (k = 0; k < 3; k++)
-         dump(argv[2], files[2][k], blobs[k].data, blobs[k].count);
-   }
-   else
-   {
-      size = emit_text(text, sizeof(text), "The Direct3D 12 renderer's shaders as DXIL, shader model 6.0", "dxil_gen.c", blobs, 0);
-      fails += file_sync(argv[2], "q2_dxil.inc", text, size, check);
-   }
+   fails += include(argv[2], "q2_d3d9.inc", "The Direct3D 9 renderer's shaders, shader models 2.0 and 3.0", "d3d9_gen.c", ".d3dbc",
+         blobs, 4, 1, check, dumping);
    return fails ? 1 : 0;
 }

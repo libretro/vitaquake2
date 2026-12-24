@@ -53,6 +53,7 @@ typedef struct
 	msurface_t	*lightmap_surfaces[MAX_LIGHTMAPS];
 
 	int			allocated[BLOCK_WIDTH];
+	int			across, row, high;	/* the dynamic page's: LM_AllocRow */
 
 	/* the lightmap texture data needs to be kept in
 	 * main memory so texsubimage can update properly */
@@ -65,6 +66,7 @@ static gllightmapstate_t gl_lms;
 static void		LM_InitBlock( void );
 static void		LM_UploadBlock( qboolean dynamic );
 static qboolean	LM_AllocBlock (int w, int h, int *x, int *y);
+static qboolean	LM_AllocRow (int w, int h, int *x, int *y);
 
 extern void R_SetCacheState( msurface_t *surf );
 extern void R_BuildLightMap (msurface_t *surf, byte *dest, int stride);
@@ -113,6 +115,8 @@ static void DrawGLPoly (glpoly_t *p)
    float* pnt = gTexCoordBuffer;
    float*   v = p->verts[0];
 
+   if (GL_GpuPoly (p, false))
+      return;
    for (i=0 ; i<p->numverts ; i++, v+= VERTEXSIZE)
    {
       memcpy(gVertexBuffer, &v[0], sizeof(vec3_t));
@@ -142,6 +146,8 @@ static void DrawGLFlowingPoly (msurface_t *fa)
    if(scroll == 0.0)
       scroll = -64.0;
 
+   if (GL_GpuPoly (p, false))
+      return;
    v = p->verts[0];
    for (i=0 ; i<p->numverts ; i++, v+= VERTEXSIZE)
    {
@@ -213,6 +219,8 @@ static void DrawGLPolyChain( glpoly_t *p, float soffset, float toffset )
 
          float* pPos = gVertexBuffer;
          float* pTex = gTexCoordBuffer;
+         if (GL_GpuPoly (p, true))
+            continue;
          v = p->verts[0];
          for (j=0 ; j<p->numverts ; j++, v+= VERTEXSIZE)
          {
@@ -346,7 +354,7 @@ static void R_BlendLightmaps (void)
          smax = (surf->extents[0]>>4)+1;
          tmax = (surf->extents[1]>>4)+1;
 
-         if ( LM_AllocBlock( smax, tmax, &surf->dlight_s, &surf->dlight_t ) )
+         if ( LM_AllocRow( smax, tmax, &surf->dlight_s, &surf->dlight_t ) )
          {
             base = gl_lms.lightmap_buffer;
             base += ( surf->dlight_t * BLOCK_WIDTH + surf->dlight_s ) * LIGHTMAP_BYTES;
@@ -375,9 +383,9 @@ static void R_BlendLightmaps (void)
             LM_InitBlock();
 
             /* try uploading the block now */
-            if ( !LM_AllocBlock( smax, tmax, &surf->dlight_s, &surf->dlight_t ) )
+            if ( !LM_AllocRow( smax, tmax, &surf->dlight_s, &surf->dlight_t ) )
             {
-               ri.Sys_Error( ERR_FATAL, "Consecutive calls to LM_AllocBlock(%d,%d) failed (dynamic)\n", smax, tmax );
+               ri.Sys_Error( ERR_FATAL, "Consecutive calls to LM_AllocRow(%d,%d) failed (dynamic)\n", smax, tmax );
             }
 
             base = gl_lms.lightmap_buffer;
@@ -400,6 +408,7 @@ static void R_BlendLightmaps (void)
       }
    }
 
+   GL_GpuFlush ();
    /*
     ** restore state
     */
@@ -618,6 +627,7 @@ void R_DrawAlphaSurfaces (void)
 			DrawGLCutout (s);
 		else
 			DrawGLPoly (s->polys);
+		GL_GpuFlush ();
 		if (s->alphaentity)
 			qglPopMatrix ();
 	}
@@ -676,6 +686,7 @@ static void DrawTextureChains (void)
       image->texturechain = NULL;
    }
 
+   GL_GpuFlush ();
    GL_TexEnv( GL_REPLACE );
 }
 
@@ -739,6 +750,7 @@ static void R_DrawInlineBModel (void)
       }
    }
 
+	GL_GpuFlush ();
 	if ( !(currententity->flags & RF_TRANSLUCENT) )
 	{
 		R_BlendLightmaps ();
@@ -1074,6 +1086,7 @@ void R_MarkLeaves (void)
 static void LM_InitBlock( void )
 {
 	memset( gl_lms.allocated, 0, sizeof( gl_lms.allocated ) );
+	gl_lms.across = gl_lms.row = gl_lms.high = 0;
 }
 
 static void LM_UploadBlock( qboolean dynamic )
@@ -1096,13 +1109,7 @@ static void LM_UploadBlock( qboolean dynamic )
 
 	if ( dynamic )
 	{
-		int i;
-
-		for ( i = 0; i < BLOCK_WIDTH; i++ )
-		{
-			if ( gl_lms.allocated[i] > height )
-				height = gl_lms.allocated[i];
-		}
+		height = gl_lms.row + gl_lms.high;
 
 		qglTexSubImage2D( GL_TEXTURE_2D, 
 						  0,
@@ -1125,6 +1132,30 @@ static void LM_UploadBlock( qboolean dynamic )
 		if ( ++gl_lms.current_lightmap_texture == MAX_LIGHTMAPS )
 			ri.Sys_Error( ERR_DROP, "LM_UploadBlock() - MAX_LIGHTMAPS exceeded\n" );
 	}
+}
+
+/* A place in the page of what is lit anew this frame: one after another
+ * in rows as high as their highest. It may come to a page more than the
+ * search below, which cost more than lighting the faces did. */
+static qboolean LM_AllocRow (int w, int h, int *x, int *y)
+{
+   int		across = gl_lms.across, row = gl_lms.row, high = gl_lms.high;
+
+   if (across + w > BLOCK_WIDTH)
+   {
+      row += high;
+      across = high = 0;
+   }
+   if (h > high)
+      high = h;
+   if (row + high > BLOCK_HEIGHT)
+      return false;
+   *x = across;
+   *y = row;
+   gl_lms.across = across + w;
+   gl_lms.row = row;
+   gl_lms.high = high;
+   return true;
 }
 
 /* returns a texture number and the position inside it */

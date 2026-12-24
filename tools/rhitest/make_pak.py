@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""make_pak.py OUT_DIR [console|save|load|longline|door|cin|cincut|cinheader|heavy|linkhost|linkjoin|linkjoin1|linkidle|linkmenu|menustart|hub]
+"""make_pak.py OUT_DIR [console|save|load|longline|door|cin|cincut|cinheader|heavy|busy|still|busyarrays|stillarrays|linkhost|linkjoin|linkjoin1|linkidle|linkmenu|menustart|hub]
 
 A stand-in for Quake II's data, enough for the core to start and draw:
 OUT_DIR/baseq2/pak0.pak with a palette and colour map (pics/colormap.pcx), console
@@ -14,7 +14,11 @@ game once the map is up and loads it again; with "load", loads that save; with "
 than the engine's command line first; with "door", nothing tints the view,
 so the panel in the room - a brush model, as a door is - shows its colours;
 with "heavy", the level names hundreds of textures and sounds, as one of the
-game's does; with "cin", a cinematic plays first; with "cincut" and "cinheader", one
+game's does; with "busy", there is about as much in view as in a level of the
+game's: a room of a thousand faces, animated models of hundreds of triangles,
+the blaster fired; with "still", the same, nothing fired and
+the models' shadows on the floor; "busyarrays" and "stillarrays" are those
+with everything drawn from the arrays the CPU fills; with "cin", a cinematic plays first; with "cincut" and "cinheader", one
 that is cut short or lies about itself.
 Nothing of the game's own is in it: every byte is made here."""
 import os
@@ -153,6 +157,51 @@ def md2(skins):
                          len(tris), len(commands) // 4, 2, offsets[0], offsets[1], offsets[2], offsets[3],
                          offsets[4], at)
     return header + skin_data + st_data + tri_data + bytes(frames) + bytes(commands)
+
+
+def md2_ball(skins, frames, size=10.0, centre=(0.0, 0.0, 0.0), rings=10, around=16):
+    """An alias model of the size a monster is: a ball in strips and fans,
+    320 triangles, its frames each squashed and swelled another way."""
+    import math
+    points, st = [], []
+    for r in range(rings + 1):
+        for a in range(around):
+            polar, turn = math.pi * r / rings, 2 * math.pi * a / around
+            points.append((math.sin(polar) * math.cos(turn), math.sin(polar) * math.sin(turn), math.cos(polar)))
+    count = len(points)
+    index = lambda r, a: r * around + a % around
+    coord = lambda r, a: (a / around, r / rings)
+    commands, tris = bytearray(), []
+    for r in range(rings):
+        # (a strip about the ball; the caps, where one side is a point, too)
+        commands += struct.pack('<i', 2 * (around + 1))
+        for a in range(around + 1):
+            for row in (r, r + 1):
+                commands += struct.pack('<ffi', *coord(row, a), index(row, a))
+        for a in range(around):
+            tris += [(index(r, a), index(r + 1, a), index(r, a + 1)), (index(r, a + 1), index(r + 1, a), index(r + 1, a + 1))]
+    # (and a fan to close it: a lid over the top)
+    commands += struct.pack('<i', -around)
+    for a in range(around):
+        commands += struct.pack('<ffi', *coord(1, a), index(1, around - a))
+    tris += [(index(1, 0), index(1, around - a), index(1, around - a - 1)) for a in range(1, around - 1)]
+    commands += struct.pack('<i', 0)
+    body = bytearray()
+    for f in range(frames):
+        swell = [size * (1.0 + 0.3 * math.sin(f * 0.7 + axis * 2.0)) for axis in range(3)]
+        body += struct.pack('<6f16s', *[2 * v / 255.0 for v in swell], *[c - v for c, v in zip(centre, swell)], b'frame%d' % f)
+        for i, point in enumerate(points):
+            body += bytes([min(255, max(0, round((v + 1) * 127.5))) for v in point] + [(i * 7 + f) % 162])
+    skin_data = b''.join(name.encode().ljust(64, b'\0') for name in skins)
+    st_data = bytes(4)
+    tri_data = b''.join(struct.pack('<3h3h', *t, 0, 0, 0) for t in tris)
+    offsets, at = [], 68
+    for part in (skin_data, st_data, tri_data, body, commands):
+        offsets.append(at)
+        at += len(part)
+    return (struct.pack('<17i', 0x32504449, 8, 32, 32, 40 + 4 * count, len(skins), count, 1, len(tris),
+                        len(commands) // 4, frames, *offsets, at)
+            + skin_data + st_data + tri_data + bytes(body) + bytes(commands))
 
 
 def wav(rate, seconds, hertz, bits=16):
@@ -313,6 +362,7 @@ def box_map(mode=''):
     props = mode in SOF_MODES
     if shot or rat or played or fire or rope or errand:
         mode = 'h2base'
+    busy = mode in ('busy', 'still', 'busyarrays', 'stillarrays')
     lo, hi = (-128.0, -128.0, -64.0), (128.0, 128.0, 64.0)
     planes = []
 
@@ -335,26 +385,27 @@ def box_map(mode=''):
             normal[axis] = 1.0
             wall_plane = plane(normal, dist)
             u, v = [a for a in range(3) if a != axis]
-            corners = []
-            for cu, cv in ((0, 0), (1, 0), (1, 1), (0, 1)):
-                c = [0.0, 0.0, 0.0]
-                c[axis] = dist
-                c[u] = hi[u] if cu else lo[u]
-                c[v] = hi[v] if cv else lo[v]
-                corners.append(tuple(c))
+            wall_faces = len(faces)
+            # (the ceiling and the water are one face each, the walls and
+            # the floor one, or in a busy room as many as a level's)
+            grid = 16 if busy and (axis, side) not in ((2, 1), (1, 1)) else 1
+
+            def cell_corners(i, j):
+                out = []
+                for cu, cv in ((0, 0), (1, 0), (1, 1), (0, 1)):
+                    c = [0.0, 0.0, 0.0]
+                    c[axis] = dist
+                    c[u] = lo[u] + (hi[u] - lo[u]) * (i + cu) / grid
+                    c[v] = lo[v] + (hi[v] - lo[v]) * (j + cv) / grid
+                    out.append(tuple(c))
+                return out
+            corners = cell_corners(0, 0)
             # wound clockwise as seen from inside the room
             inward = -1.0 if side else 1.0
             a_ = [corners[1][i] - corners[0][i] for i in range(3)]
             b_ = [corners[2][i] - corners[1][i] for i in range(3)]
             cross = [a_[1] * b_[2] - a_[2] * b_[1], a_[2] * b_[0] - a_[0] * b_[2], a_[0] * b_[1] - a_[1] * b_[0]]
-            if cross[axis] * inward > 0:
-                corners.reverse()
-            first = len(vertices)
-            vertices += corners
-            first_edge = len(surfedges)
-            for i in range(4):
-                edges.append((first + i, first + (i + 1) % 4))
-                surfedges.append(len(edges) - 1)
+            turned = cross[axis] * inward > 0
             svec = [0.0, 0.0, 0.0, 128.0]
             tvec = [0.0, 0.0, 0.0, 128.0]
             svec[u] = 1.0
@@ -365,23 +416,35 @@ def box_map(mode=''):
             flags = {'sky': 0x4, 'water': 0x8 | 0x10}.get(kind, 0)
             texinfos.append(struct.pack('<8fii32si', *(svec + tvec), flags, 0, b'rhitest/wall', -1))
             # a lightmap sample every 16 units, 17 a side at most
-            su = int(hi[u] - lo[u]) // 16 + 1
-            sv = int(hi[v] - lo[v]) // 16 + 1
-            light_at = len(lighting)
-            styles = (0, 255, 255, 255)
-            for y in range(sv):
-                for x in range(su):
-                    lighting += bytes([60 + x * 11, 60 + y * 11, 90 + axis * 60])
-            if kind == 'flicker':
-                # (style 1 is the game's first flicker: its samples follow)
-                styles = (0, 1, 255, 255)
+            for cell in range(grid * grid):
+                corners = cell_corners(cell % grid, cell // grid)
+                if turned:
+                    corners.reverse()
+                first = len(vertices)
+                vertices += corners
+                first_edge = len(surfedges)
+                for i in range(4):
+                    edges.append((first + i, first + (i + 1) % 4))
+                    surfedges.append(len(edges) - 1)
+                su = -int(-(hi[u] - lo[u]) / grid // 16) + 1
+                sv = -int(-(hi[v] - lo[v]) / grid // 16) + 1
+                light_at = len(lighting)
+                styles = (0, 255, 255, 255)
                 for y in range(sv):
                     for x in range(su):
-                        lighting += bytes([90, 20 + x * 6, 10])
-            if kind in ('sky', 'water'):
-                light_at = -1
-            faces.append(struct.pack('<Hhihh4Bi', wall_plane, side, first_edge, 4, len(texinfos) - 1,
-                                     styles[0], styles[1], styles[2], styles[3], light_at))
+                        light = [60 + (x + cell % grid) * 11, 60 + (y + cell // grid) * 11, 90 + axis * 60]
+                        # (dim, in a busy room: what lights a model shows)
+                        lighting += bytes(v // 6 for v in light) if busy else bytes(light)
+                if kind == 'flicker':
+                    # (style 1 is the game's first flicker: its samples follow)
+                    styles = (0, 1, 255, 255)
+                    for y in range(sv):
+                        for x in range(su):
+                            lighting += bytes([90, 20 + x * 6, 10])
+                if kind in ('sky', 'water'):
+                    light_at = -1
+                faces.append(struct.pack('<Hhihh4Bi', wall_plane, side, first_edge, 4, len(texinfos) - 1,
+                                         styles[0], styles[1], styles[2], styles[3], light_at))
             # the solid behind the wall, with a brush 16 thick
             out = 1.0 if side else -1.0
             first_side = len(brushsides)
@@ -405,8 +468,9 @@ def box_map(mode=''):
             inside = index + 1 if index < 5 else -(1 + 1)
             children = (solid, inside) if side else (inside, solid)
             nodes.append(struct.pack('<iii6hHH', wall_plane, children[0], children[1],
-                                     -4096, -4096, -4096, 4096, 4096, 4096, len(faces) - 1, 1))
-    leafs[1] = struct.pack('<ihh6h4H', 0, 0, 1, -128, -128, -64, 128, 128, 64, 0, 6, 0, 0)
+                                     -4096, -4096, -4096, 4096, 4096, 4096, wall_faces, len(faces) - wall_faces))
+    room_faces = len(faces)
+    leafs[1] = struct.pack('<ihh6h4H', 0, 0, 1, -128, -128, -64, 128, 128, 64, 0, room_faces, 0, 0)
     # a second model, as a door or a lift is one: a panel standing in the
     # room, facing the player, of one flat colour and lit at half - what a
     # brush model looks like when its lightmap is left out is that colour
@@ -512,7 +576,7 @@ def box_map(mode=''):
                                      -100, -36, -64, -28, 36, 44, 0, 0))
         mlo = [min(b[0][i] for b in slabs) for i in range(3)]
         mhi = [max(b[1][i] for b in slabs) for i in range(3)]
-        panel_model = struct.pack('<9fiii', mlo[0], mlo[1], mlo[2], mhi[0], mhi[1], mhi[2], 0, 0, 0, head, 6, 1)
+        panel_model = struct.pack('<9fiii', mlo[0], mlo[1], mlo[2], mhi[0], mhi[1], mhi[2], 0, 0, 0, head, room_faces, 1)
         entities = entities.replace(b'{\n"classname" "target_laser"\n"origin" "-64 -100 -30"\n"angle" "90"\n"spawnflags" "3"\n}\n', b'')
         entities = entities.replace(b'{\n"classname" "func_wall"\n"model" "*1"\n}\n',
                                     b'{\n"classname" "func_door"\n"model" "*1"\n"angle" "-1"\n"targetname" "lift"\n"lip" "-70"\n}\n')
@@ -525,6 +589,12 @@ def box_map(mode=''):
                                         b'"targetname" "lift"\n"lip" "-70"\n"speed" "20"\n"wait" "-1"\n"dmg" "20"\n}\n'
                                         b'{\n"classname" "trigger_always"\n"origin" "0 0 0"\n"target" "lift"\n"delay" "1"\n}\n')
             assert b'trigger_always' in entities
+    if busy:
+        # (nothing burns the player; what stands about moves)
+        entities = entities.replace(b'"origin" "-64 -100 -30"', b'"origin" "-120 -100 40"')
+        entities = entities[:-1] + b''.join(
+            b'{\n"classname" "misc_banner"\n"origin" "%d %d %d"\n"angle" "%d"\n}\n'
+            % (-20 + index % 6 * 24, -90 + index // 6 * 60, -40 + index % 3 * 20, index * 40) for index in range(24)) + b'\0'
     if mode == 'unhurt':
         # (without the laser that burns the player: no flash)
         entities = entities.replace(b'"origin" "-64 -100 -30"', b'"origin" "-120 -100 40"')
@@ -626,14 +696,14 @@ def box_map(mode=''):
         b''.join(faces),
         bytes(lighting),
         b''.join(leafs),
-        b''.join(struct.pack('<H', i) for i in range(6)),
+        b''.join(struct.pack('<H', i) for i in range(room_faces)),
         b''.join(struct.pack('<H', i) for i in leafbrushes),
         b''.join(struct.pack('<HH', *e) for e in edges),
         b''.join(struct.pack('<i', e) for e in surfedges),
         # (the panel's head "node" is the room's leaf: nothing to walk into)
-        struct.pack('<9fiii', -144, -144, -80, 144, 144, 80, 0, 0, 0, 0, 0, 6)
+        struct.pack('<9fiii', -144, -144, -80, 144, 144, 80, 0, 0, 0, 0, 0, room_faces)
         + (panel_model or struct.pack('<9fiii', panel_x - 1, panel_lo[0], panel_lo[1], panel_x + 1, panel_hi[0], panel_hi[1],
-                                      0, 0, 0, -2, 6, 1)),
+                                      0, 0, 0, -2, room_faces, 1)),
         b''.join(brushes),
         b''.join(brushsides),
         b'',
@@ -810,6 +880,9 @@ def main():
     for model in ('objects/barrels', 'objects/dmspot', 'weapons/v_blast'):
         files['models/%s/tris.md2' % model] = md2(['models/%s/skin.pcx' % model, 'models/%s/skin.pcx' % model])
         files['models/%s/skin.pcx' % model] = skin
+    if sys.argv[2:3] in (['busy'], ['still'], ['busyarrays'], ['stillarrays']):
+        files['models/objects/banner/tris.md2'] = md2_ball(['models/objects/barrels/skin.pcx'], 16)
+        files['models/weapons/v_blast/tris.md2'] = md2_ball(['models/weapons/v_blast/skin.pcx'], 40, 3.0, (20.0, -7.0, -8.0))
     for index, side in enumerate(('rt', 'bk', 'lf', 'ft', 'up', 'dn')):
         shade = 40 + index * 30
         files['env/rhitest%s.tga' % side] = tga(64, 64, lambda x, y: (shade, (x * 4) & 255, 255 - shade))
@@ -887,6 +960,8 @@ def main():
              # (the room with the blaster fired at its wall: the sparks are
              # where the engine's random numbers put them, on any platform)
              'fire': b'map box;+attack',
+             'busy': b'map box;+attack',
+             'busyarrays': b'map box;+attack',
              # (saved and loaded where a mover is about the player: the
              # position before, the load, the position after, and a step)
              # (the level is left with its cage on the way down and come
@@ -934,6 +1009,10 @@ def main():
                             # sky: without a clear OpenGL keeps there what
                             # the frames before left, and the others black)
                             + b'set gl_clear 1\n')
+    if mode in ('still', 'stillarrays'):
+        files['default.cfg'] += b'set gl_shadows 1\n'
+    if mode in ('busyarrays', 'stillarrays'):
+        files['default.cfg'] += b'set gl_gpu 0\n'
     if sys.argv[2:3] == ['h2rope']:
         files['default.cfg'] += b'bind F6 "save rope"\nbind F7 "load rope"\n'
     if mode == 'longline':

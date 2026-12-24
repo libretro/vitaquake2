@@ -206,8 +206,31 @@ LIGHT SAMPLING
 */
 
 static vec3_t			pointcolor;
-static cplane_t		*lightplane;		/* used as shadow plane */
 vec3_t			     gl_lightspot;
+
+/* What RecursiveLightPoint found: the face under the point and which of
+ * its samples; whether it set gl_lightspot */
+static const msurface_t	*lightsurf;
+static int			lightsample;
+static qboolean		lightspot_set;
+
+/* What is under a point does not change while the level does not, and most
+ * of what is lit stands still: it is remembered by the point. How it is lit
+ * is looked up each time. */
+#define	LIGHTPOINTS		256
+static struct
+{
+	vec3_t				point, spot;
+	const msurface_t	*surf;
+	int					sample;
+	int					found;		/* 2 + what RecursiveLightPoint said, 0 when empty */
+	qboolean			spot_set;
+} lightpoints[LIGHTPOINTS];
+
+void R_ForgetLightPoints (void)
+{
+	memset (lightpoints, 0, sizeof(lightpoints));
+}
 
 static int RecursiveLightPoint (mnode_t *node, vec3_t start, vec3_t end)
 {
@@ -219,8 +242,6 @@ static int RecursiveLightPoint (mnode_t *node, vec3_t start, vec3_t end)
    int			s, t, ds, dt;
    int			i;
    mtexinfo_t	*tex;
-   byte		*lightmap;
-   int			maps;
    int			r;
 
    if (node->contents != -1)
@@ -252,7 +273,7 @@ static int RecursiveLightPoint (mnode_t *node, vec3_t start, vec3_t end)
 
    /* check for impact on this node */
    VectorCopy (mid, gl_lightspot);
-   lightplane = plane;
+   lightspot_set = true;
 
    surf = r_worldmodel->surfaces + node->firstsurface;
    for (i=0 ; i<node->numsurfaces ; i++, surf++)
@@ -281,33 +302,35 @@ static int RecursiveLightPoint (mnode_t *node, vec3_t start, vec3_t end)
       ds >>= 4;
       dt >>= 4;
 
-      lightmap = surf->samples;
-      VectorCopy (vec3_origin, pointcolor);
-      if (lightmap)
-      {
-         vec3_t scale;
-
-         lightmap += 3*(dt * ((surf->extents[0]>>4)+1) + ds);
-
-         for (maps = 0 ; maps < MAXLIGHTMAPS && surf->styles[maps] != 255 ;
-               maps++)
-         {
-            for (i=0 ; i<3 ; i++)
-               scale[i] = gl_modulate->value*r_newrefdef.lightstyles[surf->styles[maps]].rgb[i];
-
-            pointcolor[0] += lightmap[0] * scale[0] * (1.0/255);
-            pointcolor[1] += lightmap[1] * scale[1] * (1.0/255);
-            pointcolor[2] += lightmap[2] * scale[2] * (1.0/255);
-            lightmap += 3*((surf->extents[0]>>4)+1) *
-               ((surf->extents[1]>>4)+1);
-         }
-      }
-
+      lightsurf = surf;
+      lightsample = 3*(dt * ((surf->extents[0]>>4)+1) + ds);
       return 1;
    }
 
    /* go down back side */
    return RecursiveLightPoint (node->children[!side], mid, end);
+}
+
+/* The light of the styles there are now, at the sample found */
+static void R_LightSample (const msurface_t *surf, int sample)
+{
+   const byte	*lightmap = surf->samples + sample;
+   vec3_t		scale;
+   int			maps, i;
+
+   VectorCopy (vec3_origin, pointcolor);
+   for (maps = 0 ; maps < MAXLIGHTMAPS && surf->styles[maps] != 255 ;
+         maps++)
+   {
+      for (i=0 ; i<3 ; i++)
+         scale[i] = gl_modulate->value*r_newrefdef.lightstyles[surf->styles[maps]].rgb[i];
+
+      pointcolor[0] += lightmap[0] * scale[0] * (1.0/255);
+      pointcolor[1] += lightmap[1] * scale[1] * (1.0/255);
+      pointcolor[2] += lightmap[2] * scale[2] * (1.0/255);
+      lightmap += 3*((surf->extents[0]>>4)+1) *
+         ((surf->extents[1]>>4)+1);
+   }
 }
 
 /*
@@ -318,11 +341,12 @@ R_LightPoint
 void R_LightPoint (vec3_t p, vec3_t color)
 {
 	vec3_t		end;
-	float		r;
+	int			r;
 	int			lnum;
 	dlight_t	*dl;
 	vec3_t		dist;
 	float		add;
+	unsigned	bits[3], slot;
 	
 	if (!r_worldmodel->lightdata)
 	{
@@ -334,8 +358,27 @@ void R_LightPoint (vec3_t p, vec3_t color)
 	end[1] = p[1];
 	end[2] = p[2] - 2048;
 	
-	r = RecursiveLightPoint (r_worldmodel->nodes, p, end);
-	
+	memcpy (bits, p, sizeof(bits));
+	/* (coordinates are mostly whole numbers: all that differs is high up) */
+	slot = (bits[0] >> 8) * 73856093u ^ (bits[1] >> 8) * 19349663u ^ (bits[2] >> 8) * 83492791u;
+	slot = ((slot ^ (slot >> 15)) * 2654435761u >> 24) % LIGHTPOINTS;
+	if (!lightpoints[slot].found || memcmp (lightpoints[slot].point, p, sizeof(vec3_t)))
+	{
+		lightspot_set = false;
+		lightsurf = NULL;
+		lightpoints[slot].found = RecursiveLightPoint (r_worldmodel->nodes, p, end) + 2;
+		VectorCopy (p, lightpoints[slot].point);
+		VectorCopy (gl_lightspot, lightpoints[slot].spot);
+		lightpoints[slot].spot_set = lightspot_set;
+		lightpoints[slot].surf = lightsurf;
+		lightpoints[slot].sample = lightsample;
+	}
+	else if (lightpoints[slot].spot_set)
+		VectorCopy (lightpoints[slot].spot, gl_lightspot);
+	r = lightpoints[slot].found - 2;
+	if (r == 1)
+		R_LightSample (lightpoints[slot].surf, lightpoints[slot].sample);
+
 	if (r == -1)
 	{
 		VectorCopy (vec3_origin, color);

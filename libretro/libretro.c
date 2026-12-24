@@ -899,6 +899,9 @@ static void context_destroy(void)
    if (hw_backend)
       rhi_context_destroy();
 #endif
+#ifdef HAVE_REF_GL
+   GL_GpuContext(NULL, NULL);
+#endif
    context_needs_reinit = true;
 }
 
@@ -916,6 +919,7 @@ static void context_reset(void)
    {
       if (!rhi_context_reset(environ_cb, log_cb))
          return;
+      GL_GpuContext(NULL, NULL);
       /* (the textures went with the context, and its state) */
       /* (a game that ended on a fatal error has a renderer half made:
        * there is nothing of it to bring back) */
@@ -934,6 +938,7 @@ static void context_reset(void)
    if (!is_soft_render) {
       initialize_gl();
       core_gl_resolve();
+      GL_GpuContext((gpuproc_t)hw_render.get_proc_address, log_cb);
       /* (a game that ended on a fatal error has a renderer half made:
        * there is nothing of it to bring back) */
       if (!first_reset && !shutdown_core)

@@ -75,9 +75,41 @@ typedef struct rhi_vertex
  *        motion behind it unchanged with */
 #define RHI_CONSTANT_FLOATS 40
 
+/* What lies on the GPU: the level's faces and its models' poses, put there
+ * when the level loads (fixed_begin), and drawn from there by a vertex
+ * shader of their own. The rows from 10 on are theirs: the top of
+ * tools/shadergen/shadergen.c has what each is. */
+#define RHI_SHADER_BASE     0 /* rhi_vertex_t: a frame's, or the level's faces */
+#define RHI_SHADER_WARP     1 /* the level's water, and its faces in one colour */
+#define RHI_SHADER_MODEL    2
+#define RHI_SHADER_PARTICLE 3
+#define RHI_SHADER_COUNT    4
+#define RHI_MORE_ROWS       68
+#define RHI_MORE_TABLE      4  /* of those, the first of the table's */
+#define RHI_WARP_ROWS       68
+#define RHI_MODEL_ROWS      48
+#define RHI_MODEL_MOTION    3  /* of those, the last ones: for the motion vectors */
+#define RHI_PARTICLE_ROWS   4
+/* The keys each is drawn with, and has pipelines for: all of them; those
+ * of what is in the level's depth, opaque or blended by its alpha; those
+ * and the shadows'; the particles' own */
+#define RHI_SHADER_KEY_VALID(shader, k) (RHI_KEY_VALID(k) && ((shader) == RHI_SHADER_BASE \
+      || (((k) & RHI_KEY_DEPTH_TEST) && ((k) & RHI_KEY_BLEND_MASK) <= RHI_BLEND_ALPHA \
+         && ((shader) == RHI_SHADER_MODEL || !((k) & RHI_KEY_STENCIL)) \
+         && ((shader) != RHI_SHADER_PARTICLE \
+            || (((k) & RHI_KEY_BLEND_MASK) == RHI_BLEND_ALPHA && !((k) & RHI_KEY_DEPTH_WRITE))))))
+
+/* A particle: an instance of three corners */
+typedef struct rhi_particle
+{
+   float x, y, z;
+   uint32_t color;
+} rhi_particle_t;
+
 typedef struct rhi_draw
 {
    unsigned key;
+   unsigned shader;
    unsigned texture;
    unsigned sampler;
    unsigned first_index;
@@ -90,6 +122,20 @@ typedef struct rhi_draw
    float depth_min, depth_max;
    int scissor[4];
    float constants[RHI_CONSTANT_FLOATS];
+   /* the vertices are the fixed ones (rhi_vertex_t from their start; the
+    * indices are the frame's); a model's indices are the fixed ones too */
+   bool fixed;
+   /* MODEL: where in the fixed vertices its texture coordinates (two
+    * floats) and four poses (four bytes) are: this frame's and its old
+    * one, and those of the frame before. PARTICLE: where in them the
+    * corners (two floats) are, and in the frame's vertices the instances;
+    * its indices, 0, 1 and 2, are the first of the fixed ones, for an API
+    * that has instances only with indices */
+   unsigned streams[5];
+   unsigned instances;
+   /* the rows from 10 on */
+   const float *more;
+   unsigned more_rows;
 } rhi_draw_t;
 
 #define RHI_CLEAR_COLOR   1
@@ -153,6 +199,14 @@ typedef struct rhi_backend
     * (@frame's vertices and indices, which may have moved) before the
     * next vertex is written.  The memory is written and never read. */
    void (*geometry_map)(rhi_frame_t *frame);
+   /* Which shaders beside the first the device has, a bit each; asked
+    * after reset. NULL: none, and nothing is kept on the GPU. */
+   unsigned (*shaders)(void);
+   /* Inside a frame: memory for so much geometry that stays, in place of
+    * what there was, to be written once (never read) and then handed
+    * over. False: there is none, and the backend keeps nothing. */
+   bool (*fixed_begin)(size_t vertex_bytes, size_t indices, void **vertices, uint32_t **index);
+   bool (*fixed_end)(void);
 } rhi_backend_t;
 
 extern const rhi_backend_t rhi_backend_vulkan;
@@ -196,6 +250,33 @@ uint32_t *rhi_texture_lend(size_t texels);
  * that follow belong to (0: none, or one that keeps no place) */
 void rhi_view(const float *modelview, bool world);
 void rhi_entity(int key);
+
+/* --- what lies on the GPU (ref_gl/gl_gpu.c) ---
+ * Each says whether it can: what cannot be drawn so is drawn from the
+ * arrays, as OpenGL 1.1 draws it. */
+
+/* Memory for the level's geometry, NULL without; handed over by _end,
+ * which says which shaders can draw from it (a bit each; the first's bit
+ * is the level's faces drawn as they are) */
+void *rhi_fixed_begin(size_t vertex_bytes, size_t indices, uint32_t **index);
+unsigned rhi_fixed_end(void);
+/* A fan of @count of the level's vertices, in the state and colour set.
+ * @warp: NULL, or a water's rows, but for the colour */
+bool rhi_fan(unsigned first, unsigned count, const float *warp);
+typedef struct rhi_model
+{
+   unsigned first_index, index_count;
+   unsigned texcoords, pose, old_pose; /* bytes into the fixed vertices */
+   unsigned vertices;
+   const float *rows;                  /* RHI_MODEL_ROWS less the last three */
+} rhi_model_t;
+bool rhi_model(const rhi_model_t *model);
+/* Memory for @count particles, NULL without; drawn by _end with their
+ * rows. Nothing else is drawn between the two. */
+rhi_particle_t *rhi_particles_begin(unsigned count);
+void rhi_particles_end(unsigned count, unsigned corners, const float *rows);
+/* A colour as a vertex has it */
+uint32_t rhi_color(const float *rgba);
 
 RETRO_END_DECLS
 

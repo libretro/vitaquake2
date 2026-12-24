@@ -73,4 +73,49 @@ static int motion_check(const char *who, const unsigned char *picture, const uns
    return 0;
 }
 
+#ifdef MOTION_POSES
+/* The same of a core's picture in which nothing moves but the models
+ * between their poses: the pixels that say they moved by half a pixel or
+ * more are nearer to what is at the other end than to what was there
+ * before. @jitter_x, @jitter_y: how much further on in its pixels the frame
+ * before was drawn. */
+static int motion_check_poses(const char *who, const unsigned char *picture, const unsigned char *before,
+      const unsigned short *motion, float scale_x, float scale_y, float jitter_x, float jitter_y,
+      unsigned width, unsigned height)
+{
+   double off[2] = { 0.0, 0.0 };
+   unsigned n = 0, x, y;
+   for (y = 0; y < height; y++)
+      for (x = 0; x < width; x++)
+      {
+         const unsigned short *m = &motion[(y * width + x) * 2];
+         float mx = half_to_float(m[0]) * scale_x, my = half_to_float(m[1]) * scale_y;
+         int along, c;
+         if (mx * mx + my * my < 0.25f || x < 8 || y < 8 || x + 8 >= width || y + 8 >= height || fabs(mx) > 6.0f || fabs(my) > 6.0f)
+            continue;
+         n++;
+         for (along = 0; along < 2; along++)
+         {
+            float sx = (float)x + jitter_x + (along ? mx : 0.0f), sy = (float)y + jitter_y + (along ? my : 0.0f);
+            int px = (int)floor(sx), py = (int)floor(sy);
+            float fx = sx - (float)px, fy = sy - (float)py;
+            for (c = 0; c < 3; c++)
+            {
+               const unsigned char *q = &before[((unsigned)py * width + (unsigned)px) * 4 + c];
+               float was = (q[0] * (1 - fx) + q[4] * fx) * (1 - fy) + (q[width * 4] * (1 - fx) + q[width * 4 + 4] * fx) * fy;
+               off[along] += fabs(picture[(y * width + x) * 4 + c] - was);
+            }
+         }
+      }
+   printf("motion: %u pixels of models moved between their poses; %.2f off along it, %.2f in place\n", n,
+         n ? off[1] / n / 3.0 : 0.0, n ? off[0] / n / 3.0 : 0.0);
+   if (n < 10000 || off[1] > 0.75 * off[0])
+   {
+      fprintf(stderr, "%s: the models' motion is not that of their poses\n", who);
+      return 1;
+   }
+   return 0;
+}
+#endif
+
 #endif

@@ -2,6 +2,7 @@
  * instruction tokens with their signatures, in a checksummed container.
  * See shadergen.c for what they compute. */
 #include "shadergen.h"
+#include "vertex_ir.h"
 
 /* --- the container's checksum: MD5 with Direct3D's padding --- */
 
@@ -97,11 +98,12 @@ void dxbc_checksum(const unsigned char *data, unsigned size, unsigned char *dige
 
 /* --- tokens --- */
 
-static uint32_t t[1024];
+static uint32_t t[4096];
 static unsigned tn;
 
 enum
 {
+   OP_FTOI = 27, OP_IADD = 30, OP_LT = 49, OP_MAX = 52, OP_MOVC = 55, OP_ROUND_NI = 65,
    OP_ADD = 0, OP_DISCARD = 13, OP_DIV = 14, OP_DP4 = 17, OP_GE = 29, OP_MAD = 50, OP_MOV = 54, OP_MUL = 56,
    OP_RET = 62, OP_SAMPLE_B = 74, OP_DCL_RESOURCE = 88, OP_DCL_CONSTANT_BUFFER = 89, OP_DCL_SAMPLER = 90,
    OP_DCL_INPUT = 95, OP_DCL_INPUT_PS = 98, OP_DCL_INPUT_PS_SIV = 100, OP_DCL_OUTPUT = 101, OP_DCL_OUTPUT_SIV = 103, OP_DCL_TEMPS = 104
@@ -416,4 +418,124 @@ unsigned dxbc_pixel(unsigned char *out, int motion)
    }
    begin(OP_RET); end();
    return container(out, in, 5, os, motion ? 3 : 1, 0x00000040);
+}
+
+/* one component of a register, negated */
+static void src1_neg(unsigned type, unsigned reg, unsigned comp)
+{
+   t[tn++] = 2 | (2 << 2) | (comp << 4) | (type << 12) | (1 << 20) | 0x80000000u;
+   t[tn++] = 0x41;
+   t[tn++] = reg;
+}
+
+/* the temporary a value of the shader's is in: four to a register */
+#define TEMP(i) (1 + (i) / 4), ((i) & 3)
+
+static void value(const ir_op *ops, unsigned i)
+{
+   if (ops[i].op == IR_NUMBER)
+      imm1(ops[i].f);
+   else
+      src1(T_TEMP, TEMP(i));
+}
+
+/* A shader of vertex_ir.c's */
+unsigned dxbc_vertex_kind(unsigned char *out, int kind)
+{
+   static ir_op ops[IR_MAX_OPS];
+   const ir_input *inputs;
+   unsigned input_count, count = vertex_ir(kind, ops, &inputs, &input_count);
+   sig_element is[5], os[5];
+   unsigned i;
+   for (i = 0; i < input_count; i++)
+   {
+      is[i].name = inputs[i].name;
+      is[i].index = inputs[i].index;
+      is[i].sysvalue = 0;
+      is[i].reg = i;
+      is[i].mask = is[i].rw = (1u << inputs[i].columns) - 1;
+   }
+   for (i = 0; i < 5; i++)
+   {
+      os[i] = between[i];
+      os[i].rw = 0xf & ~between[i].mask;
+   }
+   tn = 0;
+   /* (the rows of its table are chosen as it runs: dynamicIndexed) */
+   begin(OP_DCL_CONSTANT_BUFFER | (kind == VERTEX_PARTICLE ? 0 : 1 << 11));
+   t[tn++] = 2 | (1 << 2) | (XYZW << 4) | (T_CB << 12) | (2 << 20);
+   t[tn++] = 0;
+   t[tn++] = vertex_rows[kind];
+   end();
+   for (i = 0; i < input_count; i++)
+      dcl_reg(OP_DCL_INPUT, T_INPUT, i, is[i].mask);
+   begin(OP_DCL_OUTPUT_SIV); dst(T_OUTPUT, 0, 0xf); t[tn++] = 1; end();
+   for (i = 1; i < 5; i++)
+      dcl_reg(OP_DCL_OUTPUT, T_OUTPUT, i, between[i].mask);
+   begin(OP_DCL_TEMPS); t[tn++] = 1 + (count + 3) / 4; end();
+   for (i = 0; i < count; i++)
+   {
+      const ir_op *o = &ops[i];
+      const unsigned reg = 1 + i / 4, mask = 1u << (i & 3);
+      switch (o->op)
+      {
+         case IR_INPUT:
+            begin(OP_MOV); dst(T_TEMP, reg, mask); src1(T_INPUT, o->a, o->b); end();
+            break;
+         case IR_CONST:
+            begin(OP_MOV); dst(T_TEMP, reg, mask); cb1(o->a, o->b); end();
+            break;
+         case IR_TABLE:
+            begin(OP_FTOI); dst(T_TEMP, 0, 0x1); value(ops, o->a); end();
+            begin(OP_MOV); dst(T_TEMP, reg, mask);
+            /* cb0[r0.x + TABLE_ROW] */
+            t[tn++] = 2 | (2 << 2) | (o->b << 4) | (T_CB << 12) | (2 << 20) | (3 << 25);
+            t[tn++] = 0;
+            t[tn++] = TABLE_ROW;
+            src1(T_TEMP, 0, X);
+            end();
+            break;
+         case IR_ADD:
+            begin(OP_ADD); dst(T_TEMP, reg, mask); value(ops, o->a); value(ops, o->b); end();
+            break;
+         case IR_SUB:
+            begin(OP_ADD); dst(T_TEMP, reg, mask); value(ops, o->a);
+            if (ops[o->b].op == IR_NUMBER)
+               imm1(-ops[o->b].f);
+            else
+               src1_neg(T_TEMP, TEMP(o->b));
+            end();
+            break;
+         case IR_MUL:
+            begin(OP_MUL); dst(T_TEMP, reg, mask); value(ops, o->a); value(ops, o->b); end();
+            break;
+         case IR_MAX:
+            begin(OP_MAX); dst(T_TEMP, reg, mask); value(ops, o->a); value(ops, o->b); end();
+            break;
+         case IR_FLOOR:
+            begin(OP_ROUND_NI); dst(T_TEMP, reg, mask); value(ops, o->a); end();
+            break;
+         case IR_ABS:
+            begin(OP_MAX); dst(T_TEMP, reg, mask); value(ops, o->a); src1_neg(T_TEMP, TEMP(o->a)); end();
+            break;
+         case IR_LESS:
+            begin(OP_LT); dst(T_TEMP, 0, 0x1); value(ops, o->a); imm1(0.0f); end();
+            begin(OP_MOVC); dst(T_TEMP, reg, mask); src1(T_TEMP, 0, X); value(ops, o->b); value(ops, o->c); end();
+            break;
+         case IR_ROW:
+            begin(OP_MOV); dst(T_TEMP, 0, 0x1); value(ops, o->a); end();
+            begin(OP_MOV); dst(T_TEMP, 0, 0x2); value(ops, o->b); end();
+            begin(OP_MOV); dst(T_TEMP, 0, 0x4); value(ops, o->c); end();
+            begin(OP_MOV); dst(T_TEMP, 0, 0x8); imm1(1.0f); end();
+            begin(OP_DP4); dst(T_TEMP, reg, mask); cb(o->d, XYZW); src(T_TEMP, 0, XYZW); end();
+            break;
+         case IR_OUTPUT:
+            begin(OP_MOV); dst(T_OUTPUT, o->a, 1u << o->b); value(ops, o->c); end();
+            break;
+         default:
+            break;
+      }
+   }
+   begin(OP_RET); end();
+   return container(out, is, input_count, os, 5, 0x00010040);
 }

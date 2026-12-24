@@ -5,8 +5,9 @@
 
 #include <deko3d.h>
 
-/* The GLSL the two DKSH shaders were made of, before dkShaderInitialize */
-void model_shaders(const char *vertex, const char *fragment);
+/* The GLSL a DKSH shader was made of, before dkShaderInitialize: the
+ * fragment shader, there being one (NULL), or a vertex shader */
+void model_shader(const uint32_t *dksh, const char *glsl);
 
 /* The GPU does nothing by itself: this runs what has been flushed, but
  * for the last @behind submissions. A fence waited for runs it as well. */

@@ -239,9 +239,32 @@ layouts() { # every game module lays out what it shares with the engine as the b
    done
 }
 
+# (what of a level lies on the GPU is drawn from there: a room with as much
+# in view as a level has, by a run that says how much of it was, and what
+# the CPU still wrote; and the same room with all of it drawn from arrays
+# the CPU fills, as OpenGL 1.1 is drawn to, is the same picture)
+on_gpu() { # on_gpu NAME MODE MEAN APART RUN...: RUN PICTURE MODE runs the core on $WORK/MODE's data; NAME names its files
+   pic=$WORK/gpu_$1_$2; mode=$2; mean=$3; apart=$4; shift 4
+   "$@" "${pic}arrays.rgba" "${mode}arrays" > "$WORK/gpu.txt" 2>&1 || { tail -5 "$WORK/gpu.txt"; return 1; }
+   RHITEST_VERBOSE=1; export RHITEST_VERBOSE
+   "$@" "$pic.rgba" "$mode" > "$WORK/gpu.txt" 2>&1; ran=$?
+   unset RHITEST_VERBOSE
+   [ $ran -eq 0 ] || { tail -5 "$WORK/gpu.txt"; return 1; }
+   # ([vulkan] a frame: B bytes of vertices and I of indices written, M
+   # models, F faces and P particles drawn from what the GPU has. OpenGL's
+   # are of the whole run, and its bytes are not counted)
+   tr '\r' '\n' < "$WORK/gpu.txt" | grep -a -o "a frame: .* what the GPU has\|\[opengl\] drew .* what the GPU has" | head -1 > "$WORK/gpu_said.txt"
+   echo "core: $(cat "$WORK/gpu_said.txt")"
+   sed 's/\[opengl\] drew/0 0/; s/[^0-9 ]//g' "$WORK/gpu_said.txt" | awk '
+      NF >= 5 && $1 < 100000 && $2 < 60000 && $3 >= 20 && $4 >= 1000 && $5 >= 50 { ok = 1 } END { exit !ok }' \
+      || { echo "the level is not drawn from the GPU"; return 1; }
+   same "${pic}arrays.rgba" "$pic.rgba" 960 544 $mean $apart
+}
+
 shaders() {
    cc -std=c89 -pedantic -Wall -Wextra -Werror -Wno-long-long -Itools/shadergen tools/shadergen/shadergen.c \
-      tools/shadergen/spirv_gen.c tools/shadergen/dxbc_gen.c tools/shadergen/dxil_gen.c -o "$WORK/shadergen" || { fails=$((fails + 1)); return; }
+      tools/shadergen/spirv_gen.c tools/shadergen/dxbc_gen.c tools/shadergen/dxil_gen.c \
+      tools/shadergen/d3d9_gen.c tools/shadergen/vertex_ir.c -o "$WORK/shadergen" || { fails=$((fails + 1)); return; }
    check "shaders: the committed bytecode is the generator's" "$WORK/shadergen" check ref_gl/rhi/shaders
    check "shaders: the committed DKSH is of the committed GLSL" sh tools/shadergen/deko3d.sh check
    mkdir -p "$WORK/blobs"
@@ -268,6 +291,7 @@ references() { # OpenGL's pictures of the scene, and of the core
    python3 $T/make_pak.py "$WORK/longline" longline || return 1
    python3 $T/make_pak.py "$WORK/door" door || return 1
    python3 $T/make_pak.py "$WORK/heavy" heavy || return 1
+   for busy in busy busyarrays still stillarrays; do python3 $T/make_pak.py "$WORK/$busy" $busy || return 1; done
    python3 $T/unalign_bsp.py "$WORK/data/baseq2/pak0.pak" "$WORK/unaligned" || return 1
    for film in cin cincut cinheader; do python3 $T/make_pak.py "$WORK/$film" $film || return 1; done
    for link in linkhost linkjoin linkjoin1 linkjoin2 linkcoop linkcoopsave linkidle linkmenu menustart hub; do python3 $T/make_pak.py "$WORK/$link" $link || return 1; done
@@ -379,6 +403,25 @@ linux() {
    check "core on Vulkan: asked for by name" env RHITEST_RENDERER=vulkan "$WORK/host_vulkan" "$WORK/core_vkn.rgba" 20 plain "$CORE" "$WORK/console/baseq2/pak0.pak"
    check "core on Vulkan: config lines longer than a command line" "$WORK/host_vulkan" "$WORK/core_long.rgba" 120 plain "$CORE" "$WORK/longline/baseq2/pak0.pak"
    check "core on Vulkan: ...and the room is drawn all the same" same "$WORK/core_vk.rgba" "$WORK/core_long.rgba" 960 544 0.5 0.005
+   gpu_gl() { RHITEST_RENDERER=opengl "$WORK/host_gl" "$1" 120 "$CORE" "$WORK/$2/baseq2/pak0.pak"; }
+   gpu_vk() { "$WORK/host_vulkan" "$1" 120 plain "$CORE" "$WORK/$2/baseq2/pak0.pak"; }
+   check "core on OpenGL: a busy room is drawn from the GPU's memory, and is the picture the CPU's arrays make" on_gpu gl busy 0.01 0.0001 gpu_gl
+   check "core on Vulkan: a busy room is drawn from the GPU's memory, and is the picture the CPU's arrays make" on_gpu vk busy 0.01 0.0001 gpu_vk
+   # (a shadow is a model flattened: its triangles lie in one another, and
+   # which is before which is the last bit of their depths - on OpenGL, and
+   # between any two renderers, it is dark in other places)
+   check "core on OpenGL: ...and with the models' shadows" on_gpu gl still 0.25 0.02 gpu_gl
+   check "core on Vulkan: ...and with the models' shadows" on_gpu vk still 0.01 0.0001 gpu_vk
+   # (what lies in one another is drawn in its order, however many hands
+   # the GPU has)
+   threads() {
+      for n in 1 8; do LP_NUM_THREADS=$n gpu_vk "$WORK/threads$n.rgba" busy || return 1; done
+      cmp "$WORK/threads1.rgba" "$WORK/threads8.rgba"
+   }
+   check "core on Vulkan: particles over one another are the same picture on one thread and on eight" threads
+   # (an upscaler is told where a model's vertices were, in the poses of
+   # the frame before: nothing else in this room moves)
+   check "core on Vulkan: models that move only between their poses have motion vectors" env RHITEST_POSED=1 "$WORK/host_vulkan" "$WORK/posed.rgba" 200 upscaler "$CORE" "$WORK/still/baseq2/pak0.pak"
    # (fast-forward: the frontend skips frames with its sync index where it
    # was, and the GPU has not run the frame before when the next begins)
    check "core on Vulkan: the room with nothing tinting the view" "$WORK/host_vulkan" "$WORK/door_vk.rgba" 120 plain "$CORE" "$WORK/door/baseq2/pak0.pak"
@@ -846,6 +889,7 @@ linux() {
       check "core in software: ...nor in one of Soldier of Fortune's, shooting" env RHITEST_PAD=120:13:150 LD_PRELOAD="$WORK/alloc_count.so" "$WORK/host_soft" "$CORE" "$WORK/sof/base/pak0.pak" 300 960x544 960 544
       check "core in software: ...nor when somebody is shot there" env RHITEST_PAD=250:13:150 LD_PRELOAD="$WORK/alloc_count.so" "$WORK/host_soft" "$CORE" "$WORK/sofman/base/pak0.pak" 330 960x544 960 544
       check "core on Vulkan: the core allocates nothing in a frame of play" env LD_PRELOAD="$WORK/alloc_count.so" "$WORK/host_vulkan" "$WORK/core_alloc.rgba" 240 plain "$CORE" "$WORK/data/baseq2/pak0.pak"
+      check "core on Vulkan: ...nor in the busy room's" env LD_PRELOAD="$WORK/alloc_count.so" "$WORK/host_vulkan" "$WORK/core_alloc.rgba" 240 plain "$CORE" "$WORK/busy/baseq2/pak0.pak"
    fi
 }
 
@@ -894,6 +938,9 @@ deko3d() {
    check "core on deko3d: ...is the core's OpenGL console" same "$DK/gl_console.rgba" "$DK/console.rgba" 960 544 0.5 0.005
    check "core on deko3d: the room with nothing tinting the view" dk door door 120
    door deko3d "$DK/door.rgba"
+   gpu_dk() { "$DK/host" "$1" 120 plain "$CORE" "$WORK/$2/baseq2/pak0.pak"; }
+   check "core on deko3d: a busy room is drawn from the GPU's memory, and is the picture the CPU's arrays make" on_gpu dk busy 0.01 0.0001 gpu_dk
+   check "core on deko3d: ...and with the models' shadows" on_gpu dk still 0.25 0.02 gpu_dk
    check "core on deko3d: a level of hundreds of textures and sounds is in play within a twentieth of a second, its textures in a few blocks of memory" \
       dk heavy heavy 120 RHITEST_AUDIO=900 RHITEST_LOAD=50 RHITEST_MEMORY=120
    check "core on deko3d: ...and is the same room" same "$DK/room.rgba" "$DK/heavy.rgba" 960 544 0.5 0.005
@@ -969,6 +1016,12 @@ windows() {
       check "core on d3d11: the blaster fired at the wall" w host_d3d11.exe "$WORK/fire_d3d11.rgba" 120 v2 "Z:$WORK/core.dll" "Z:$WORK/fire/baseq2/pak0.pak"
       check "core on d3d11: ...is the Linux build's OpenGL picture, spark for spark" same "$WORK/fire_gl.rgba" "$WORK/fire_d3d11.rgba" 960 544 0.2 0.001
    fi
+   gpu_win() { api=$1; how=$2; shift 2; w host_$api.exe "$1" 120 $how "Z:$WORK/core.dll" "Z:$WORK/$2/baseq2/pak0.pak"; }
+   for run in "d3d9 -" "d3d11 v2" "d3d12 v2"; do
+      set -- $run
+      check "core on $1: a busy room is drawn from the GPU's memory, and is the picture the CPU's arrays make" on_gpu $1 busy 0.01 0.0001 gpu_win $1 $2
+      check "core on $1: ...and with the models' shadows" on_gpu $1 still 0.25 0.02 gpu_win $1 $2
+   done
    # (fast-forward: frames begun on the sync index of the one before)
    wskip() { RHITEST_SKIP=3 w "$@"; }
    check "core on d3d12: frames the frontend skips" wskip host_d3d12.exe "$WORK/core_d3d12skip.rgba" 120 v2 "Z:$WORK/core.dll" "Z:$WORK/data/baseq2/pak0.pak"

@@ -18,6 +18,7 @@
 #include <libretro_deko3d.h>
 
 #include "../../ref_gl/rhi/rhi.h"
+#include "../../ref_gl/rhi/shaders/q2_dksh.inc"
 #include "deko3d/model.h"
 #include "scene.h"
 
@@ -214,7 +215,11 @@ int main(int argc, char **argv)
    FILE *f;
    if (argc < 2)
       return 2;
-   model_shaders("ref_gl/rhi/shaders/deko3d/q2_vsh.glsl", "ref_gl/rhi/shaders/deko3d/q2_fsh.glsl");
+   model_shader(NULL, "ref_gl/rhi/shaders/deko3d/q2_fsh.glsl");
+   model_shader(q2_vsh_dksh, "ref_gl/rhi/shaders/deko3d/q2_vsh.glsl");
+   model_shader(q2_warp_vsh_dksh, "ref_gl/rhi/shaders/deko3d/q2_warp_vsh.glsl");
+   model_shader(q2_model_vsh_dksh, "ref_gl/rhi/shaders/deko3d/q2_model_vsh.glsl");
+   model_shader(q2_particle_vsh_dksh, "ref_gl/rhi/shaders/deko3d/q2_particle_vsh.glsl");
    dkDeviceMakerDefaults(&maker);
    maker.flags = DkDeviceFlags_DepthZeroToOne | DkDeviceFlags_OriginUpperLeft;
    device = dkDeviceCreate(&maker);

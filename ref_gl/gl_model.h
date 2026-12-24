@@ -91,6 +91,7 @@ typedef struct glpoly_s
 	struct	glpoly_s	*chain;
 	int		numverts;
 	int		flags;			// for SURF_UNDERWATER (not needed anymore?)
+	int		gpu;			/* 1 + its first vertex on the GPU, 0 when it is not there */
 	float	verts[4][VERTEXSIZE];	// variable sized (xyz s1t1 s2t2)
 } glpoly_t;
 
@@ -241,6 +242,9 @@ typedef struct model_s
 	// for alias models and skins
 	image_t		*skins[MAX_MD2SKINS];
 
+	/* its poses there, for an alias model */
+	gpumodel_t	gpu;
+
 	int			extradatasize;
 	void		*extradata;
 } model_t;
@@ -249,6 +253,8 @@ typedef struct model_s
 
 void	Mod_Init (void);
 void	Mod_ClearAll (void);
+/* all there are, those with no name free; returns how many */
+int		Mod_Known (model_t **models);
 model_t *Mod_ForName (char *name, qboolean crash);
 mleaf_t *Mod_PointInLeaf (float *p, model_t *model);
 byte	*Mod_ClusterPVS (int cluster, model_t *model);

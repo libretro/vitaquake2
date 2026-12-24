@@ -230,6 +230,8 @@ void EmitWaterPolys (msurface_t *fa)
 		scroll = -64 * ( (r_newrefdef.time*0.5) - (int)(r_newrefdef.time*0.5) );
 	else
 		scroll = 0;
+	if (fa->polys && GL_GpuWarp (fa->polys, rdt, scroll))
+		return;
 	for (bp=fa->polys ; bp ; bp=bp->next)
 	{
 		p = bp;

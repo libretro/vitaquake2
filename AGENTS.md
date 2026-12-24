@@ -12,6 +12,29 @@ backend (`rhi_vulkan.c`, `rhi_d3d9.c`, `rhi_d3d11.c`, `rhi_d3d12.c`,
 `rhi_deko3d.c`). A change to what is drawn goes in `ref_gl` and reaches all
 six; a backend only draws batches (`rhi.h`).
 
+### What stays is on the GPU
+
+A level's faces and every pose of its models go into one buffer when it
+loads (`GL_GpuBuild`, `ref_gl/gl_gpu.c`; `fixed_begin` of a backend), and a
+frame names what it draws of them: a face by its indices, a model by two
+poses and a matrix, water by the time, a particle by an instance of 16
+bytes. The vertex shaders are one list of operations
+(`tools/shadergen/vertex_ir.c`) written out in each language, Direct3D 9's
+and OpenGL's by hand beside it. What cannot be drawn so - a shell, a face
+under a moving light, a model that came after the level, an API without
+the means - is drawn from the arrays the CPU fills (`gl_gpu 0`, before a
+level loads, draws everything so), and the two are the same picture:
+`tools/rhitest/run.sh` compares them on every renderer, in a room with as
+much in view as a level has, and holds the CPU's share to a bound. Nothing
+that changes a model's poses or a face's corners after the load can be
+drawn from there. The motion vectors take a model's vertices from the poses
+of the frame before. The light a point of the level has is found once
+(`R_LightPoint`) and lit each frame.
+
+Particles over one another are drawn in the order they are in, which
+instances keep. A compute shader in their place would have to see to that
+itself.
+
 ### Nothing compiles on the draw path
 
 A game never waits for a shader. After the context is made, no shader
@@ -25,13 +48,15 @@ dynamic state, not as another pipeline made on first use.
 
 There is no GLSL and no HLSL, and no shader compiler at build time or at
 run time (no glslang, SPIRV-Cross, `D3DCompile`): `tools/shadergen` writes
-the SPIR-V, DXBC and DXIL themselves into `ref_gl/rhi/shaders/*.inc`. The
+the SPIR-V, DXBC, DXIL and Direct3D 9's own bytecode into `ref_gl/rhi/shaders/*.inc`. The
 includes are never edited: change the generator, run `shadergen update
-ref_gl/rhi/shaders`, and commit both. The three languages compute the same
+ref_gl/rhi/shaders`, and commit both. The languages compute the same
 thing (the top of `tools/shadergen/shadergen.c` says what); a change to
-one is a change to all three. The deko3d renderer's are the exception, and
-are GLSL (`ref_gl/rhi/shaders/deko3d`) that uam and uam2, the Switch's and the
-Switch 2's own compilers, have made DKSH of ahead: change it with the others, run
+one is a change to all. OpenGL, which takes text alone, has ARB vertex
+programs (`ref_gl/gl_gpu.c`), made when the context is. The deko3d
+renderer's are the exception, and are GLSL (`ref_gl/rhi/shaders/deko3d`)
+that uam and uam2, the Switch's and the Switch 2's own compilers, have made
+DKSH of ahead: change it with the others, run
 `tools/shadergen/deko3d.sh update`, and commit both.
 
 ### No allocations during play

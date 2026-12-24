@@ -27,7 +27,12 @@ TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
 
 # (what the GLSL was when the include was made, for a check with no uam)
-stamp() { echo "/* of: vsh $(cksum < $DIR/deko3d/q2_vsh.glsl), fsh $(cksum < $DIR/deko3d/q2_fsh.glsl) */"; }
+SHADERS="vsh fsh warp_vsh model_vsh particle_vsh"
+stamp() {
+   of=
+   for s in $SHADERS; do of="$of${of:+, }$s $(cksum < $DIR/deko3d/q2_$s.glsl)"; done
+   echo "/* of: $of */"
+}
 
 words() { # words NAME FILE
    echo "static const uint32_t $1[$(($(wc -c < "$2") / 4))] ="
@@ -40,13 +45,14 @@ words() { # words NAME FILE
 }
 
 make_include() { # make_include NAME COMPILER
-   "$2" -s vert -o "$TMP/v.dksh" $DIR/deko3d/q2_vsh.glsl >&2
-   "$2" -s frag -o "$TMP/f.dksh" $DIR/deko3d/q2_fsh.glsl >&2
+   for s in $SHADERS; do
+      stage=vert; [ $s = fsh ] && stage=frag
+      "$2" -s $stage -o "$TMP/$s.dksh" $DIR/deko3d/q2_$s.glsl >&2
+   done
    echo "/* DKSH for deko3d. Written by tools/shadergen/deko3d.sh with $1: do not"
    echo " * edit; change the GLSL (shaders/deko3d) and run \`deko3d.sh update\`. */"
    stamp
-   words q2_vsh_dksh "$TMP/v.dksh"
-   words q2_fsh_dksh "$TMP/f.dksh"
+   for s in $SHADERS; do words q2_${s}_dksh "$TMP/$s.dksh"; done
 }
 
 update() { # update NAME COMPILER INCLUDE

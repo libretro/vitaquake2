@@ -55,15 +55,20 @@ static struct
    ID3D11DeviceContext *context;
    ID3D11DeviceContext *immediate, *deferred;
    bool v2;
-   ID3D11VertexShader *vs;
+   ID3D11VertexShader *vs[RHI_SHADER_COUNT];
    ID3D11PixelShader *ps;
-   ID3D11InputLayout *layout;
+   ID3D11InputLayout *layout[RHI_SHADER_COUNT];
    ID3D11BlendState *blend[4];
    /* [depth test][depth write][stencil] */
    ID3D11DepthStencilState *depth[2][2][2];
    ID3D11RasterizerState *raster[3];
    ID3D11SamplerState *samplers[RHI_SAMPLER_COUNT];
-   ID3D11Buffer *constants, *vertices, *indices;
+   /* the constants of a batch, and of one with rows of its own */
+   ID3D11Buffer *constants, *more_constants, *vertices, *indices;
+   /* the level's geometry, and what it is written in before */
+   ID3D11Buffer *fixed_vertices, *fixed_indices;
+   void *fixed_memory;
+   size_t fixed_vertex_bytes, fixed_index_bytes;
    d3d11_texture textures[RHI_MAX_TEXTURES];
    d3d11_target targets[MAX_SYNC];
    ID3D11Texture2D *depth_texture;
@@ -77,6 +82,9 @@ static struct
    unsigned bound_key;
    ID3D11ShaderResourceView *bound_view;
    ID3D11SamplerState *bound_sampler;
+   /* the shader, the constants (0: a plain batch's) and the vertices and
+    * indices (0: the frame's own) bound; -1 for neither */
+   int bound_shader, bound_constants, bound_vertices, bound_indices;
 } dx;
 
 #define RELEASE(p) do { if (p) { (p)->lpVtbl->Release(p); (p) = NULL; } } while (0)
@@ -178,7 +186,6 @@ static bool d3d11_frame_begin(rhi_frame_t *frame)
 {
    unsigned index = 0;
    d3d11_target *t;
-   UINT stride = sizeof(rhi_vertex_t), offset = 0;
    if (!dx.device)
       return false;
    if (dx.v2)
@@ -208,17 +215,12 @@ static bool d3d11_frame_begin(rhi_frame_t *frame)
       /* (cleared at the first thing drawn: target_clear) */
       dx.cleared = false;
    }
-   ID3D11DeviceContext_IASetInputLayout(dx.context, dx.layout);
    ID3D11DeviceContext_IASetPrimitiveTopology(dx.context, D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
-   ID3D11DeviceContext_IASetVertexBuffers(dx.context, 0, 1, &dx.vertices, &stride, &offset);
-   ID3D11DeviceContext_IASetIndexBuffer(dx.context, dx.indices, DXGI_FORMAT_R32_UINT, 0);
-   ID3D11DeviceContext_VSSetShader(dx.context, dx.vs, NULL, 0);
    ID3D11DeviceContext_PSSetShader(dx.context, dx.ps, NULL, 0);
    ID3D11DeviceContext_GSSetShader(dx.context, NULL, NULL, 0);
    ID3D11DeviceContext_HSSetShader(dx.context, NULL, NULL, 0);
    ID3D11DeviceContext_DSSetShader(dx.context, NULL, NULL, 0);
-   ID3D11DeviceContext_VSSetConstantBuffers(dx.context, 0, 1, &dx.constants);
-   ID3D11DeviceContext_PSSetConstantBuffers(dx.context, 0, 1, &dx.constants);
+   dx.bound_shader = dx.bound_constants = dx.bound_vertices = dx.bound_indices = -1;
    dx.bound_key = ~0u;
    dx.bound_view = NULL;
    dx.bound_sampler = NULL;
@@ -372,8 +374,102 @@ static void d3d11_clear(unsigned mask, const float *color, const int *rect)
       ID3D11DeviceContext_ClearDepthStencilView(dx.context, dx.dsv, flags, 1.0f, 1);
 }
 
+/* --- what stays: a level's geometry --- */
+
+static unsigned d3d11_shaders(void)
+{
+   return (1u << RHI_SHADER_WARP) | (1u << RHI_SHADER_MODEL) | (1u << RHI_SHADER_PARTICLE);
+}
+
+static bool d3d11_fixed_begin(size_t vertex_bytes, size_t indices, void **vertices, uint32_t **index)
+{
+   RELEASE(dx.fixed_vertices);
+   RELEASE(dx.fixed_indices);
+   free(dx.fixed_memory);
+   dx.fixed_vertex_bytes = (vertex_bytes + 3) & ~(size_t)3;
+   dx.fixed_index_bytes = indices * sizeof(uint32_t);
+   dx.fixed_memory = malloc(dx.fixed_vertex_bytes + dx.fixed_index_bytes);
+   if (!dx.fixed_memory)
+      return false;
+   *vertices = dx.fixed_memory;
+   *index = (uint32_t *)(void *)((unsigned char *)dx.fixed_memory + dx.fixed_vertex_bytes);
+   dx.bound_vertices = dx.bound_indices = -1;
+   return true;
+}
+
+/* A buffer that is made of @data and never written again */
+static bool fixed_make(ID3D11Buffer **out, const void *data, size_t size, UINT bind)
+{
+   D3D11_BUFFER_DESC desc;
+   D3D11_SUBRESOURCE_DATA from;
+   memset(&desc, 0, sizeof(desc));
+   desc.ByteWidth = (UINT)size;
+   desc.Usage = D3D11_USAGE_IMMUTABLE;
+   desc.BindFlags = bind;
+   memset(&from, 0, sizeof(from));
+   from.pSysMem = data;
+   return SUCCEEDED(ID3D11Device_CreateBuffer(dx.device, &desc, &from, out));
+}
+
+static bool d3d11_fixed_end(void)
+{
+   const unsigned char *from = (const unsigned char *)dx.fixed_memory;
+   bool ok = from && fixed_make(&dx.fixed_vertices, from, dx.fixed_vertex_bytes, D3D11_BIND_VERTEX_BUFFER)
+      && fixed_make(&dx.fixed_indices, from + dx.fixed_vertex_bytes, dx.fixed_index_bytes, D3D11_BIND_INDEX_BUFFER);
+   free(dx.fixed_memory);
+   dx.fixed_memory = NULL;
+   return ok;
+}
+
+/* The shader @d is drawn by, and what it reads, where the last one's are
+ * not the same */
+static void streams_bind(const rhi_draw_t *d)
+{
+   ID3D11Buffer *buffers[5];
+   UINT strides[5], offsets[5];
+   unsigned i, count;
+   if (dx.bound_shader != (int)d->shader)
+   {
+      ID3D11DeviceContext_IASetInputLayout(dx.context, dx.layout[d->shader]);
+      ID3D11DeviceContext_VSSetShader(dx.context, dx.vs[d->shader], NULL, 0);
+      dx.bound_shader = (int)d->shader;
+   }
+   if (d->shader == RHI_SHADER_MODEL || d->shader == RHI_SHADER_PARTICLE)
+   {
+      count = d->shader == RHI_SHADER_MODEL ? 5 : 2;
+      for (i = 0; i < count; i++)
+      {
+         buffers[i] = dx.fixed_vertices;
+         strides[i] = i ? 4 : 8;
+         offsets[i] = d->streams[i];
+      }
+      if (d->shader == RHI_SHADER_PARTICLE)
+      {
+         buffers[1] = dx.vertices;
+         strides[1] = sizeof(rhi_particle_t);
+      }
+      ID3D11DeviceContext_IASetVertexBuffers(dx.context, 0, count, buffers, strides, offsets);
+      dx.bound_vertices = -1;
+   }
+   else if (dx.bound_vertices != d->fixed)
+   {
+      buffers[0] = d->fixed ? dx.fixed_vertices : dx.vertices;
+      strides[0] = sizeof(rhi_vertex_t);
+      offsets[0] = 0;
+      ID3D11DeviceContext_IASetVertexBuffers(dx.context, 0, 1, buffers, strides, offsets);
+      dx.bound_vertices = d->fixed;
+   }
+   i = d->shader == RHI_SHADER_MODEL;
+   if (d->shader != RHI_SHADER_PARTICLE && dx.bound_indices != (int)i)
+   {
+      ID3D11DeviceContext_IASetIndexBuffer(dx.context, i ? dx.fixed_indices : dx.indices, DXGI_FORMAT_R32_UINT, 0);
+      dx.bound_indices = (int)i;
+   }
+}
+
 static void d3d11_draw(const rhi_draw_t *d)
 {
+   ID3D11Buffer *constants = d->more_rows ? dx.more_constants : dx.constants;
    const d3d11_texture *t;
    D3D11_MAPPED_SUBRESOURCE map;
    D3D11_VIEWPORT viewport;
@@ -387,10 +483,18 @@ static void d3d11_draw(const rhi_draw_t *d)
    if (!t->view)
       return;
    geometry_unmap();
-   if (FAILED(ID3D11DeviceContext_Map(dx.context, (ID3D11Resource *)dx.constants, 0, D3D11_MAP_WRITE_DISCARD, 0, &map)))
+   if (FAILED(ID3D11DeviceContext_Map(dx.context, (ID3D11Resource *)constants, 0, D3D11_MAP_WRITE_DISCARD, 0, &map)))
       return;
    memcpy(map.pData, d->constants, sizeof(d->constants));
-   ID3D11DeviceContext_Unmap(dx.context, (ID3D11Resource *)dx.constants, 0);
+   if (d->more_rows)
+      memcpy((unsigned char *)map.pData + sizeof(d->constants), d->more, d->more_rows * 4 * sizeof(float));
+   ID3D11DeviceContext_Unmap(dx.context, (ID3D11Resource *)constants, 0);
+   if (dx.bound_constants != (d->more_rows != 0))
+   {
+      ID3D11DeviceContext_VSSetConstantBuffers(dx.context, 0, 1, &constants);
+      ID3D11DeviceContext_PSSetConstantBuffers(dx.context, 0, 1, &constants);
+      dx.bound_constants = d->more_rows != 0;
+   }
    if (d->key != dx.bound_key)
    {
       static const float factor[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
@@ -424,7 +528,11 @@ static void d3d11_draw(const rhi_draw_t *d)
       ID3D11DeviceContext_PSSetSamplers(dx.context, 0, 1, &dx.samplers[d->sampler]);
       dx.bound_sampler = dx.samplers[d->sampler];
    }
-   ID3D11DeviceContext_DrawIndexed(dx.context, d->index_count, d->first_index, 0);
+   streams_bind(d);
+   if (d->shader == RHI_SHADER_PARTICLE)
+      ID3D11DeviceContext_DrawInstanced(dx.context, d->vertex_count, d->instances, 0, 0);
+   else
+      ID3D11DeviceContext_DrawIndexed(dx.context, d->index_count, d->first_index, 0);
 }
 
 static void d3d11_destroy(void)
@@ -454,10 +562,17 @@ static void d3d11_destroy(void)
          for (k = 0; k < 2; k++)
             RELEASE(dx.depth[i][j][k]);
    RELEASE(dx.constants);
+   RELEASE(dx.more_constants);
    RELEASE(dx.vertices);
    RELEASE(dx.indices);
-   RELEASE(dx.layout);
-   RELEASE(dx.vs);
+   RELEASE(dx.fixed_vertices);
+   RELEASE(dx.fixed_indices);
+   free(dx.fixed_memory);
+   for (i = 0; i < RHI_SHADER_COUNT; i++)
+   {
+      RELEASE(dx.layout[i]);
+      RELEASE(dx.vs[i]);
+   }
    RELEASE(dx.ps);
    RELEASE(dx.deferred);
    memset(&dx, 0, sizeof(dx));
@@ -482,11 +597,36 @@ static bool d3d11_make(void)
       { "COLOR", 0, DXGI_FORMAT_R8G8B8A8_UNORM, 0, 12, D3D11_INPUT_PER_VERTEX_DATA, 0 },
       { "TEXCOORD", 0, DXGI_FORMAT_R32G32_FLOAT, 0, 16, D3D11_INPUT_PER_VERTEX_DATA, 0 }
    };
+   static const D3D11_INPUT_ELEMENT_DESC warp_elements[2] =
+   {
+      { "POSITION", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, 0, D3D11_INPUT_PER_VERTEX_DATA, 0 },
+      { "TEXCOORD", 0, DXGI_FORMAT_R32G32_FLOAT, 0, 16, D3D11_INPUT_PER_VERTEX_DATA, 0 }
+   };
+   static const D3D11_INPUT_ELEMENT_DESC model_elements[5] =
+   {
+      { "TEXCOORD", 0, DXGI_FORMAT_R32G32_FLOAT, 0, 0, D3D11_INPUT_PER_VERTEX_DATA, 0 },
+      { "POSE", 0, DXGI_FORMAT_R8G8B8A8_UNORM, 1, 0, D3D11_INPUT_PER_VERTEX_DATA, 0 },
+      { "POSE", 1, DXGI_FORMAT_R8G8B8A8_UNORM, 2, 0, D3D11_INPUT_PER_VERTEX_DATA, 0 },
+      { "POSE", 2, DXGI_FORMAT_R8G8B8A8_UNORM, 3, 0, D3D11_INPUT_PER_VERTEX_DATA, 0 },
+      { "POSE", 3, DXGI_FORMAT_R8G8B8A8_UNORM, 4, 0, D3D11_INPUT_PER_VERTEX_DATA, 0 }
+   };
+   static const D3D11_INPUT_ELEMENT_DESC particle_elements[3] =
+   {
+      { "TEXCOORD", 0, DXGI_FORMAT_R32G32_FLOAT, 0, 0, D3D11_INPUT_PER_VERTEX_DATA, 0 },
+      { "POSITION", 0, DXGI_FORMAT_R32G32B32_FLOAT, 1, 0, D3D11_INPUT_PER_INSTANCE_DATA, 1 },
+      { "COLOR", 0, DXGI_FORMAT_R8G8B8A8_UNORM, 1, 12, D3D11_INPUT_PER_INSTANCE_DATA, 1 }
+   };
    unsigned i, j, k;
-   if (FAILED(ID3D11Device_CreateVertexShader(dx.device, q2_vs_dxbc, sizeof(q2_vs_dxbc), NULL, &dx.vs))
-         || FAILED(ID3D11Device_CreatePixelShader(dx.device, q2_ps_dxbc, sizeof(q2_ps_dxbc), NULL, &dx.ps))
-         || FAILED(ID3D11Device_CreateInputLayout(dx.device, elements, 3, q2_vs_dxbc, sizeof(q2_vs_dxbc), &dx.layout)))
+#define SHADER_MAKE(which, code, desc) \
+   (SUCCEEDED(ID3D11Device_CreateVertexShader(dx.device, code, sizeof(code), NULL, &dx.vs[which])) \
+    && SUCCEEDED(ID3D11Device_CreateInputLayout(dx.device, desc, sizeof(desc) / sizeof(desc[0]), code, sizeof(code), &dx.layout[which])))
+   if (!SHADER_MAKE(RHI_SHADER_BASE, q2_vs_dxbc, elements)
+         || !SHADER_MAKE(RHI_SHADER_WARP, q2_vs_warp_dxbc, warp_elements)
+         || !SHADER_MAKE(RHI_SHADER_MODEL, q2_vs_model_dxbc, model_elements)
+         || !SHADER_MAKE(RHI_SHADER_PARTICLE, q2_vs_particle_dxbc, particle_elements)
+         || FAILED(ID3D11Device_CreatePixelShader(dx.device, q2_ps_dxbc, sizeof(q2_ps_dxbc), NULL, &dx.ps)))
       return false;
+#undef SHADER_MAKE
    for (i = 0; i < 4; i++)
    {
       D3D11_BLEND_DESC desc;
@@ -561,6 +701,7 @@ static bool d3d11_make(void)
          return false;
    }
    if (!buffer_make(&dx.constants, RHI_CONSTANT_FLOATS * sizeof(float), D3D11_BIND_CONSTANT_BUFFER)
+         || !buffer_make(&dx.more_constants, (RHI_CONSTANT_FLOATS + RHI_MORE_ROWS * 4) * sizeof(float), D3D11_BIND_CONSTANT_BUFFER)
          || !buffer_make(&dx.vertices, RHI_MAX_VERTICES * sizeof(rhi_vertex_t), D3D11_BIND_VERTEX_BUFFER)
          || !buffer_make(&dx.indices, RHI_MAX_INDICES * sizeof(uint32_t), D3D11_BIND_INDEX_BUFFER))
       return false;
@@ -641,7 +782,10 @@ const rhi_backend_t rhi_backend_d3d11 =
    d3d11_texture_free,
    d3d11_clear,
    d3d11_draw,
-   d3d11_geometry_map
+   d3d11_geometry_map,
+   d3d11_shaders,
+   d3d11_fixed_begin,
+   d3d11_fixed_end
 };
 
 #endif

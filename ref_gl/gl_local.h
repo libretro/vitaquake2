@@ -103,6 +103,7 @@ typedef enum
 	rserr_unknown
 } rserr_t;
 
+#include "gl_gpu.h"
 #include "gl_model.h"
 
 #ifdef HAVE_RHI
@@ -246,6 +247,8 @@ void GL_SelectTexture( GLenum );
 
 void R_LightPoint (vec3_t p, vec3_t color);
 void R_PushDlights (void);
+/* (before the level they were found in goes) */
+void R_ForgetLightPoints (void);
 
 //====================================================================
 

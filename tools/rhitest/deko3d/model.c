@@ -52,7 +52,8 @@ static void fault(const char *fmt, ...)
    X(PFNGLCLIPCONTROLPROC, ClipControl) X(PFNGLCREATETEXTURESPROC, CreateTextures) \
    X(PFNGLTEXTURESTORAGE2DPROC, TextureStorage2D) X(PFNGLTEXTURESUBIMAGE2DPROC, TextureSubImage2D) \
    X(PFNGLGETTEXTUREIMAGEPROC, GetTextureImage) X(PFNGLBINDTEXTUREUNITPROC, BindTextureUnit) \
-   X(PFNGLCREATESAMPLERSPROC, CreateSamplers) X(PFNGLNAMEDFRAMEBUFFERTEXTUREPROC, NamedFramebufferTexture)
+   X(PFNGLCREATESAMPLERSPROC, CreateSamplers) X(PFNGLNAMEDFRAMEBUFFERTEXTUREPROC, NamedFramebufferTexture) \
+   X(PFNGLVERTEXATTRIBDIVISORPROC, VertexAttribDivisor) X(PFNGLDRAWARRAYSINSTANCEDPROC, DrawArraysInstanced)
 #define X(type, name) static type gl_##name;
 GL_BY_NAME(X)
 #undef X
@@ -104,7 +105,7 @@ static unsigned image_top = 1;
 typedef struct descriptor_t { uint32_t magic, image; } descriptor_t;
 typedef struct sampler_t { uint32_t magic; uint8_t min, mag, mip, wrap[3]; } sampler_t;
 typedef struct fence_t { uint32_t magic, pad; uint64_t serial; } fence_t;
-typedef struct shader_t { uint32_t magic; DkStage stage; } shader_t;
+typedef struct shader_t { uint32_t magic; DkStage stage; unsigned which; } shader_t;
 
 /* The types above in deko3d's opaque ones */
 typedef char layout_fits[sizeof(layout_t) <= sizeof(DkImageLayout) ? 1 : -1];
@@ -118,11 +119,12 @@ typedef char shader_fits[sizeof(shader_t) <= sizeof(DkShader) ? 1 : -1];
 
 typedef enum op_type
 {
-   OP_TARGETS, OP_VIEWPORT, OP_SCISSOR, OP_CLEAR_COLOR, OP_CLEAR_DEPTH, OP_SHADERS, OP_ATTRIBS, OP_STRIDE,
+   OP_NONE, OP_TARGETS, OP_VIEWPORT, OP_SCISSOR, OP_CLEAR_COLOR, OP_CLEAR_DEPTH, OP_SHADERS, OP_ATTRIBS, OP_STRIDE,
    OP_VERTICES, OP_INDICES, OP_UNIFORM, OP_IMAGES, OP_SAMPLERS, OP_TEXTURE, OP_RASTER, OP_COLOR, OP_WRITES,
    OP_BLEND, OP_DEPTH, OP_STENCIL, OP_PUSH, OP_COPY, OP_BARRIER, OP_DRAW
 } op_type;
 
+#define MAX_BUFFERS 3
 typedef struct op_t
 {
    op_type type;
@@ -134,7 +136,9 @@ typedef struct op_t
       struct { uint32_t mask; float value[4]; } color;
       struct { bool depth; float value; uint8_t mask, stencil; } depth;
       struct { DkVtxAttribState a[8]; unsigned n; } attribs;
-      uint32_t stride;
+      struct { DkVtxBufferState b[MAX_BUFFERS]; unsigned n; } stride;
+      struct { DkBufExtents b[MAX_BUFFERS]; unsigned n; } vertices;
+      unsigned shader;
       struct { DkGpuAddr addr; uint32_t size, id; DkStage stage; } range;
       struct { DkResHandle handle; uint32_t id; DkStage stage; } texture;
       DkRasterizerState raster;
@@ -143,10 +147,10 @@ typedef struct op_t
       DkBlendState blend;
       DkDepthStencilState ds;
       struct { uint8_t mask, ref, func; } stencil;
-      struct { DkGpuAddr addr; uint32_t size; unsigned char data[256]; } push;
+      struct { DkGpuAddr addr; uint32_t size; unsigned char data[1280]; } push;
       struct { DkGpuAddr from; image_t to; uint32_t level, x, y, w, h; uint32_t sum; } copy;
       struct { DkBarrier mode; uint32_t flags; } barrier;
-      struct { uint32_t count, first, sum; } draw;
+      struct { uint32_t count, first, sum, instances; bool indexed; } draw;
    } u;
 } op_t;
 
@@ -186,7 +190,9 @@ typedef struct bound_t
 {
    op_t targets, viewport, scissor, attribs, vertices, indices, images, samplers, texture;
    op_t raster, color, writes, blend, ds, stencil, uniforms[2];
-   uint32_t stride;
+   op_t stride;
+   unsigned shader;
+   bool has_stride;
    bool has_targets, has_viewport, has_scissor, has_shaders, has_attribs, has_vertices, has_indices;
    bool has_images, has_samplers, has_texture, has_raster, has_color, has_writes, has_blend, has_ds, has_stencil;
    bool has_uniform[2];
@@ -194,11 +200,15 @@ typedef struct bound_t
 /* (a queue keeps its state from list to list) */
 static bound_t submitted, running;
 
-static GLuint program, framebuffer, uniform_buffers[2];
+#define MAX_SHADERS 8
+static GLuint programs[MAX_SHADERS], framebuffer, uniform_buffers[2];
 static unsigned barriers, invalidations;
 /* copies recorded since the last full barrier */
 static bool copies_open;
-static char *shader_text[2];
+/* the vertex shaders, by what their DKSH is */
+static struct { const uint32_t *dksh; char *text; } vertex_shaders[MAX_SHADERS];
+static unsigned vertex_shader_count;
+static char *fragment_text;
 
 static void fault_gl(const char *when)
 {
@@ -481,24 +491,26 @@ void dkSamplerDescriptorInitialize(DkSamplerDescriptor *obj, DkSampler const *s)
 
 static char *text_read(const char *path)
 {
-   static char text[2][16384];
-   static int turn;
-   size_t n = 0;
+   char *text = (char *)calloc(1, 16384);
    FILE *f = fopen(path, "rb");
-   turn = !turn;
    if (f)
    {
-      n = fread(text[turn], 1, sizeof(text[turn]) - 1, f);
+      if (!fread(text, 1, 16383, f))
+         text[0] = 0;
       fclose(f);
    }
-   text[turn][n] = 0;
-   return text[turn];
+   return text;
 }
 
-void model_shaders(const char *vertex, const char *fragment)
+void model_shader(const uint32_t *dksh, const char *glsl)
 {
-   shader_text[0] = text_read(vertex);
-   shader_text[1] = text_read(fragment);
+   if (!dksh)
+      fragment_text = text_read(glsl);
+   else if (vertex_shader_count < MAX_SHADERS)
+   {
+      vertex_shaders[vertex_shader_count].dksh = dksh;
+      vertex_shaders[vertex_shader_count++].text = text_read(glsl);
+   }
 }
 
 void dkShaderInitialize(DkShader *obj, DkShaderMaker const *maker)
@@ -518,11 +530,15 @@ void dkShaderInitialize(DkShader *obj, DkShaderMaker const *maker)
    CHECK(!memcmp(maker->codeMem->cpu + maker->codeOffset, h + h[2] / 4, h[3]), "a shader whose code is not where it was said to be");
    s.magic = h[0];
    s.stage = h[h[4] / 4] == 0 ? DkStage_Vertex : DkStage_Fragment;
+   for (s.which = 0; s.which < vertex_shader_count && s.stage == DkStage_Vertex; s.which++)
+      if (!memcmp(h, vertex_shaders[s.which].dksh, h[2] + h[3]))
+         break;
+   CHECK(s.stage != DkStage_Vertex || s.which < vertex_shader_count, "a vertex shader whose GLSL is not known");
    memcpy(obj, &s, sizeof(s));
 }
 bool dkShaderIsValid(DkShader const *obj) { return ((const shader_t *)obj)->magic == 0x48534b44; }
 
-static GLuint program_make(void)
+static GLuint program_make(unsigned which)
 {
    GLuint p = glCreateProgram();
    GLint ok = 0;
@@ -531,7 +547,7 @@ static GLuint program_make(void)
    for (i = 0; i < 2; i++)
    {
       GLuint s = glCreateShader(i ? GL_FRAGMENT_SHADER : GL_VERTEX_SHADER);
-      const GLchar *text = shader_text[i] ? shader_text[i] : "";
+      const GLchar *text = i ? fragment_text : which < vertex_shader_count ? vertex_shaders[which].text : "";
       glShaderSource(s, 1, &text, NULL);
       glCompileShader(s);
       glGetShaderInfoLog(s, sizeof(log), NULL, log);
@@ -680,10 +696,11 @@ void dkCmdBufClearDepthStencil(DkCmdBuf obj, bool clear, float value, uint8_t ma
 }
 void dkCmdBufBindShaders(DkCmdBuf obj, uint32_t mask, DkShader const *const shaders[], uint32_t count)
 {
-   record(obj, OP_SHADERS, 12 + 21 + 4);
+   op_t *op = record(obj, OP_SHADERS, 12 + 21 + 4);
    CHECK((mask & DkStageFlag_GraphicsMask) == DkStageFlag_GraphicsMask && count == 2
          && ((const shader_t *)shaders[0])->stage == DkStage_Vertex && ((const shader_t *)shaders[1])->stage == DkStage_Fragment
          && dkShaderIsValid(shaders[0]) && dkShaderIsValid(shaders[1]), "shaders this stand-in has not");
+   op->u.shader = ((const shader_t *)shaders[0])->which;
 }
 void dkCmdBufBindVtxAttribState(DkCmdBuf obj, DkVtxAttribState const a[], uint32_t count)
 {
@@ -694,8 +711,10 @@ void dkCmdBufBindVtxAttribState(DkCmdBuf obj, DkVtxAttribState const a[], uint32
 }
 void dkCmdBufBindVtxBufferState(DkCmdBuf obj, DkVtxBufferState const b[], uint32_t count)
 {
-   CHECK(count == 1 && !b[0].divisor, "vertex buffers this stand-in has not");
-   record(obj, OP_STRIDE, 19)->u.stride = b[0].stride;
+   op_t *op = record(obj, OP_STRIDE, 4 * count + 16 - count);
+   CHECK(count && count <= MAX_BUFFERS, "vertex buffers this stand-in has not");
+   memcpy(op->u.stride.b, b, count * sizeof(*b));
+   op->u.stride.n = count;
 }
 static op_t *record_range(DkCmdBuf obj, op_type type, unsigned words, DkGpuAddr addr, uint32_t size)
 {
@@ -706,8 +725,10 @@ static op_t *record_range(DkCmdBuf obj, op_type type, unsigned words, DkGpuAddr 
 }
 void dkCmdBufBindVtxBuffers(DkCmdBuf obj, uint32_t first, DkBufExtents const b[], uint32_t count)
 {
-   CHECK(first == 0 && count == 1, "vertex buffers this stand-in has not");
-   record_range(obj, OP_VERTICES, 5, b[0].addr, b[0].size);
+   op_t *op = record(obj, OP_VERTICES, 5 * count);
+   CHECK(first == 0 && count && count <= MAX_BUFFERS, "vertex buffers this stand-in has not");
+   memcpy(op->u.vertices.b, b, count * sizeof(*b));
+   op->u.vertices.n = count;
 }
 void dkCmdBufBindIdxBuffer(DkCmdBuf obj, DkIdxFormat format, DkGpuAddr addr)
 {
@@ -807,6 +828,15 @@ void dkCmdBufDrawIndexed(DkCmdBuf obj, DkPrimitive prim, uint32_t count, uint32_
    CHECK(prim == DkPrimitive_Triangles && instances == 1 && !base && !instance, "a draw this stand-in has not");
    op->u.draw.count = count;
    op->u.draw.first = first;
+   op->u.draw.instances = 1;
+   op->u.draw.indexed = true;
+}
+void dkCmdBufDraw(DkCmdBuf obj, DkPrimitive prim, uint32_t count, uint32_t instances, uint32_t first, uint32_t instance)
+{
+   op_t *op = record(obj, OP_DRAW, 7);
+   CHECK(prim == DkPrimitive_Triangles && instances && !first && !instance, "a draw this stand-in has not");
+   op->u.draw.count = count;
+   op->u.draw.instances = instances;
 }
 
 /* --- the queue --- */
@@ -825,23 +855,45 @@ static uint32_t sum(uint32_t s, const void *data, size_t size)
  * are drawn */
 static uint32_t draw_sum(const bound_t *b, const op_t *op, uint64_t serial, const uint32_t **indices)
 {
-   const uint32_t *idx = (const uint32_t *)gpu_read(b->indices.u.range.addr + (DkGpuAddr)op->u.draw.first * 4,
-         (uint64_t)op->u.draw.count * 4, serial, "indices");
-   uint32_t low = ~0u, high = 0, i;
-   const unsigned char *v;
+   const uint32_t *idx = NULL;
+   uint32_t low = ~0u, high = 0, i, s = 2166136261u;
+   if (!op->u.draw.count)
+      return 0;
+   if (op->u.draw.indexed)
+   {
+      idx = (const uint32_t *)gpu_read(b->indices.u.range.addr + (DkGpuAddr)op->u.draw.first * 4,
+            (uint64_t)op->u.draw.count * 4, serial, "indices");
+      if (!idx)
+         return 0;
+      s = sum(s, idx, op->u.draw.count * 4);
+   }
+   else
+   {
+      low = 0;
+      high = op->u.draw.count - 1;
+   }
    if (indices)
       *indices = idx;
-   if (!idx || !op->u.draw.count)
-      return 0;
-   for (i = 0; i < op->u.draw.count; i++)
+   for (i = 0; idx && i < op->u.draw.count; i++)
    {
       if (idx[i] < low) low = idx[i];
       if (idx[i] > high) high = idx[i];
    }
-   CHECK((uint64_t)(high + 1) * b->stride <= b->vertices.u.range.size, "a vertex past the end of the buffer");
-   v = (const unsigned char *)gpu_read(b->vertices.u.range.addr + (DkGpuAddr)low * b->stride,
-         (uint64_t)(high - low + 1) * b->stride, serial, "vertices");
-   return v ? sum(sum(2166136261u, idx, op->u.draw.count * 4), v, (size_t)(high - low + 1) * b->stride) : 0;
+   for (i = 0; i < b->stride.u.stride.n; i++)
+   {
+      const DkVtxBufferState *state = &b->stride.u.stride.b[i];
+      const DkBufExtents *from = &b->vertices.u.vertices.b[i];
+      uint32_t least = state->divisor ? 0 : low, most = state->divisor ? op->u.draw.instances - 1 : high;
+      const unsigned char *v;
+      CHECK(state->divisor <= 1, "a divisor this stand-in has not");
+      CHECK((uint64_t)(most + 1) * state->stride <= from->size, "a vertex past the end of the buffer");
+      v = (const unsigned char *)gpu_read(from->addr + (DkGpuAddr)least * state->stride,
+            (uint64_t)(most - least + 1) * state->stride, serial, "vertices");
+      if (!v)
+         return 0;
+      s = sum(s, v, (size_t)(most - least + 1) * state->stride);
+   }
+   return s;
 }
 
 /* What @op leaves bound; false when it is something to do instead */
@@ -865,9 +917,9 @@ static bool bind(bound_t *b, const op_t *op)
       BIND(OP_BLEND, blend, has_blend)
       BIND(OP_DEPTH, ds, has_ds)
       BIND(OP_STENCIL, stencil, has_stencil)
+      BIND(OP_STRIDE, stride, has_stride)
 #undef BIND
-      case OP_SHADERS: b->has_shaders = true; return true;
-      case OP_STRIDE: b->stride = op->u.stride; return true;
+      case OP_SHADERS: b->shader = op->u.shader; b->has_shaders = true; return true;
       case OP_UNIFORM: b->uniforms[op->u.range.id] = *op; b->has_uniform[op->u.range.id] = true; return true;
       default: break;
    }
@@ -876,8 +928,8 @@ static bool bind(bound_t *b, const op_t *op)
 
 static bool bound_all(const bound_t *b)
 {
-   return b->has_targets && b->has_viewport && b->has_scissor && b->has_shaders && b->has_attribs && b->stride
-      && b->has_vertices && b->has_indices && b->has_images && b->has_samplers && b->has_texture && b->has_raster
+   return b->has_targets && b->has_viewport && b->has_scissor && b->has_shaders && b->has_attribs && b->has_stride
+      && b->has_vertices && b->vertices.u.vertices.n >= b->stride.u.stride.n && b->has_images && b->has_samplers && b->has_texture && b->has_raster
       && b->has_color && b->has_writes && b->has_blend && b->has_ds && b->has_stencil && b->has_uniform[0] && b->has_uniform[1];
 }
 
@@ -964,7 +1016,7 @@ void dkQueueSubmitCommands(DkQueue obj, DkCmdList cmds)
          gpu_read(op->u.push.addr, op->u.push.size, serial, "constants");
       else if (op->type == OP_DRAW)
       {
-         if (!bound_all(&submitted))
+         if (!bound_all(&submitted) || (op->u.draw.indexed && !submitted.has_indices))
          {
             fault("a draw with something not bound");
             continue;
@@ -1077,15 +1129,17 @@ static void run_draw(const bound_t *b, const op_t *op)
    descriptor_t d;
    sampler_t s;
    unsigned i;
-   if (!bound_all(b) || !texture_of(b, 0, &d, &s))
+   if (!bound_all(b) || (op->u.draw.indexed && !b->has_indices) || !texture_of(b, 0, &d, &s))
       return;
    CHECK(draw_sum(b, op, 0, &indices) == op->u.draw.sum, "vertices or indices written over with the GPU yet to draw them");
    CHECK(images[d.image].copied != invalidations + 1, "a texture sampled with no full barrier after the copy into it");
    images[d.image].drawn = barriers + 1;
-   if (!program)
-      program = program_make();
+   if (b->shader >= MAX_SHADERS)
+      return;
+   if (!programs[b->shader])
+      programs[b->shader] = program_make(b->shader);
    target_bind(b);
-   glUseProgram(program);
+   glUseProgram(programs[b->shader]);
    glViewport((GLint)vp->x, (GLint)vp->y, (GLsizei)vp->width, (GLsizei)vp->height);
    glViewportIndexedf(0, vp->x, vp->y, vp->width, vp->height);
    glDepthRange(vp->near, vp->far);
@@ -1109,16 +1163,21 @@ static void run_draw(const bound_t *b, const op_t *op)
    }
    glBindBuffer(GL_ARRAY_BUFFER, 0);
    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
+   for (i = b->attribs.u.attribs.n; i < 8; i++)
+      glDisableVertexAttribArray(i);
    for (i = 0; i < b->attribs.u.attribs.n; i++)
    {
       const DkVtxAttribState *a = &b->attribs.u.attribs.a[i];
-      const unsigned char *base = (const unsigned char *)gpu_read(b->vertices.u.range.addr, b->vertices.u.range.size, 0, "vertices");
+      unsigned buffer = a->bufferId < b->stride.u.stride.n ? a->bufferId : 0;
+      const DkBufExtents *from = &b->vertices.u.vertices.b[buffer];
+      const unsigned char *base = (const unsigned char *)gpu_read(from->addr, from->size, 0, "vertices");
       GLint n = a->size == DkVtxAttribSize_3x32 ? 3 : a->size == DkVtxAttribSize_2x32 ? 2 : 4;
-      CHECK(!a->isFixed && !a->isBgra && !a->bufferId && (a->size == DkVtxAttribSize_4x8) == (a->type == DkVtxAttribType_Unorm)
+      CHECK(!a->isFixed && !a->isBgra && a->bufferId < b->stride.u.stride.n && (a->size == DkVtxAttribSize_4x8) == (a->type == DkVtxAttribType_Unorm)
             && (a->type == DkVtxAttribType_Unorm || a->type == DkVtxAttribType_Float), "an attribute this stand-in has not");
       glEnableVertexAttribArray(i);
       glVertexAttribPointer(i, n, a->type == DkVtxAttribType_Float ? GL_FLOAT : GL_UNSIGNED_BYTE,
-            a->type == DkVtxAttribType_Unorm, (GLsizei)b->stride, base + a->offset);
+            a->type == DkVtxAttribType_Unorm, (GLsizei)b->stride.u.stride.b[buffer].stride, base + a->offset);
+      gl_VertexAttribDivisor(i, b->stride.u.stride.b[buffer].divisor);
    }
    if (b->raster.u.raster.cullMode == DkFace_None)
       glDisable(GL_CULL_FACE);
@@ -1156,7 +1215,10 @@ static void run_draw(const bound_t *b, const op_t *op)
          gl_stencil(ds->stencilFrontPassOp));
    glStencilOpSeparate(GL_BACK, gl_stencil(ds->stencilBackFailOp), gl_stencil(ds->stencilBackDepthFailOp),
          gl_stencil(ds->stencilBackPassOp));
-   glDrawElements(GL_TRIANGLES, (GLsizei)op->u.draw.count, GL_UNSIGNED_INT, indices);
+   if (op->u.draw.indexed)
+      glDrawElements(GL_TRIANGLES, (GLsizei)op->u.draw.count, GL_UNSIGNED_INT, indices);
+   else
+      gl_DrawArraysInstanced(GL_TRIANGLES, 0, (GLsizei)op->u.draw.count, (GLsizei)op->u.draw.instances);
    fault_gl("a draw");
    model_draws++;
 }

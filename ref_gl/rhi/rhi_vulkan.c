@@ -26,6 +26,8 @@
 
 #define MAX_SYNC 8
 #define CONSTANT_STRIDE 256
+/* the rows a vertex shader reads: five strides at most */
+#define CONSTANT_RANGE ((RHI_CONSTANT_FLOATS + RHI_MORE_ROWS * 4) * sizeof(float))
 #define STAGING_CHUNK (4u << 20)
 #define MAX_GARBAGE 4096
 #define COLOR_FORMAT VK_FORMAT_R8G8B8A8_UNORM
@@ -35,7 +37,7 @@
    X(AllocateCommandBuffers) X(AllocateDescriptorSets) X(AllocateMemory) X(BeginCommandBuffer) \
    X(BindBufferMemory) X(BindImageMemory) X(CmdBeginRenderPass) X(CmdBindDescriptorSets) \
    X(CmdBindIndexBuffer) X(CmdBindPipeline) X(CmdBindVertexBuffers) X(CmdClearAttachments) \
-   X(CmdCopyBufferToImage) X(CmdDrawIndexed) X(CmdEndRenderPass) X(CmdPipelineBarrier) \
+   X(CmdCopyBuffer) X(CmdCopyBufferToImage) X(CmdDraw) X(CmdDrawIndexed) X(CmdEndRenderPass) X(CmdPipelineBarrier) \
    X(CmdSetScissor) X(CmdSetViewport) X(CreateBuffer) X(CreateCommandPool) X(CreateDescriptorPool) \
    X(CreateDescriptorSetLayout) X(CreateFence) X(CreateFramebuffer) X(CreateGraphicsPipelines) X(CreateImage) \
    X(CreateImageView) X(CreatePipelineCache) X(CreatePipelineLayout) X(CreateRenderPass) \
@@ -113,6 +115,7 @@ typedef struct vk_garbage
 {
    vk_image image;
    VkDescriptorSet set;
+   vk_buffer buffer;
 } vk_garbage;
 
 /* What one sync index owns: what the frontend is handed, which it may
@@ -157,10 +160,10 @@ static struct
    VkDescriptorSetLayout layout_constants, layout_texture, layout_sampler;
    VkPipelineLayout layout;
    VkDescriptorPool descriptors;
-   VkShaderModule vs, fs, fs_motion;
+   VkShaderModule vs[RHI_SHADER_COUNT], fs, fs_motion;
    VkPipelineCache cache;
-   /* [motion][key] */
-   VkPipeline pipelines[2][RHI_KEY_COUNT];
+   /* [motion][shader][key] */
+   VkPipeline pipelines[2][RHI_SHADER_COUNT][RHI_KEY_COUNT];
    VkSampler samplers[RHI_SAMPLER_COUNT];
    VkDescriptorSet sampler_sets[RHI_SAMPLER_COUNT];
    vk_texture textures[RHI_MAX_TEXTURES];
@@ -169,6 +172,9 @@ static struct
    unsigned hole_count;
    vk_sync sync[MAX_SYNC];
    vk_target targets[MAX_SYNC];
+   /* the level's geometry, and what it is written in on its way there */
+   vk_buffer fixed_vertices, fixed_indices, fixed_staging;
+   VkDeviceSize fixed_vertex_bytes, fixed_index_bytes;
    unsigned serial, next;
    /* the frame */
    vk_sync *cur;
@@ -178,6 +184,8 @@ static struct
    VkPipeline bound_pipeline;
    VkDescriptorSet bound_texture, bound_sampler;
    unsigned bound_constants;
+   /* the vertices and indices bound: the frame's own (0) or the fixed */
+   int bound_vertices, bound_indices;
    /* retired outside a frame: the next frame takes them */
    vk_garbage *orphans;
    unsigned orphan_count;
@@ -203,7 +211,8 @@ static bool memory_allocate(const VkMemoryRequirements *req, VkMemoryPropertyFla
    return false;
 }
 
-static bool buffer_make(vk_buffer *b, VkDeviceSize size, VkBufferUsageFlags usage)
+/* @fixed: the GPU's own memory, which the CPU does not see */
+static bool buffer_make(vk_buffer *b, VkDeviceSize size, VkBufferUsageFlags usage, bool fixed)
 {
    VkBufferCreateInfo info;
    VkMemoryRequirements req;
@@ -216,6 +225,9 @@ static bool buffer_make(vk_buffer *b, VkDeviceSize size, VkBufferUsageFlags usag
    if (vk.f.CreateBuffer(vk.device, &info, NULL, &b->buffer) != VK_SUCCESS)
       return false;
    vk.f.GetBufferMemoryRequirements(vk.device, b->buffer, &req);
+   if (fixed)
+      return (memory_allocate(&req, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, &b->memory) || memory_allocate(&req, 0, &b->memory))
+         && vk.f.BindBufferMemory(vk.device, b->buffer, b->memory, 0) == VK_SUCCESS;
    if (!memory_allocate(&req, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, &b->memory)
          || vk.f.BindBufferMemory(vk.device, b->buffer, b->memory, 0) != VK_SUCCESS
          || vk.f.MapMemory(vk.device, b->memory, 0, VK_WHOLE_SIZE, 0, &b->mapped) != VK_SUCCESS)
@@ -470,12 +482,72 @@ static bool set_allocate(VkDescriptorSetLayout layout, VkDescriptorSet *out)
    return vk.f.AllocateDescriptorSets(vk.device, &info, out) == VK_SUCCESS;
 }
 
-static bool pipeline_make(bool motion, unsigned key, VkPipeline *out)
+/* What the vertex shaders read, and from where: the frame's vertices or
+ * the level's; a model's texture coordinates and its poses, by their
+ * places in the one buffer; the particles' corners, and an instance's own */
+#define VERTEX_BINDINGS 5
+#define VERTEX_ATTRIBUTES 5
+typedef struct vk_layout
+{
+   unsigned bindings, attributes;
+   VkVertexInputBindingDescription binding[VERTEX_BINDINGS];
+   VkVertexInputAttributeDescription attribute[VERTEX_ATTRIBUTES];
+} vk_layout;
+static const vk_layout vertex_layouts[RHI_SHADER_COUNT] =
+{
+   {
+      1, 3,
+      { { 0, sizeof(rhi_vertex_t), VK_VERTEX_INPUT_RATE_VERTEX } },
+      {
+         { 0, 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(rhi_vertex_t, x) },
+         { 1, 0, VK_FORMAT_R8G8B8A8_UNORM, offsetof(rhi_vertex_t, color) },
+         { 2, 0, VK_FORMAT_R32G32_SFLOAT, offsetof(rhi_vertex_t, u) }
+      }
+   },
+   {
+      1, 2,
+      { { 0, sizeof(rhi_vertex_t), VK_VERTEX_INPUT_RATE_VERTEX } },
+      {
+         { 0, 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(rhi_vertex_t, x) },
+         { 1, 0, VK_FORMAT_R32G32_SFLOAT, offsetof(rhi_vertex_t, u) }
+      }
+   },
+   {
+      5, 5,
+      {
+         { 0, 8, VK_VERTEX_INPUT_RATE_VERTEX },
+         { 1, 4, VK_VERTEX_INPUT_RATE_VERTEX },
+         { 2, 4, VK_VERTEX_INPUT_RATE_VERTEX },
+         { 3, 4, VK_VERTEX_INPUT_RATE_VERTEX },
+         { 4, 4, VK_VERTEX_INPUT_RATE_VERTEX }
+      },
+      {
+         { 0, 0, VK_FORMAT_R32G32_SFLOAT, 0 },
+         { 1, 1, VK_FORMAT_R8G8B8A8_UNORM, 0 },
+         { 2, 2, VK_FORMAT_R8G8B8A8_UNORM, 0 },
+         { 3, 3, VK_FORMAT_R8G8B8A8_UNORM, 0 },
+         { 4, 4, VK_FORMAT_R8G8B8A8_UNORM, 0 }
+      }
+   },
+   {
+      2, 3,
+      {
+         { 0, 8, VK_VERTEX_INPUT_RATE_VERTEX },
+         { 1, sizeof(rhi_particle_t), VK_VERTEX_INPUT_RATE_INSTANCE }
+      },
+      {
+         { 0, 0, VK_FORMAT_R32G32_SFLOAT, 0 },
+         { 1, 1, VK_FORMAT_R32G32B32_SFLOAT, offsetof(rhi_particle_t, x) },
+         { 2, 1, VK_FORMAT_R8G8B8A8_UNORM, offsetof(rhi_particle_t, color) }
+      }
+   }
+};
+
+static bool pipeline_make(bool motion, unsigned shader, unsigned key, VkPipeline *out)
 {
    VkGraphicsPipelineCreateInfo info;
    VkPipelineShaderStageCreateInfo stages[2];
-   VkVertexInputBindingDescription binding;
-   VkVertexInputAttributeDescription attr[3];
+   const vk_layout *layout = &vertex_layouts[shader];
    VkPipelineVertexInputStateCreateInfo vertex;
    VkPipelineInputAssemblyStateCreateInfo assembly;
    VkPipelineViewportStateCreateInfo viewport;
@@ -491,33 +563,18 @@ static bool pipeline_make(bool motion, unsigned key, VkPipeline *out)
    memset(stages, 0, sizeof(stages));
    stages[0].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
    stages[0].stage = VK_SHADER_STAGE_VERTEX_BIT;
-   stages[0].module = vk.vs;
+   stages[0].module = vk.vs[shader];
    stages[0].pName = "main";
    stages[1] = stages[0];
    stages[1].stage = VK_SHADER_STAGE_FRAGMENT_BIT;
    stages[1].module = motion ? vk.fs_motion : vk.fs;
 
-   binding.binding = 0;
-   binding.stride = sizeof(rhi_vertex_t);
-   binding.inputRate = VK_VERTEX_INPUT_RATE_VERTEX;
-   attr[0].location = 0;
-   attr[0].binding = 0;
-   attr[0].format = VK_FORMAT_R32G32B32_SFLOAT;
-   attr[0].offset = offsetof(rhi_vertex_t, x);
-   attr[1].location = 1;
-   attr[1].binding = 0;
-   attr[1].format = VK_FORMAT_R8G8B8A8_UNORM;
-   attr[1].offset = offsetof(rhi_vertex_t, color);
-   attr[2].location = 2;
-   attr[2].binding = 0;
-   attr[2].format = VK_FORMAT_R32G32_SFLOAT;
-   attr[2].offset = offsetof(rhi_vertex_t, u);
    memset(&vertex, 0, sizeof(vertex));
    vertex.sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO;
-   vertex.vertexBindingDescriptionCount = 1;
-   vertex.pVertexBindingDescriptions = &binding;
-   vertex.vertexAttributeDescriptionCount = 3;
-   vertex.pVertexAttributeDescriptions = attr;
+   vertex.vertexBindingDescriptionCount = layout->bindings;
+   vertex.pVertexBindingDescriptions = layout->binding;
+   vertex.vertexAttributeDescriptionCount = layout->attributes;
+   vertex.pVertexAttributeDescriptions = layout->attribute;
 
    memset(&assembly, 0, sizeof(assembly));
    assembly.sType = VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO;
@@ -728,14 +785,15 @@ static bool sync_make(vk_sync *s)
    alloc.commandBufferCount = 1;
    if (vk.f.AllocateCommandBuffers(vk.device, &alloc, &s->cmd) != VK_SUCCESS)
       return false;
-   if (!buffer_make(&s->vertices, (VkDeviceSize)RHI_MAX_VERTICES * sizeof(rhi_vertex_t), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT)
-         || !buffer_make(&s->indices, (VkDeviceSize)RHI_MAX_INDICES * sizeof(uint32_t), VK_BUFFER_USAGE_INDEX_BUFFER_BIT)
-         || !buffer_make(&s->constants, (VkDeviceSize)RHI_MAX_BATCHES * CONSTANT_STRIDE, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT)
+   if (!buffer_make(&s->vertices, (VkDeviceSize)RHI_MAX_VERTICES * sizeof(rhi_vertex_t), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, false)
+         || !buffer_make(&s->indices, (VkDeviceSize)RHI_MAX_INDICES * sizeof(uint32_t), VK_BUFFER_USAGE_INDEX_BUFFER_BIT, false)
+         || !buffer_make(&s->constants, (VkDeviceSize)RHI_MAX_BATCHES * CONSTANT_STRIDE + CONSTANT_RANGE,
+            VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, false)
          || !set_allocate(vk.layout_constants, &s->constants_set))
       return false;
    range.buffer = s->constants.buffer;
    range.offset = 0;
-   range.range = RHI_CONSTANT_FLOATS * sizeof(float);
+   range.range = CONSTANT_RANGE;
    memset(&write, 0, sizeof(write));
    write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
    write.dstSet = s->constants_set;
@@ -756,6 +814,7 @@ static void sync_garbage_empty(vk_sync *s)
    for (i = 0; i < s->garbage_count; i++)
    {
       image_free(&s->garbage[i].image);
+      buffer_free(&s->garbage[i].buffer);
       if (s->garbage[i].set)
          vk.f.FreeDescriptorSets(vk.device, vk.descriptors, 1, &s->garbage[i].set);
    }
@@ -814,11 +873,7 @@ static void pass_ensure(void)
    info.clearValueCount = vk.target->motion ? 3 : 2;
    info.pClearValues = clear;
    vk.f.CmdBeginRenderPass(s->cmd, &info, VK_SUBPASS_CONTENTS_INLINE);
-   {
-      VkDeviceSize zero = 0;
-      vk.f.CmdBindVertexBuffers(s->cmd, 0, 1, &s->vertices.buffer, &zero);
-      vk.f.CmdBindIndexBuffer(s->cmd, s->indices.buffer, 0, VK_INDEX_TYPE_UINT32);
-   }
+   vk.bound_vertices = vk.bound_indices = -1;
    vk.pass_open = true;
    vk.pass_begun = true;
    vk.bound_pipeline = VK_NULL_HANDLE;
@@ -997,7 +1052,7 @@ static vk_staging *staging_make(vk_sync *s, unsigned capacity)
    if (!st)
       return NULL;
    st->capacity = capacity;
-   if (!buffer_make(&st->buffer, st->capacity, VK_BUFFER_USAGE_TRANSFER_SRC_BIT))
+   if (!buffer_make(&st->buffer, st->capacity, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, false))
    {
       buffer_free(&st->buffer);
       free(st);
@@ -1099,6 +1154,7 @@ static void texture_retire(vk_texture *t)
    {
       /* frames already handed over may still draw with it: freed when
        * this frame's fence has signalled */
+      memset(&s->garbage[s->garbage_count], 0, sizeof(vk_garbage));
       s->garbage[s->garbage_count].image = t->image;
       s->garbage[s->garbage_count].set = t->set;
       s->garbage_count++;
@@ -1118,6 +1174,86 @@ static void texture_retire(vk_texture *t)
          vk.f.FreeDescriptorSets(vk.device, vk.descriptors, 1, &t->set);
    }
    memset(t, 0, sizeof(*t));
+}
+
+/* --- what stays: a level's geometry --- */
+
+/* (frames already handed over may still draw from it: freed when this
+ * frame's fence has signalled) */
+static void buffer_retire(vk_buffer *b)
+{
+   vk_sync *s = vk.cur;
+   if (!b->buffer)
+      return;
+   if (s->garbage_count < MAX_GARBAGE)
+   {
+      vk_garbage *g = &s->garbage[s->garbage_count++];
+      memset(g, 0, sizeof(*g));
+      g->buffer = *b;
+   }
+   else
+   {
+      vk.f.DeviceWaitIdle(vk.device);
+      buffer_free(b);
+   }
+   memset(b, 0, sizeof(*b));
+}
+
+static unsigned vulkan_shaders(void)
+{
+   return (1u << RHI_SHADER_WARP) | (1u << RHI_SHADER_MODEL) | (1u << RHI_SHADER_PARTICLE);
+}
+
+static bool vulkan_fixed_begin(size_t vertex_bytes, size_t indices, void **vertices, uint32_t **index)
+{
+   if (!vk.cur)
+      return false;
+   buffer_retire(&vk.fixed_vertices);
+   buffer_retire(&vk.fixed_indices);
+   buffer_free(&vk.fixed_staging);
+   vk.fixed_vertex_bytes = (vertex_bytes + 3) & ~(size_t)3;
+   vk.fixed_index_bytes = indices * sizeof(uint32_t);
+   if (!buffer_make(&vk.fixed_staging, vk.fixed_vertex_bytes + vk.fixed_index_bytes, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, false))
+   {
+      buffer_free(&vk.fixed_staging);
+      return false;
+   }
+   *vertices = vk.fixed_staging.mapped;
+   *index = (uint32_t *)(void *)((unsigned char *)vk.fixed_staging.mapped + vk.fixed_vertex_bytes);
+   return true;
+}
+
+static bool vulkan_fixed_end(void)
+{
+   VkBufferCopy copy;
+   VkMemoryBarrier b;
+   if (!vk.cur || !vk.fixed_staging.buffer)
+      return false;
+   if (!buffer_make(&vk.fixed_vertices, vk.fixed_vertex_bytes,
+            VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, true)
+         || !buffer_make(&vk.fixed_indices, vk.fixed_index_bytes,
+            VK_BUFFER_USAGE_INDEX_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, true))
+   {
+      buffer_free(&vk.fixed_vertices);
+      buffer_free(&vk.fixed_indices);
+      buffer_free(&vk.fixed_staging);
+      return false;
+   }
+   pass_close();
+   memset(&copy, 0, sizeof(copy));
+   copy.size = vk.fixed_vertex_bytes;
+   vk.f.CmdCopyBuffer(vk.cur->cmd, vk.fixed_staging.buffer, vk.fixed_vertices.buffer, 1, &copy);
+   copy.srcOffset = vk.fixed_vertex_bytes;
+   copy.size = vk.fixed_index_bytes;
+   vk.f.CmdCopyBuffer(vk.cur->cmd, vk.fixed_staging.buffer, vk.fixed_indices.buffer, 1, &copy);
+   memset(&b, 0, sizeof(b));
+   b.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER;
+   b.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+   b.dstAccessMask = VK_ACCESS_VERTEX_ATTRIBUTE_READ_BIT | VK_ACCESS_INDEX_READ_BIT;
+   vk.f.CmdPipelineBarrier(vk.cur->cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_VERTEX_INPUT_BIT, 0,
+         1, &b, 0, NULL, 0, NULL);
+   buffer_retire(&vk.fixed_staging);
+   return true;
 }
 
 static void vulkan_texture_image(unsigned slot, unsigned width, unsigned height, unsigned levels, const uint32_t *pixels)
@@ -1228,6 +1364,40 @@ static void vulkan_clear(unsigned mask, const float *color, const int *rect)
    vk.f.CmdClearAttachments(s->cmd, count, att, 1, &area);
 }
 
+/* The vertices and indices @d is drawn with, where the last one's are not
+ * the same */
+static void streams_bind(const rhi_draw_t *d)
+{
+   vk_sync *s = vk.cur;
+   VkBuffer buffers[VERTEX_BINDINGS];
+   VkDeviceSize offsets[VERTEX_BINDINGS];
+   unsigned i;
+   if (d->shader == RHI_SHADER_MODEL || d->shader == RHI_SHADER_PARTICLE)
+   {
+      const unsigned count = vertex_layouts[d->shader].bindings;
+      for (i = 0; i < count; i++)
+      {
+         buffers[i] = i && d->shader == RHI_SHADER_PARTICLE ? s->vertices.buffer : vk.fixed_vertices.buffer;
+         offsets[i] = d->streams[i];
+      }
+      vk.f.CmdBindVertexBuffers(s->cmd, 0, count, buffers, offsets);
+      vk.bound_vertices = -1;
+   }
+   else if (vk.bound_vertices != d->fixed)
+   {
+      buffers[0] = d->fixed ? vk.fixed_vertices.buffer : s->vertices.buffer;
+      offsets[0] = 0;
+      vk.f.CmdBindVertexBuffers(s->cmd, 0, 1, buffers, offsets);
+      vk.bound_vertices = d->fixed;
+   }
+   i = d->shader == RHI_SHADER_MODEL;
+   if (d->shader != RHI_SHADER_PARTICLE && vk.bound_indices != (int)i)
+   {
+      vk.f.CmdBindIndexBuffer(s->cmd, i ? vk.fixed_indices.buffer : s->indices.buffer, 0, VK_INDEX_TYPE_UINT32);
+      vk.bound_indices = (int)i;
+   }
+}
+
 static void vulkan_draw(const rhi_draw_t *d)
 {
    vk_sync *s = vk.cur;
@@ -1241,7 +1411,7 @@ static void vulkan_draw(const rhi_draw_t *d)
    t = &vk.textures[d->texture];
    if (!t->set)
       t = &vk.textures[RHI_TEX_WHITE];
-   pipeline = vk.pipelines[vk.target->motion ? 1 : 0][d->key & (RHI_KEY_COUNT - 1)];
+   pipeline = vk.pipelines[vk.target->motion ? 1 : 0][d->shader][d->key & (RHI_KEY_COUNT - 1)];
    if (!t->set || !pipeline || d->scissor[2] <= 0 || d->scissor[3] <= 0)
       return;
    pass_ensure();
@@ -1265,6 +1435,8 @@ static void vulkan_draw(const rhi_draw_t *d)
 
    offset = vk.draws * CONSTANT_STRIDE;
    memcpy((unsigned char *)s->constants.mapped + offset, d->constants, sizeof(d->constants));
+   if (d->more_rows)
+      memcpy((unsigned char *)s->constants.mapped + offset + sizeof(d->constants), d->more, d->more_rows * 4 * sizeof(float));
    vk.f.CmdBindDescriptorSets(s->cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, vk.layout, 0, 1, &s->constants_set, 1, &offset);
    if (t->set != vk.bound_texture)
    {
@@ -1276,15 +1448,19 @@ static void vulkan_draw(const rhi_draw_t *d)
       vk.f.CmdBindDescriptorSets(s->cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, vk.layout, 2, 1, &vk.sampler_sets[d->sampler], 0, NULL);
       vk.bound_sampler = vk.sampler_sets[d->sampler];
    }
-   vk.f.CmdDrawIndexed(s->cmd, d->index_count, 1, d->first_index, 0, 0);
-   vk.draws++;
+   streams_bind(d);
+   if (d->shader == RHI_SHADER_PARTICLE)
+      vk.f.CmdDraw(s->cmd, d->vertex_count, d->instances, 0, 0);
+   else
+      vk.f.CmdDrawIndexed(s->cmd, d->index_count, 1, d->first_index, 0, 0);
+   vk.draws += (unsigned)((sizeof(d->constants) + d->more_rows * 4 * sizeof(float) + CONSTANT_STRIDE - 1) / CONSTANT_STRIDE);
 }
 
 /* --- the context --- */
 
 static void vulkan_destroy(void)
 {
-   unsigned i, m;
+   unsigned i, m, k;
    if (!vk.device)
    {
       memset(&vk, 0, sizeof(vk));
@@ -1303,17 +1479,22 @@ static void vulkan_destroy(void)
       image_free(&vk.orphans[i].image);
    free(vk.orphans);
    pool_free();
+   buffer_free(&vk.fixed_vertices);
+   buffer_free(&vk.fixed_indices);
+   buffer_free(&vk.fixed_staging);
    for (m = 0; m < 2; m++)
-      for (i = 0; i < RHI_KEY_COUNT; i++)
-         if (vk.pipelines[m][i])
-            vk.f.DestroyPipeline(vk.device, vk.pipelines[m][i], NULL);
+      for (k = 0; k < RHI_SHADER_COUNT; k++)
+         for (i = 0; i < RHI_KEY_COUNT; i++)
+            if (vk.pipelines[m][k][i])
+               vk.f.DestroyPipeline(vk.device, vk.pipelines[m][k][i], NULL);
    for (i = 0; i < RHI_SAMPLER_COUNT; i++)
       if (vk.samplers[i])
          vk.f.DestroySampler(vk.device, vk.samplers[i], NULL);
    if (vk.cache)
       vk.f.DestroyPipelineCache(vk.device, vk.cache, NULL);
-   if (vk.vs)
-      vk.f.DestroyShaderModule(vk.device, vk.vs, NULL);
+   for (i = 0; i < RHI_SHADER_COUNT; i++)
+      if (vk.vs[i])
+         vk.f.DestroyShaderModule(vk.device, vk.vs[i], NULL);
    if (vk.fs)
       vk.f.DestroyShaderModule(vk.device, vk.fs, NULL);
    if (vk.fs_motion)
@@ -1356,7 +1537,7 @@ static bool vulkan_make(void)
    VkDescriptorSetLayout layouts[3];
    VkPipelineLayoutCreateInfo layout;
    VkPipelineCacheCreateInfo cache;
-   unsigned i, m, n;
+   unsigned i, m, n, k;
 
    vk.orphans = (vk_garbage *)calloc(MAX_GARBAGE, sizeof(vk_garbage));
    if (!vk.orphans)
@@ -1426,7 +1607,10 @@ static bool vulkan_make(void)
       vk.f.UpdateDescriptorSets(vk.device, 1, &write, 0, NULL);
    }
 
-   if (!module_make(q2_vs_spv, sizeof(q2_vs_spv), &vk.vs) || !module_make(q2_fs_spv, sizeof(q2_fs_spv), &vk.fs)
+   if (!module_make(q2_vs_warp_spv, sizeof(q2_vs_warp_spv), &vk.vs[RHI_SHADER_WARP])
+         || !module_make(q2_vs_model_spv, sizeof(q2_vs_model_spv), &vk.vs[RHI_SHADER_MODEL])
+         || !module_make(q2_vs_particle_spv, sizeof(q2_vs_particle_spv), &vk.vs[RHI_SHADER_PARTICLE])
+         || !module_make(q2_vs_spv, sizeof(q2_vs_spv), &vk.vs[RHI_SHADER_BASE]) || !module_make(q2_fs_spv, sizeof(q2_fs_spv), &vk.fs)
          || !module_make(q2_fs_motion_spv, sizeof(q2_fs_motion_spv), &vk.fs_motion))
       return false;
    memset(&cache, 0, sizeof(cache));
@@ -1435,9 +1619,10 @@ static bool vulkan_make(void)
       return false;
    /* every pipeline a frame can ask for, before the first frame */
    for (m = 0; m < 2; m++)
-      for (i = 0; i < RHI_KEY_COUNT; i++)
-         if (RHI_KEY_VALID(i) && !pipeline_make(m != 0, i, &vk.pipelines[m][i]))
-            return false;
+      for (k = 0; k < RHI_SHADER_COUNT; k++)
+         for (i = 0; i < RHI_KEY_COUNT; i++)
+            if (RHI_SHADER_KEY_VALID(k, i) && !pipeline_make(m != 0, k, i, &vk.pipelines[m][k][i]))
+               return false;
    /* ...and what frames are recorded with: one for each sync index the
     * frontend has, and one more for a frame begun before the last of
     * those is back */
@@ -1514,7 +1699,11 @@ const rhi_backend_t rhi_backend_vulkan =
    vulkan_texture_sub,
    vulkan_texture_free,
    vulkan_clear,
-   vulkan_draw
+   vulkan_draw,
+   NULL,
+   vulkan_shaders,
+   vulkan_fixed_begin,
+   vulkan_fixed_end
 };
 
 #endif

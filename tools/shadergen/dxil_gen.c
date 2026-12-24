@@ -3,6 +3,7 @@
  * runtime reads beside it (signatures, pipeline state validation), for
  * shader model 6.0. See shadergen.c for what they compute. */
 #include "shadergen.h"
+#include "vertex_ir.h"
 
 /* --- the bitstream --- */
 
@@ -119,17 +120,19 @@ typedef struct function
 } function;
 
 static int pass;
+/* which vertex shader (vertex_ir.h) */
+static int vertex_kind;
 static unsigned type_count, type_total;
-static constant pool[64];
+static constant pool[160];
 static unsigned pool_count, pool_total;
-static function functions[8];
+static function functions[12];
 static unsigned function_count;
 static unsigned md_count;
 static unsigned value_next;
 
 /* types every shader has, by the order they are made in */
 static unsigned t_void, t_float, t_i32, t_i8, t_i1, t_md, t_i8p, t_handle, t_cbret, t_resret;
-static unsigned t_fn_main, t_fn_main_p, t_fn_load, t_fn_store, t_fn_handle, t_fn_cbload, t_fn_sample, t_fn_discard, t_fn_dot4;
+static unsigned t_fn_main, t_fn_main_p, t_fn_load, t_fn_store, t_fn_handle, t_fn_cbload, t_fn_sample, t_fn_discard, t_fn_dot4, t_fn_unary, t_fn_binary;
 static unsigned t_v4, t_arr, t_cb, t_cb_p, t_sampler, t_sampler_p, t_mips, t_tex, t_tex_p;
 
 static unsigned type(unsigned code, unsigned count, ...)
@@ -185,7 +188,7 @@ static void types(int pixel)
    t_fn_handle = type(21, 7, UL(0), UL(t_handle), UL(t_i32), UL(t_i8), UL(t_i32), UL(t_i32), UL(t_i1));
    t_fn_cbload = type(21, 5, UL(0), UL(t_cbret), UL(t_i32), UL(t_handle), UL(t_i32));
    t_v4 = type(12, 2, UL(4), UL(t_float));
-   t_arr = type(11, 2, UL(10), UL(t_v4));
+   t_arr = type(11, 2, UL(vertex_rows[pixel ? VERTEX_BASE : vertex_kind]), UL(t_v4));
    t_cb = type_struct("cb", 1, UL(t_arr));
    t_cb_p = type(8, 2, UL(t_cb), UL(0));
    if (pixel)
@@ -201,8 +204,15 @@ static void types(int pixel)
       t_tex_p = type(8, 2, UL(t_tex), UL(0));
    }
    else
+   {
       t_fn_dot4 = type(21, 11, UL(0), UL(t_float), UL(t_i32), UL(t_float), UL(t_float), UL(t_float), UL(t_float),
             UL(t_float), UL(t_float), UL(t_float), UL(t_float));
+      if (vertex_kind == VERTEX_MODEL || vertex_kind == VERTEX_WARP)
+      {
+         t_fn_unary = type(21, 4, UL(0), UL(t_float), UL(t_i32), UL(t_float));
+         t_fn_binary = type(21, 5, UL(0), UL(t_float), UL(t_i32), UL(t_float), UL(t_float));
+      }
+   }
 }
 
 /* the value id of a constant: the same in both passes, as both ask for
@@ -362,7 +372,7 @@ static unsigned binop(unsigned opcode, unsigned a, unsigned b)
 
 /* --- the two shaders --- */
 
-static unsigned f_main, f_load, f_store, f_handle, f_cbload, f_sample, f_discard, f_dot4;
+static unsigned f_main, f_load, f_store, f_handle, f_cbload, f_sample, f_discard, f_dot4, f_unary, f_binary;
 
 static const sig_element sig_vertex[3] =
 {
@@ -370,6 +380,9 @@ static const sig_element sig_vertex[3] =
    { "COLOR", 0, 0, 0, 4, 0 },
    { "TEXCOORD", 0, 0, 0, 2, 0 }
 };
+/* the vertex shader's: those, or a kind's own */
+static sig_element sig_inputs[5];
+static unsigned sig_input_count;
 static const sig_element sig_between[5] =
 {
    { "SV_Position", 0, 3, 4, 4, 1 },
@@ -435,6 +448,69 @@ static void body_vertex(void)
    store(4, 0, d[4]);
    store(4, 1, d[5]);
    store(4, 2, d[7]);
+}
+
+/* A shader of vertex_ir.c's */
+static void body_vertex_kind(void)
+{
+   static ir_op ops[IR_MAX_OPS];
+   static unsigned v[IR_MAX_OPS];
+   const ir_input *inputs;
+   unsigned input_count, count = vertex_ir(vertex_kind, ops, &inputs, &input_count);
+   unsigned h, i, k, r, c[4];
+   h = call(f_handle, 5, c_i32(57), c_i8(2), c_i32(0), c_i32(0), c_false());
+   for (i = 0; i < count; i++)
+   {
+      const ir_op *o = &ops[i];
+      switch (o->op)
+      {
+         case IR_INPUT:  v[i] = load(o->a, o->b); break;
+         case IR_NUMBER: v[i] = c_float(o->f); break;
+         case IR_CONST:
+         case IR_TABLE:
+            if (o->op == IR_CONST)
+               r = c_i32(o->a);
+            else
+            {
+               unsigned base = c_i32(TABLE_ROW);
+               /* cast: fptosi */
+               if (pass)
+                  rec(3, 3, UL(value_next - v[o->a]), UL(t_i32), UL(4));
+               r = value_next++;
+               r = binop(BIN_ADD, r, base);
+            }
+            r = call(f_cbload, 3, c_i32(59), h, r);
+            v[i] = extract(r, o->b);
+            break;
+         case IR_ADD:   v[i] = binop(BIN_ADD, v[o->a], v[o->b]); break;
+         case IR_SUB:   v[i] = binop(BIN_SUB, v[o->a], v[o->b]); break;
+         case IR_MUL:   v[i] = binop(BIN_MUL, v[o->a], v[o->b]); break;
+         case IR_MAX:   v[i] = call(f_binary, 3, c_i32(35), v[o->a], v[o->b]); break;
+         case IR_FLOOR: v[i] = call(f_unary, 2, c_i32(27), v[o->a]); break;
+         case IR_ABS:   v[i] = call(f_unary, 2, c_i32(6), v[o->a]); break;
+         case IR_LESS:
+            k = c_float(0.0f);
+            /* fcmp olt, select */
+            if (pass)
+               rec(28, 3, UL(value_next - v[o->a]), UL(value_next - k), UL(4));
+            r = value_next++;
+            if (pass)
+               rec(29, 3, UL(value_next - v[o->b]), UL(value_next - v[o->c]), UL(value_next - r));
+            v[i] = value_next++;
+            break;
+         case IR_ROW:
+            r = call(f_cbload, 3, c_i32(59), h, c_i32(o->d));
+            for (k = 0; k < 4; k++)
+               c[k] = extract(r, k);
+            v[i] = call(f_dot4, 9, c_i32(56), c[0], c[1], c[2], c[3], v[o->a], v[o->b], v[o->c], c_float(1.0f));
+            break;
+         case IR_OUTPUT:
+            store(o->a, o->b, v[o->c]);
+            break;
+         default:
+            break;
+      }
+   }
 }
 
 static void body_pixel(int motion)
@@ -510,7 +586,7 @@ static void metadata(int pixel, int motion)
    }
    {
       unsigned id = md_i32(0), sym = md_value(t_cb_p, constant_id(t_cb_p, K_UNDEF, 0)), name = md_string("cb");
-      unsigned space = md_i32(0), lower = md_i32(0), range = md_i32(1), size = md_i32(160);
+      unsigned space = md_i32(0), lower = md_i32(0), range = md_i32(1), size = md_i32(16 * vertex_rows[pixel ? VERTEX_BASE : vertex_kind]);
       cb_list = md_node(1, UL(md_node(8, UL(id), UL(sym), UL(name), UL(space), UL(lower), UL(range), UL(size), UL(0))));
    }
    if (pixel)
@@ -537,7 +613,7 @@ static void metadata(int pixel, int motion)
    }
    else
    {
-      in = md_signature(sig_vertex, 3);
+      in = md_signature(sig_inputs, sig_input_count);
       os = md_signature(sig_between, 5);
    }
    sigs = md_node(3, UL(in), UL(os), UL(0));
@@ -566,7 +642,15 @@ static void declarations(int pixel)
       f_discard = declare("dx.op.discard", t_fn_discard, A_NOUNWIND);
    }
    else
+   {
       f_dot4 = declare("dx.op.dot4.f32", t_fn_dot4, A_READNONE);
+      /* (those with a table) */
+      if (vertex_kind == VERTEX_MODEL || vertex_kind == VERTEX_WARP)
+      {
+         f_unary = declare("dx.op.unary.f32", t_fn_unary, A_READNONE);
+         f_binary = declare("dx.op.binary.f32", t_fn_binary, A_READNONE);
+      }
+   }
 }
 
 static unsigned module(unsigned char *out, int pixel, int motion)
@@ -651,6 +735,8 @@ static unsigned module(unsigned char *out, int pixel, int motion)
       value_next = function_count + pool_total;
       if (pixel)
          body_pixel(motion);
+      else if (vertex_kind != VERTEX_BASE)
+         body_vertex_kind();
       else
          body_vertex();
       rec(10, 0);
@@ -743,7 +829,7 @@ static void signature(const char *fourcc, const sig_element *e, unsigned count, 
 
 static unsigned container(unsigned char *out, int pixel, int motion)
 {
-   static unsigned char bitcode[16384];
+   static unsigned char bitcode[32768];
    unsigned char *part[5], *start;
    unsigned size = module(bitcode, pixel, motion), i;
    cp = out;
@@ -764,7 +850,7 @@ static unsigned container(unsigned char *out, int pixel, int motion)
    if (pixel)
       signature("ISG1", sig_between, 5, 0);
    else
-      signature("ISG1", sig_vertex, 3, 0);
+      signature("ISG1", sig_inputs, sig_input_count, 0);
    part[2] = cp;
    if (pixel)
       signature("OSG1", sig_target, motion ? 3 : 1, 1);
@@ -820,5 +906,29 @@ static unsigned container(unsigned char *out, int pixel, int motion)
    return size;
 }
 
-unsigned dxil_vertex(unsigned char *out) { return container(out, 0, 0); }
+unsigned dxil_vertex(unsigned char *out)
+{
+   vertex_kind = VERTEX_BASE;
+   memcpy(sig_inputs, sig_vertex, sizeof(sig_vertex));
+   sig_input_count = 3;
+   return container(out, 0, 0);
+}
+
+unsigned dxil_vertex_kind(unsigned char *out, int kind)
+{
+   static ir_op ops[IR_MAX_OPS];
+   const ir_input *inputs;
+   unsigned i;
+   vertex_ir(kind, ops, &inputs, &sig_input_count);
+   vertex_kind = kind;
+   memset(sig_inputs, 0, sizeof(sig_inputs));
+   for (i = 0; i < sig_input_count; i++)
+   {
+      sig_inputs[i].name = inputs[i].name;
+      sig_inputs[i].index = inputs[i].index;
+      sig_inputs[i].cols = inputs[i].columns;
+   }
+   return container(out, 0, 0);
+}
+
 unsigned dxil_pixel(unsigned char *out, int motion) { return container(out, 1, motion); }

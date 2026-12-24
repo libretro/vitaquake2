@@ -21,6 +21,7 @@
 
 #include "../../ref_gl/rhi/rhi.h"
 #include "scene.h"
+#define MOTION_POSES
 #include "motion_check.h"
 
 #define SYNC_COUNT 3
@@ -122,6 +123,14 @@ static VKAPI_ATTR VkResult VKAPI_CALL h_AllocateCommandBuffers(VkDevice d, const
 static VKAPI_ATTR VkResult VKAPI_CALL h_QueueSubmit(VkQueue q, uint32_t count, const VkSubmitInfo *submits, VkFence fence)
 {
    uint32_t i, j;
+   /* (RHITEST_NODRAW: nothing is drawn, for a profile of the core's own
+    * share of a frame where the "GPU" is the same processor) */
+   if (getenv("RHITEST_NODRAW") && count == 1)
+   {
+      VkSubmitInfo none = submits[0];
+      none.commandBufferCount = 0;
+      return D(QueueSubmit)(q, 1, &none, fence);
+   }
    if (!skip_frames && !stalled())
    {
       held_release();
@@ -250,6 +259,13 @@ static void frame_shown(void)
    sync_index = (sync_index + 1) % SYNC_COUNT;
 }
 
+/* RHITEST_POSED: a core drawing for an upscaler, whose models are followed
+ * from the last frame but one to the last by their motion vectors */
+static unsigned posed_from;
+static unsigned char *posed_before;
+static float posed_jitter[2];
+static void *read_back(VkImage image, VkImageLayout layout, VkImageAspectFlags aspect, unsigned bytes_per_pixel);
+
 /* A frame's time passes: at a frontend that shows every frame the GPU
  * has done its work by the next - a core that draws only what the GPU
  * has room for would otherwise outrun the software one here; one that
@@ -262,6 +278,12 @@ static void run_done(void)
       return;
    held_release();
    D(QueueWaitIdle)(queue);
+   if (posed_from && core_runs == posed_from)
+   {
+      posed_jitter[0] = last_inputs.jitter_x;
+      posed_jitter[1] = last_inputs.jitter_y;
+      posed_before = (unsigned char *)read_back(last_image.create_info.image, last_image.image_layout, VK_IMAGE_ASPECT_COLOR_BIT, 4);
+   }
 }
 
 static void queue_idle(void)
@@ -491,6 +513,8 @@ int main(int argc, char **argv)
 
    if (core_mode)
    {
+      if (getenv("RHITEST_POSED") && want_upscaler)
+         posed_from = (unsigned)frames - 1;
       if (core_run("host_vulkan", argv[4], argv[5], frames, environment, queue_idle) || !last_image.create_info.image)
          return 1;
       picture = (unsigned char *)read_back(last_image.create_info.image, last_image.image_layout, VK_IMAGE_ASPECT_COLOR_BIT, 4);
@@ -500,6 +524,14 @@ int main(int argc, char **argv)
       {
          fprintf(stderr, "host_vulkan: the core did not draw for the upscaler\n");
          fails++;
+      }
+      if (posed_before && have_inputs)
+      {
+         unsigned short *motion = (unsigned short *)read_back((VkImage)last_inputs.motion_vectors.image,
+               (VkImageLayout)last_inputs.motion_vectors.state, VK_IMAGE_ASPECT_COLOR_BIT, 4);
+         fails += motion_check_poses("host_vulkan", picture, posed_before, motion, last_inputs.mv_scale_x, last_inputs.mv_scale_y,
+               posed_jitter[0] - last_inputs.jitter_x, posed_jitter[1] - last_inputs.jitter_y, frame_width, frame_height);
+         free(motion);
       }
       if (want_upscaler != core_resolution_hidden)
       {

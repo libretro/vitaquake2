@@ -295,6 +295,7 @@ void GL_TexEnv( GLenum mode )
 {
 	if ( mode != gl_texenv_modes[gl_state.currenttmu] )
 	{
+		GL_GpuFlush ();
 		qglTexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, mode);
 		gl_texenv_modes[gl_state.currenttmu] = mode;
 	}
@@ -311,6 +312,7 @@ void GL_ContextRestored( void )
 	gl_texenv_modes[0] = gl_texenv_modes[1] = -1;
 	gl_state.currenttextures[0] = gl_state.currenttextures[1] = -1;
 	GL_SetDefaultState();
+	GL_GpuBuild ();
 }
 
 extern	image_t	*refgl_draw_chars;
@@ -321,6 +323,7 @@ void GL_Bind (int texnum)
       texnum = refgl_draw_chars->texnum;
    if ( gl_state.currenttextures[gl_state.currenttmu] == texnum)
       return;
+   GL_GpuFlush ();
    gl_state.currenttextures[gl_state.currenttmu] = texnum;
    qglBindTexture (GL_TEXTURE_2D, texnum);
 }

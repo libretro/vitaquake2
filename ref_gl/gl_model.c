@@ -1404,6 +1404,7 @@ void R_BeginRegistration (char *model)
 
 	refgl_registration_sequence++;
 	R_ImageForgetMissing ();
+	R_ForgetLightPoints ();
 	r_oldviewcluster = -1;		/* force markleafs */
 
 	Mod_InitWalSizeList ();
@@ -1502,6 +1503,13 @@ void R_EndRegistration (void)
 	}
 
 	GL_FreeUnusedImages ();
+	GL_GpuBuild ();
+}
+
+int Mod_Known (model_t **models)
+{
+	*models = mod_known;
+	return mod_numknown;
 }
 
 
@@ -1528,6 +1536,7 @@ void Mod_FreeAll (void)
 {
 	int		i;
 
+	R_ForgetLightPoints ();
 	for (i=0 ; i<mod_numknown ; i++)
 	{
 		if (mod_known[i].extradatasize)

@@ -1,6 +1,7 @@
 /* The Vulkan renderer's two shaders, written out as SPIR-V words. See
  * shadergen.c for what they compute. */
 #include "shadergen.h"
+#include "vertex_ir.h"
 
 enum
 {
@@ -13,6 +14,7 @@ enum
    SpvOpCompositeConstruct = 80, SpvOpCompositeExtract = 81, SpvOpSampledImage = 86,
    SpvOpImageSampleImplicitLod = 87, SpvOpFAdd = 129, SpvOpFSub = 131, SpvOpFMul = 133, SpvOpFDiv = 136,
    SpvOpDot = 148, SpvOpFOrdLessThanEqual = 188, SpvOpSelectionMerge = 247, SpvOpLabel = 248,
+   SpvOpExtInst = 12, SpvOpConvertFToS = 110, SpvOpIAdd = 128, SpvOpSelect = 169, SpvOpFOrdLessThan = 184,
    SpvOpBranchConditional = 250, SpvOpKill = 252, SpvOpReturn = 253
 };
 enum { DecBlock = 2, DecArrayStride = 6, DecBuiltIn = 11, DecLocation = 30, DecBinding = 33, DecDescriptorSet = 34, DecOffset = 35 };
@@ -58,6 +60,8 @@ static uint32_t fbits(float f)
    memcpy(&u, &f, 4);
    return u;
 }
+
+enum { GlslFAbs = 4, GlslFloor = 8, GlslFMax = 40 };
 
 typedef struct common_ids
 {
@@ -371,6 +375,197 @@ unsigned spirv_fragment(uint32_t *out, int motion)
          op(SpvOpCompositeConstruct, 6, c.t_v4, mv, mx, my, bias, alpha);
       }
       op(SpvOpStore, 2, o1, mv);
+   }
+   op(SpvOpReturn, 0);
+   op(SpvOpFunctionEnd, 0);
+   w[3] = next_id;
+   return n;
+}
+
+static unsigned glsl(unsigned set, unsigned type, unsigned what, unsigned args, unsigned a, unsigned b)
+{
+   unsigned r = id();
+   if (args == 1)
+      op(SpvOpExtInst, 5, type, r, set, what, a);
+   else
+      op(SpvOpExtInst, 6, type, r, set, what, a, b);
+   return r;
+}
+
+/* A shader of vertex_ir.c's */
+unsigned spirv_vertex_kind(uint32_t *out, int kind)
+{
+   static ir_op ops[IR_MAX_OPS];
+   static unsigned v[IR_MAX_OPS];
+   static const unsigned columns[5] = { 4, 2, 4, 3, 3 };
+   const ir_input *inputs;
+   unsigned input_count, count = vertex_ir(kind, ops, &inputs, &input_count);
+   unsigned t_void, t_fn, t_float, t_vec[5], t_int, t_uint, t_bool, t_arr, t_block, t_pv;
+   unsigned p_block, p_float, p_pv, p_in[5], p_out[5], c_rows, c_ints[96], c_floats[32], cb, set, main_fn;
+   unsigned v_in[5], v_out[5], loaded[5], iface[10], parts[5][4];
+   float floats[32];
+   unsigned float_count = 0, i, k, n_iface = 0;
+   uint32_t pre[2];
+
+   w = out;
+   n = 0;
+   next_id = 1;
+   w[n++] = 0x07230203;
+   w[n++] = 0x00010000;
+   w[n++] = 0;
+   w[n++] = 0;
+   w[n++] = 0;
+   t_void = id(); t_fn = id(); t_float = id(); t_int = id(); t_uint = id(); t_bool = id();
+   for (i = 2; i < 5; i++)
+      t_vec[i] = id();
+   t_arr = id(); t_block = id(); t_pv = id(); p_block = id(); p_float = id(); p_pv = id();
+   for (i = 2; i < 5; i++)
+   {
+      p_in[i] = id();
+      p_out[i] = id();
+   }
+   c_rows = id(); cb = id(); set = id(); main_fn = id();
+   for (i = 0; i < vertex_rows[kind]; i++)
+      c_ints[i] = id();
+   for (i = 0; i < count; i++)
+      if (ops[i].op == IR_NUMBER)
+      {
+         floats[float_count] = ops[i].f;
+         v[i] = c_floats[float_count++] = id();
+      }
+   floats[float_count] = 1.0f;
+   c_floats[float_count] = id();
+   floats[float_count + 1] = 0.0f;
+   c_floats[float_count + 1] = id();
+   for (i = 0; i < input_count; i++)
+      iface[n_iface++] = v_in[i] = id();
+   for (i = 0; i < 5; i++)
+      iface[n_iface++] = v_out[i] = id();
+
+   op(SpvOpCapability, 1, 1 /* Shader */);
+   pre[0] = set;
+   op_named(SpvOpExtInstImport, 1, pre, "GLSL.std.450", 0, NULL);
+   op(SpvOpMemoryModel, 2, 0, 1);
+   pre[0] = 0; /* Vertex */
+   pre[1] = main_fn;
+   op_named(SpvOpEntryPoint, 2, pre, "main", n_iface, iface);
+   op(SpvOpDecorate, 3, t_arr, DecArrayStride, 16);
+   op(SpvOpDecorate, 2, t_block, DecBlock);
+   op(SpvOpMemberDecorate, 4, t_block, 0, DecOffset, 0);
+   op(SpvOpDecorate, 3, cb, DecDescriptorSet, 0);
+   op(SpvOpDecorate, 3, cb, DecBinding, 0);
+   op(SpvOpDecorate, 2, t_pv, DecBlock);
+   op(SpvOpMemberDecorate, 4, t_pv, 0, DecBuiltIn, 0 /* Position */);
+   for (i = 0; i < input_count; i++)
+      op(SpvOpDecorate, 3, v_in[i], DecLocation, i);
+   for (i = 1; i < 5; i++)
+      op(SpvOpDecorate, 3, v_out[i], DecLocation, i - 1);
+
+   op(SpvOpTypeVoid, 1, t_void);
+   op(SpvOpTypeFunction, 2, t_fn, t_void);
+   op(SpvOpTypeFloat, 2, t_float, 32);
+   op(SpvOpTypeInt, 3, t_int, 32, 1);
+   op(SpvOpTypeInt, 3, t_uint, 32, 0);
+   op(SpvOpTypeBool, 1, t_bool);
+   for (i = 2; i < 5; i++)
+      op(SpvOpTypeVector, 3, t_vec[i], t_float, i);
+   op(SpvOpConstant, 3, t_uint, c_rows, vertex_rows[kind]);
+   op(SpvOpTypeArray, 3, t_arr, t_vec[4], c_rows);
+   op(SpvOpTypeStruct, 2, t_block, t_arr);
+   op(SpvOpTypeStruct, 2, t_pv, t_vec[4]);
+   op(SpvOpTypePointer, 3, p_block, ScUniform, t_block);
+   op(SpvOpTypePointer, 3, p_float, ScUniform, t_vec[4]);
+   op(SpvOpTypePointer, 3, p_pv, ScOutput, t_pv);
+   for (i = 2; i < 5; i++)
+   {
+      op(SpvOpTypePointer, 3, p_in[i], ScInput, t_vec[i]);
+      op(SpvOpTypePointer, 3, p_out[i], ScOutput, t_vec[i]);
+   }
+   for (i = 0; i < vertex_rows[kind]; i++)
+      op(SpvOpConstant, 3, t_int, c_ints[i], i);
+   for (i = 0; i <= float_count + 1; i++)
+      op(SpvOpConstant, 3, t_float, c_floats[i], fbits(floats[i]));
+   op(SpvOpVariable, 3, p_block, cb, ScUniform);
+   for (i = 0; i < input_count; i++)
+      op(SpvOpVariable, 3, p_in[inputs[i].columns], v_in[i], ScInput);
+   op(SpvOpVariable, 3, p_pv, v_out[0], ScOutput);
+   for (i = 1; i < 5; i++)
+      op(SpvOpVariable, 3, p_out[columns[i]], v_out[i], ScOutput);
+
+   op(SpvOpFunction, 4, t_void, main_fn, 0, t_fn);
+   op(SpvOpLabel, 1, id());
+   for (i = 0; i < input_count; i++)
+   {
+      loaded[i] = id();
+      op(SpvOpLoad, 3, t_vec[inputs[i].columns], loaded[i], v_in[i]);
+   }
+   for (i = 0; i < count; i++)
+   {
+      const ir_op *o = &ops[i];
+      unsigned p, r, q;
+      switch (o->op)
+      {
+         case IR_INPUT:
+            v[i] = extract(t_float, loaded[o->a], o->b);
+            break;
+         case IR_CONST:
+         case IR_TABLE:
+            if (o->op == IR_CONST)
+               q = c_ints[o->a];
+            else
+            {
+               r = id();
+               op(SpvOpConvertFToS, 3, t_int, r, v[o->a]);
+               q = binop(SpvOpIAdd, t_int, r, c_ints[TABLE_ROW]);
+            }
+            p = id();
+            op(SpvOpAccessChain, 5, p_float, p, cb, c_ints[0], q);
+            r = id();
+            op(SpvOpLoad, 3, t_vec[4], r, p);
+            v[i] = extract(t_float, r, o->b);
+            break;
+         case IR_ADD:   v[i] = binop(SpvOpFAdd, t_float, v[o->a], v[o->b]); break;
+         case IR_SUB:   v[i] = binop(SpvOpFSub, t_float, v[o->a], v[o->b]); break;
+         case IR_MUL:   v[i] = binop(SpvOpFMul, t_float, v[o->a], v[o->b]); break;
+         case IR_MAX:   v[i] = glsl(set, t_float, GlslFMax, 2, v[o->a], v[o->b]); break;
+         case IR_FLOOR: v[i] = glsl(set, t_float, GlslFloor, 1, v[o->a], 0); break;
+         case IR_ABS:   v[i] = glsl(set, t_float, GlslFAbs, 1, v[o->a], 0); break;
+         case IR_LESS:
+            p = id();
+            op(SpvOpFOrdLessThan, 4, t_bool, p, v[o->a], c_floats[float_count + 1]);
+            v[i] = id();
+            op(SpvOpSelect, 5, t_float, v[i], p, v[o->b], v[o->c]);
+            break;
+         case IR_ROW:
+            p = id();
+            op(SpvOpCompositeConstruct, 6, t_vec[4], p, v[o->a], v[o->b], v[o->c], c_floats[float_count]);
+            q = id();
+            op(SpvOpAccessChain, 5, p_float, q, cb, c_ints[0], c_ints[o->d]);
+            r = id();
+            op(SpvOpLoad, 3, t_vec[4], r, q);
+            v[i] = binop(SpvOpDot, t_float, r, p);
+            break;
+         case IR_OUTPUT:
+            parts[o->a][o->b] = v[o->c];
+            break;
+         default:
+            break;
+      }
+   }
+   for (i = 0; i < 5; i++)
+   {
+      unsigned whole = id(), at = v_out[i];
+      w[n++] = ((3 + columns[i]) << 16) | SpvOpCompositeConstruct;
+      w[n++] = t_vec[columns[i]];
+      w[n++] = whole;
+      for (k = 0; k < columns[i]; k++)
+         w[n++] = parts[i][k];
+      if (!i)
+      {
+         at = id();
+         op(SpvOpAccessChain, 4, p_out[4], at, v_out[0], c_ints[0]);
+      }
+      op(SpvOpStore, 2, at, whole);
    }
    op(SpvOpReturn, 0);
    op(SpvOpFunctionEnd, 0);

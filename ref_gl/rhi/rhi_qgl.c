@@ -37,6 +37,10 @@ typedef struct rhi_entity_state
    unsigned stamp;
    float now[16];
    float before[16];
+   /* the poses it was drawn in, as a model */
+   unsigned model_stamp, model;
+   unsigned pose_now[2], pose_before[2];
+   float rows_now[12], rows_before[12];
 } rhi_entity_state_t;
 
 static const rhi_backend_t *backend;
@@ -93,6 +97,16 @@ static rhi_draw_t batch;
 static bool batch_open;
 static bool state_dirty;
 static unsigned dropped;
+/* what is kept on the GPU: a bit for each shader that draws it */
+static unsigned fixed_shaders;
+static float batch_more[RHI_MORE_ROWS * 4];
+
+/* --- what of it the CPU wrote, said when the context goes --- */
+static retro_log_printf_t rhi_log;
+static struct
+{
+   uint64_t frames, vertices, indices, fans, models, particles;
+} written;
 
 /* --- the upscaler --- */
 static const struct retro_hw_render_upscaler_interface *upscaler;
@@ -240,6 +254,12 @@ static bool frame_ensure(void)
    return true;
 }
 
+/* (a batch with rows of its own takes the constants of four more) */
+static unsigned batch_cost(void)
+{
+   return batch.shader == RHI_SHADER_BASE ? 1 : 5;
+}
+
 static void batch_flush(void)
 {
    if (batch_open && batch.index_count)
@@ -247,7 +267,7 @@ static void batch_flush(void)
       frame_drew = true;
       backend->draw(&batch);
       geometry_lent = false;
-      batch_count++;
+      batch_count += batch_cost();
    }
    batch_open = false;
 }
@@ -628,7 +648,7 @@ static void clear_rectangle(const int *rect)
    uint32_t *idx;
    uint32_t color = color_pack(clear_color);
    unsigned i;
-   if (vertex_count + 4 > RHI_MAX_VERTICES || index_count + 6 > RHI_MAX_INDICES || batch_count >= RHI_MAX_BATCHES - 1)
+   if (vertex_count + 4 > RHI_MAX_VERTICES || index_count + 6 > RHI_MAX_INDICES || batch_count >= RHI_MAX_BATCHES - 16)
       return;
    memset(&d, 0, sizeof(d));
    d.texture = RHI_TEX_WHITE;
@@ -860,19 +880,9 @@ static void clip_rows(float *rows, const float *m, float dx, float dy)
    }
 }
 
-static void batch_start(void)
+static unsigned state_key(void)
 {
-   float mvp[16];
-   const float *p = projection[projection_top];
-   const float *mv = modelview[modelview_top];
-   const rhi_texture_state_t *t;
-   float sx = (float)render_width / (float)virtual_width;
-   float sy = (float)render_height / (float)virtual_height;
-   float dx = 0.0f, dy = 0.0f, jx = 0.0f, jy = 0.0f;
-   bool perspective = p[11] != 0.0f;
    unsigned key = 0;
-
-   memset(&batch, 0, sizeof(batch));
    if (cap_blend)
       key |= blend_mode;
    if (cap_depth_test)
@@ -885,7 +895,24 @@ static void batch_start(void)
       key |= cull_mode << RHI_KEY_CULL_SHIFT;
    if (cap_stencil)
       key |= RHI_KEY_STENCIL;
+   return key;
+}
+
+static void batch_start(void)
+{
+   float mvp[16];
+   const float *p = projection[projection_top];
+   const float *mv = modelview[modelview_top];
+   const rhi_texture_state_t *t;
+   float sx = (float)render_width / (float)virtual_width;
+   float sy = (float)render_height / (float)virtual_height;
+   float dx = 0.0f, dy = 0.0f, jx = 0.0f, jy = 0.0f;
+   bool perspective = p[11] != 0.0f;
+   unsigned key = state_key();
+
+   memset(&batch, 0, sizeof(batch));
    batch.key = key;
+   batch.instances = 1;
 
    /* ref_gl draws what has no texture with the coordinate array off */
    if (cap_texture && array_texcoord && textures[bound].live)
@@ -1033,12 +1060,12 @@ static void APIENTRY rhi_DrawElements(GLenum mode, GLsizei count, GLenum type, c
       return;
    triangles = mode == GL_TRIANGLES ? (unsigned)count / 3 : (unsigned)count - 2;
    if (vertex_count + (unsigned)count > RHI_MAX_VERTICES || index_count + triangles * 3 > RHI_MAX_INDICES
-         || batch_count >= RHI_MAX_BATCHES - 1)
+         || batch_count >= RHI_MAX_BATCHES - 16)
    {
       dropped++;
       return;
    }
-   if (state_dirty || !batch_open)
+   if (state_dirty || !batch_open || batch.fixed)
    {
       batch_flush();
       batch_start();
@@ -1109,6 +1136,206 @@ static void APIENTRY rhi_DrawElements(GLenum mode, GLsizei count, GLenum type, c
    index_count += triangles * 3;
    batch.index_count += triangles * 3;
    batch.vertex_count += (unsigned)count;
+   written.vertices += (unsigned)count;
+   written.indices += triangles * 3;
+}
+
+/* --- drawing what lies on the GPU --- */
+
+uint32_t rhi_color(const float *rgba)
+{
+   return color_pack(rgba);
+}
+
+void *rhi_fixed_begin(size_t vertex_bytes, size_t indices, uint32_t **index)
+{
+   void *vertices = NULL;
+   *index = NULL;
+   fixed_shaders = 0;
+   if (!backend || !backend->shaders || !context_ready)
+      return NULL;
+   pending_flush();
+   if (!frame_ensure())
+      return NULL;
+   batch_flush();
+   if (!backend->fixed_begin(vertex_bytes, indices, &vertices, index) || !*index)
+      return NULL;
+   return vertices;
+}
+
+unsigned rhi_fixed_end(void)
+{
+   fixed_shaders = backend->fixed_end() ? backend->shaders() | (1u << RHI_SHADER_BASE) : 0;
+   return fixed_shaders;
+}
+
+/* Whether @shader can draw now: the state is one it has pipelines for, and
+ * there is a frame with room for what it takes */
+static bool fixed_ready(unsigned shader, unsigned vertices, unsigned indices)
+{
+   if (!(fixed_shaders & (1u << shader)) || !RHI_SHADER_KEY_VALID(shader, state_key()))
+      return false;
+   pending_flush();
+   return frame_ensure() && vertex_count + vertices <= RHI_MAX_VERTICES
+      && index_count + indices <= RHI_MAX_INDICES && batch_count < RHI_MAX_BATCHES - 16;
+}
+
+bool rhi_fan(unsigned first, unsigned count, const float *warp)
+{
+   float rows[12];
+   uint32_t *idx;
+   unsigned shader = RHI_SHADER_WARP, i;
+   if (count < 3)
+      return true;
+   /* (one face after another in the same state is nearly all of them) */
+   if (batch_open && !state_dirty && batch.fixed && batch.shader == RHI_SHADER_BASE && !warp && env_replace
+         && geometry_lent && !pending.live && index_count + (count - 2) * 3 <= RHI_MAX_INDICES)
+      goto write;
+   if (!warp && (env_replace || color_pack(current_color) == 0xffffffffu))
+      shader = RHI_SHADER_BASE;
+   else
+   {
+      if (warp)
+         memcpy(rows, warp, sizeof(rows));
+      else
+      {
+         memset(rows, 0, sizeof(rows));
+         rows[8] = 1.0f;
+      }
+      /* the one colour, in 255ths as a vertex has it */
+      for (i = 0; i < 4; i++)
+      {
+         float c = env_replace ? 1.0f : current_color[i];
+         c = c < 0.0f ? 0.0f : c > 1.0f ? 1.0f : c;
+         rows[4 + i] = (float)floor(c * 255.0f + 0.5f) / 255.0f;
+      }
+   }
+   if (!fixed_ready(shader, 0, (count - 2) * 3))
+      return false;
+   if (state_dirty || !batch_open || !batch.fixed || batch.shader != shader
+         || (shader && memcmp(batch_more, rows, sizeof(rows))))
+   {
+      batch_flush();
+      batch_start();
+      batch.fixed = true;
+      batch.shader = shader;
+      batch.first_vertex = first;
+      if (shader)
+      {
+         memcpy(batch_more, rows, sizeof(rows));
+         if (warp)
+            memcpy(batch_more + RHI_MORE_TABLE * 4, warp + RHI_MORE_TABLE * 4, (RHI_WARP_ROWS - RHI_MORE_TABLE) * 16);
+         batch.more = batch_more;
+         batch.more_rows = RHI_WARP_ROWS;
+      }
+   }
+   if (!geometry_ready())
+      return false;
+write:
+   /* (the vertices its indices reach: first_vertex and how many) */
+   if (first < batch.first_vertex)
+   {
+      batch.vertex_count += batch.first_vertex - first;
+      batch.first_vertex = first;
+   }
+   if (first + count > batch.first_vertex + batch.vertex_count)
+      batch.vertex_count = first + count - batch.first_vertex;
+   idx = frame.indices + index_count;
+   for (i = 2; i < count; i++)
+   {
+      *idx++ = first;
+      *idx++ = first + i - 1;
+      *idx++ = first + i;
+   }
+   index_count += (count - 2) * 3;
+   batch.index_count += (count - 2) * 3;
+   written.indices += (count - 2) * 3;
+   written.fans++;
+   return true;
+}
+
+bool rhi_model(const rhi_model_t *m)
+{
+   if (!fixed_ready(RHI_SHADER_MODEL, 0, 0))
+      return false;
+   batch_flush();
+   batch_start();
+   batch.shader = RHI_SHADER_MODEL;
+   batch.fixed = true;
+   batch.first_index = m->first_index;
+   batch.index_count = m->index_count;
+   batch.first_vertex = 0;
+   batch.vertex_count = m->vertices;
+   batch.streams[0] = m->texcoords;
+   batch.streams[1] = batch.streams[3] = m->pose;
+   batch.streams[2] = batch.streams[4] = m->old_pose;
+   memcpy(batch_more, m->rows, (RHI_MODEL_ROWS - RHI_MODEL_MOTION) * 16);
+   memcpy(batch_more + (RHI_MODEL_ROWS - RHI_MODEL_MOTION) * 4, m->rows, RHI_MODEL_MOTION * 16);
+   batch.more = batch_more;
+   batch.more_rows = RHI_MODEL_ROWS;
+   /* the poses it was in the frame before, as with its place */
+   if (upscaling && view_world && view_before_valid && entity_key > 0 && entity_key < ENTITY_KEYS
+         && (batch.key & RHI_KEY_DEPTH_WRITE))
+   {
+      rhi_entity_state_t *e = &entities[entity_key];
+      if (e->model_stamp != frame_stamp)
+      {
+         if (e->model_stamp + 1 == frame_stamp && e->model == m->texcoords)
+         {
+            memcpy(e->pose_before, e->pose_now, sizeof(e->pose_before));
+            memcpy(e->rows_before, e->rows_now, sizeof(e->rows_before));
+         }
+         else
+         {
+            e->pose_before[0] = m->pose;
+            e->pose_before[1] = m->old_pose;
+            memcpy(e->rows_before, m->rows, sizeof(e->rows_before));
+         }
+         e->pose_now[0] = m->pose;
+         e->pose_now[1] = m->old_pose;
+         memcpy(e->rows_now, m->rows, sizeof(e->rows_now));
+         e->model = m->texcoords;
+         e->model_stamp = frame_stamp;
+      }
+      if (e->model == m->texcoords)
+      {
+         batch.streams[3] = e->pose_before[0];
+         batch.streams[4] = e->pose_before[1];
+         memcpy(batch_more + (RHI_MODEL_ROWS - RHI_MODEL_MOTION) * 4, e->rows_before, sizeof(e->rows_before));
+      }
+   }
+   batch_flush();
+   state_dirty = true;
+   written.models++;
+   return true;
+}
+
+rhi_particle_t *rhi_particles_begin(unsigned count)
+{
+   unsigned vertices = (unsigned)((count * sizeof(rhi_particle_t) + sizeof(rhi_vertex_t) - 1) / sizeof(rhi_vertex_t));
+   if (!count || !fixed_ready(RHI_SHADER_PARTICLE, vertices, 0))
+      return NULL;
+   batch_flush();
+   if (!geometry_ready())
+      return NULL;
+   return (rhi_particle_t *)(void *)(frame.vertices + vertex_count);
+}
+
+void rhi_particles_end(unsigned count, unsigned corners, const float *rows)
+{
+   batch_start();
+   batch.shader = RHI_SHADER_PARTICLE;
+   batch.streams[0] = corners;
+   batch.streams[1] = vertex_count * (unsigned)sizeof(rhi_vertex_t);
+   batch.first_vertex = batch.first_index = 0;
+   batch.vertex_count = batch.index_count = 3;
+   batch.instances = count;
+   batch.more = rows;
+   batch.more_rows = RHI_PARTICLE_ROWS;
+   vertex_count += (unsigned)((count * sizeof(rhi_particle_t) + sizeof(rhi_vertex_t) - 1) / sizeof(rhi_vertex_t));
+   batch_flush();
+   state_dirty = true;
+   written.particles += count;
 }
 
 /* --- for ref_gl and the core --- */
@@ -1171,6 +1398,7 @@ bool rhi_frame_end(unsigned *width, unsigned *height)
       return false;
    batch_flush();
    frame_open = false;
+   written.frames += frame_drew;
    if (!frame_drew)
    {
       /* textures went up and nothing was drawn (a level loading behind
@@ -1220,7 +1448,10 @@ bool rhi_context_reset(retro_environment_t env, retro_log_printf_t log)
 {
    const struct retro_hw_render_upscaler_interface *iface = NULL;
    rhi_env = env;
+   rhi_log = log;
    memset(textures, 0, sizeof(textures));
+   memset(&written, 0, sizeof(written));
+   fixed_shaders = 0;
    frame_open = false;
    frame_failed = false;
    batch_open = false;
@@ -1247,6 +1478,14 @@ void rhi_context_destroy(void)
 {
    if (context_ready && backend)
       backend->destroy();
+   if (context_ready && rhi_log && written.frames)
+      rhi_log(RETRO_LOG_INFO, "[%s] a frame: %u bytes of vertices and %u of indices written, %u models, %u faces and "
+            "%u particles drawn from what the GPU has (%u frames)\n", backend->name,
+            (unsigned)((written.vertices * sizeof(rhi_vertex_t) + written.particles * sizeof(rhi_particle_t)) / written.frames),
+            (unsigned)(written.indices * 4 / written.frames), (unsigned)(written.models / written.frames),
+            (unsigned)(written.fans / written.frames), (unsigned)(written.particles / written.frames),
+            (unsigned)written.frames);
+   fixed_shaders = 0;
    context_ready = false;
    frame_open = false;
    batch_open = false;

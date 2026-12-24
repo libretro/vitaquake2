@@ -11,7 +11,7 @@
  * with the first frame still on the GPU (a frame it skips while
  * fast-forwarding), so that comes from a ring gone by its own fences.
  * There are no pipelines: a key's state is a few words of a frame's
- * commands. The two shaders are DKSH kept in shaders/q2_dksh.inc, and the
+ * commands. The shaders are DKSH kept in shaders/q2_dksh.inc, and the
  * Switch 2's, for another GPU, in shaders/q2_dksh2.inc.
  *
  * The device's origin is the upper left: clip space's y points up, as
@@ -45,8 +45,8 @@
     F(dkCmdBufBindSamplerDescriptorSet) F(dkCmdBufBindShaders) F(dkCmdBufBindTextures) \
     F(dkCmdBufBindUniformBuffers) F(dkCmdBufBindVtxAttribState) F(dkCmdBufBindVtxBufferState) \
     F(dkCmdBufBindVtxBuffers) F(dkCmdBufClear) F(dkCmdBufClearColor) F(dkCmdBufClearDepthStencil) \
-    F(dkCmdBufCopyBufferToImage) F(dkCmdBufCreate) F(dkCmdBufDestroy) F(dkCmdBufDrawIndexed) \
-    F(dkCmdBufFinishList) F(dkCmdBufPushConstants) F(dkCmdBufSetScissors) F(dkCmdBufSetStencil) \
+    F(dkCmdBufCopyBufferToImage) F(dkCmdBufCreate) F(dkCmdBufDestroy) F(dkCmdBufDraw) \
+    F(dkCmdBufDrawIndexed) F(dkCmdBufFinishList) F(dkCmdBufPushConstants) F(dkCmdBufSetScissors) F(dkCmdBufSetStencil) \
     F(dkCmdBufSetViewports) F(dkFenceWait) F(dkImageDescriptorInitialize) F(dkImageInitialize) \
     F(dkImageLayoutGetAlignment) F(dkImageLayoutGetSize) F(dkImageLayoutInitialize) F(dkMemBlockCreate) \
     F(dkMemBlockDestroy) F(dkMemBlockGetCpuAddr) F(dkMemBlockGetGpuAddr) F(dkQueueCreate) F(dkQueueDestroy) \
@@ -76,6 +76,7 @@
 #pragma weak dkCmdBufCopyBufferToImage
 #pragma weak dkCmdBufCreate
 #pragma weak dkCmdBufDestroy
+#pragma weak dkCmdBufDraw
 #pragma weak dkCmdBufDrawIndexed
 #pragma weak dkCmdBufFinishList
 #pragma weak dkCmdBufPushConstants
@@ -112,11 +113,14 @@
  * more than 4096 batches or copies in a frame take another, which is
  * kept. deko3d ends the process when a command finds no room, so room is
  * made sure of first: the most a step here records is 880 bytes to open
- * a pass, 400 to draw and 160 to copy (deko3d's own reservations). */
+ * a pass, 820 to draw, 1120 more with rows of its own, and 160 to copy
+ * (deko3d's own reservations). */
 #define COMMAND_CHUNK (2u << 20)
 #define COMMAND_CHUNKS 8
 #define PASS_BYTES 2048
-#define DRAW_BYTES 512
+#define DRAW_BYTES 1024
+#define MORE_BYTES 1280
+#define STEP_BYTES (DRAW_BYTES + MORE_BYTES) /* the most a step is */
 #define COPY_BYTES 512
 
 /* The copy engine runs beside the 3D engine, and only a full barrier has
@@ -125,10 +129,12 @@
  * after this many the slot goes on in a list of its own. */
 #define LIST_WAITS 24
 
-/* The constants the shaders read, of one block: the vertex shader's four
- * rows, and the fragment shader's alpha reference */
-#define UNIFORM_FRAGMENT DK_UNIFORM_BUF_ALIGNMENT
-#define UNIFORM_BYTES (2 * DK_UNIFORM_BUF_ALIGNMENT)
+/* The constants the shaders read, of one block: a vertex shader's four
+ * rows and those of its own (rhi.h's from 10 on), and the fragment
+ * shader's alpha reference */
+#define UNIFORM_ROWS (4 * 4 * (uint32_t)sizeof(float))
+#define UNIFORM_FRAGMENT ALIGN(UNIFORM_ROWS + RHI_MORE_ROWS * 4 * (uint32_t)sizeof(float), (uint32_t)DK_UNIFORM_BUF_ALIGNMENT)
+#define UNIFORM_BYTES (UNIFORM_FRAGMENT + DK_UNIFORM_BUF_ALIGNMENT)
 
 #define ALIGN(v, a) (((v) + ((a) - 1)) & ~((a) - 1))
 
@@ -223,7 +229,10 @@ static struct
    retro_log_printf_t log;
    DkQueue queue;
    dk_memory code, uniforms, descriptors;
-   DkShader vsh, fsh;
+   DkShader vsh[RHI_SHADER_COUNT], fsh;
+   /* the level's geometry: vertices, then indices */
+   dk_memory fixed;
+   uint32_t fixed_vertex_bytes;
    dk_texture textures[RHI_MAX_TEXTURES];
    unsigned free_descriptors[DESCRIPTORS];
    unsigned free_descriptor_count;
@@ -250,6 +259,9 @@ static struct
    DkScissor bound_scissor;
    float bound_rows[16];
    float bound_alpha;
+   /* the shader, and the vertices and indices (0: the frame's own): -1
+    * for none */
+   int bound_shader, bound_vertices, bound_indices;
    /* retired outside a frame: the next frame takes them */
    dk_garbage *orphans;
    unsigned orphan_count;
@@ -540,7 +552,7 @@ static bool commands_room(unsigned bytes)
 static void engines_wait(uint32_t invalidate)
 {
    dk_slot *s = dk.cur;
-   if (s->waits >= LIST_WAITS && s->command_used + 2 * DRAW_BYTES <= COMMAND_CHUNK)
+   if (s->waits >= LIST_WAITS && s->command_used + 2 * STEP_BYTES <= COMMAND_CHUNK)
    {
       /* The queue has read the list when this returns. Its commands are
        * the GPU's to read, so the memory behind them is next. What was
@@ -550,7 +562,7 @@ static void engines_wait(uint32_t invalidate)
       dkCmdBufAddMemory(s->cmd, s->commands[s->command_chunk].block, s->command_used,
             COMMAND_CHUNK - s->command_used);
       /* (the caller's step, counted already, is recorded in this one) */
-      s->command_used += DRAW_BYTES;
+      s->command_used += STEP_BYTES;
       s->waits = 0;
    }
    dkCmdBufBarrier(s->cmd, DkBarrier_Full, invalidate);
@@ -575,14 +587,6 @@ static void scissor_set(int x, int y, int width, int height)
 /* What a frame draws into and with, before the first thing it draws */
 static bool pass_ensure(void)
 {
-   static const DkVtxAttribState attributes[3] =
-   {
-      { 0, 0, offsetof(rhi_vertex_t, x),     DkVtxAttribSize_3x32, DkVtxAttribType_Float, 0 },
-      { 0, 0, offsetof(rhi_vertex_t, color), DkVtxAttribSize_4x8,  DkVtxAttribType_Unorm, 0 },
-      { 0, 0, offsetof(rhi_vertex_t, u),     DkVtxAttribSize_2x32, DkVtxAttribType_Float, 0 }
-   };
-   static const DkVtxBufferState stride = { sizeof(rhi_vertex_t), 0 };
-   DkShader const *shaders[2];
    DkImageView color, depth;
    DkColorWriteState writes;
    dk_slot *s = dk.cur;
@@ -599,14 +603,7 @@ static bool pass_ensure(void)
    dkCmdBufClearColorFloat(s->cmd, 0, DkColorMask_RGBA, 0.0f, 0.0f, 0.0f, 0.0f);
    dkCmdBufClearDepthStencil(s->cmd, true, 1.0f, 0xff, 1);
 
-   shaders[0] = &dk.vsh;
-   shaders[1] = &dk.fsh;
-   dkCmdBufBindShaders(s->cmd, DkStageFlag_GraphicsMask, shaders, 2);
-   dkCmdBufBindVtxAttribState(s->cmd, attributes, 3);
-   dkCmdBufBindVtxBufferState(s->cmd, &stride, 1);
-   dkCmdBufBindVtxBuffer(s->cmd, 0, s->vertices.gpu, RHI_MAX_VERTICES * (uint32_t)sizeof(rhi_vertex_t));
-   dkCmdBufBindIdxBuffer(s->cmd, DkIdxFormat_Uint32, s->indices.gpu);
-   dkCmdBufBindUniformBuffer(s->cmd, DkStage_Vertex, 0, dk.uniforms.gpu, DK_UNIFORM_BUF_ALIGNMENT);
+   dkCmdBufBindUniformBuffer(s->cmd, DkStage_Vertex, 0, dk.uniforms.gpu, UNIFORM_FRAGMENT);
    dkCmdBufBindUniformBuffer(s->cmd, DkStage_Fragment, 1, dk.uniforms.gpu + UNIFORM_FRAGMENT, DK_UNIFORM_BUF_ALIGNMENT);
    dkCmdBufBindSamplerDescriptorSet(s->cmd, dk.descriptors.gpu, RHI_SAMPLER_COUNT);
    dkCmdBufBindImageDescriptorSet(s->cmd,
@@ -616,6 +613,7 @@ static bool pass_ensure(void)
    /* the shadows' stencil test, the one there is: EQUAL 1 under 2 */
    dkCmdBufSetStencil(s->cmd, DkFace_FrontAndBack, 0xff, 1, 2);
 
+   dk.bound_shader = dk.bound_vertices = dk.bound_indices = -1;
    dk.bound_key = ~0u;
    dk.bound_texture = ~0u;
    memset(&dk.bound_viewport, 0, sizeof(dk.bound_viewport));
@@ -958,6 +956,134 @@ static void key_bind(unsigned key)
    dk.bound_key = key;
 }
 
+/* --- what stays: a level's geometry --- */
+
+static unsigned deko3d_shaders(void)
+{
+   return (1u << RHI_SHADER_WARP) | (1u << RHI_SHADER_MODEL) | (1u << RHI_SHADER_PARTICLE);
+}
+
+/* (written where the GPU reads it: the console's memory is one) */
+static bool deko3d_fixed_begin(size_t vertex_bytes, size_t indices, void **vertices, uint32_t **index)
+{
+   if (!dk.cur)
+      return false;
+   if (dk.fixed.block)
+   {
+      dk_place was;
+      memset(&was, 0, sizeof(was));
+      was.memory = dk.fixed;
+      retire(&was, 0);
+   }
+   memset(&dk.fixed, 0, sizeof(dk.fixed));
+   dk.bound_vertices = dk.bound_indices = -1;
+   dk.fixed_vertex_bytes = ALIGN((uint32_t)vertex_bytes, 4u);
+   if (!buffer_make(&dk.fixed, dk.fixed_vertex_bytes + (uint32_t)(indices * sizeof(uint32_t))))
+      return false;
+   *vertices = dk.fixed.cpu;
+   *index = (uint32_t *)(void *)(dk.fixed.cpu + dk.fixed_vertex_bytes);
+   return true;
+}
+
+static bool deko3d_fixed_end(void)
+{
+   return dk.fixed.block != NULL;
+}
+
+/* What the vertex shaders read (a model's old poses are for the motion
+ * vectors, which are the upscalers') */
+typedef struct dk_layout
+{
+   unsigned attributes, buffers;
+   DkVtxAttribState attribute[3];
+   DkVtxBufferState buffer[3];
+} dk_layout;
+static const dk_layout layouts[RHI_SHADER_COUNT] =
+{
+   {
+      3, 1,
+      {
+         { 0, 0, offsetof(rhi_vertex_t, x),     DkVtxAttribSize_3x32, DkVtxAttribType_Float, 0 },
+         { 0, 0, offsetof(rhi_vertex_t, color), DkVtxAttribSize_4x8,  DkVtxAttribType_Unorm, 0 },
+         { 0, 0, offsetof(rhi_vertex_t, u),     DkVtxAttribSize_2x32, DkVtxAttribType_Float, 0 }
+      },
+      { { sizeof(rhi_vertex_t), 0 } }
+   },
+   {
+      2, 1,
+      {
+         { 0, 0, offsetof(rhi_vertex_t, x),     DkVtxAttribSize_3x32, DkVtxAttribType_Float, 0 },
+         { 0, 0, offsetof(rhi_vertex_t, u),     DkVtxAttribSize_2x32, DkVtxAttribType_Float, 0 }
+      },
+      { { sizeof(rhi_vertex_t), 0 } }
+   },
+   {
+      3, 3,
+      {
+         { 0, 0, 0, DkVtxAttribSize_2x32, DkVtxAttribType_Float, 0 },
+         { 1, 0, 0, DkVtxAttribSize_4x8,  DkVtxAttribType_Unorm, 0 },
+         { 2, 0, 0, DkVtxAttribSize_4x8,  DkVtxAttribType_Unorm, 0 }
+      },
+      { { 8, 0 }, { 4, 0 }, { 4, 0 } }
+   },
+   {
+      3, 2,
+      {
+         { 0, 0, 0, DkVtxAttribSize_2x32, DkVtxAttribType_Float, 0 },
+         { 1, 0, offsetof(rhi_particle_t, x),     DkVtxAttribSize_3x32, DkVtxAttribType_Float, 0 },
+         { 1, 0, offsetof(rhi_particle_t, color), DkVtxAttribSize_4x8,  DkVtxAttribType_Unorm, 0 }
+      },
+      { { 8, 0 }, { sizeof(rhi_particle_t), 1 } }
+   }
+};
+
+/* The shader @d is drawn by, and what it reads, where the last one's are
+ * not the same */
+static void streams_bind(const rhi_draw_t *d)
+{
+   dk_slot *s = dk.cur;
+   const dk_layout *layout = &layouts[d->shader];
+   DkBufExtents from[3];
+   unsigned i;
+   if (dk.bound_shader != (int)d->shader)
+   {
+      DkShader const *shaders[2];
+      shaders[0] = &dk.vsh[d->shader];
+      shaders[1] = &dk.fsh;
+      dkCmdBufBindShaders(s->cmd, DkStageFlag_GraphicsMask, shaders, 2);
+      dkCmdBufBindVtxAttribState(s->cmd, layout->attribute, layout->attributes);
+      dkCmdBufBindVtxBufferState(s->cmd, layout->buffer, layout->buffers);
+      dk.bound_shader = (int)d->shader;
+   }
+   if (d->shader == RHI_SHADER_MODEL || d->shader == RHI_SHADER_PARTICLE)
+   {
+      for (i = 0; i < layout->buffers; i++)
+      {
+         from[i].addr = dk.fixed.gpu + d->streams[i];
+         from[i].size = dk.fixed_vertex_bytes - d->streams[i];
+      }
+      if (d->shader == RHI_SHADER_PARTICLE)
+      {
+         from[1].addr = s->vertices.gpu + d->streams[1];
+         from[1].size = d->instances * (uint32_t)sizeof(rhi_particle_t);
+      }
+      dkCmdBufBindVtxBuffers(s->cmd, 0, from, layout->buffers);
+      dk.bound_vertices = -1;
+   }
+   else if (dk.bound_vertices != d->fixed)
+   {
+      dkCmdBufBindVtxBuffer(s->cmd, 0, d->fixed ? dk.fixed.gpu : s->vertices.gpu,
+            d->fixed ? dk.fixed_vertex_bytes : RHI_MAX_VERTICES * (uint32_t)sizeof(rhi_vertex_t));
+      dk.bound_vertices = d->fixed;
+   }
+   i = d->shader == RHI_SHADER_MODEL;
+   if (d->shader != RHI_SHADER_PARTICLE && dk.bound_indices != (int)i)
+   {
+      dkCmdBufBindIdxBuffer(s->cmd, DkIdxFormat_Uint32, i ? dk.fixed.gpu + dk.fixed_vertex_bytes : s->indices.gpu);
+      dk.bound_indices = (int)i;
+   }
+}
+
 static void deko3d_draw(const rhi_draw_t *d)
 {
    dk_slot *s = dk.cur;
@@ -972,7 +1098,7 @@ static void deko3d_draw(const rhi_draw_t *d)
       t = &dk.textures[RHI_TEX_WHITE];
    if (!t->descriptor || d->scissor[2] <= 0 || d->scissor[3] <= 0)
       return;
-   if (!pass_ensure() || !commands_room(DRAW_BYTES))
+   if (!pass_ensure() || !commands_room(DRAW_BYTES + (d->more_rows ? MORE_BYTES : 0)))
       return;
    first = dk.bound_key == ~0u;
    if (dk.copied)
@@ -994,9 +1120,12 @@ static void deko3d_draw(const rhi_draw_t *d)
    scissor_set(d->scissor[0], d->scissor[1], d->scissor[2], d->scissor[3]);
    if (first || memcmp(d->constants, dk.bound_rows, sizeof(dk.bound_rows)))
    {
-      dkCmdBufPushConstants(s->cmd, dk.uniforms.gpu, DK_UNIFORM_BUF_ALIGNMENT, 0, sizeof(dk.bound_rows), d->constants);
+      dkCmdBufPushConstants(s->cmd, dk.uniforms.gpu, UNIFORM_FRAGMENT, 0, sizeof(dk.bound_rows), d->constants);
       memcpy(dk.bound_rows, d->constants, sizeof(dk.bound_rows));
    }
+   if (d->more_rows)
+      dkCmdBufPushConstants(s->cmd, dk.uniforms.gpu, UNIFORM_FRAGMENT, UNIFORM_ROWS,
+            (d->more_rows - (d->shader == RHI_SHADER_MODEL ? RHI_MODEL_MOTION : 0)) * 4 * (uint32_t)sizeof(float), d->more);
    if (first || d->constants[34] != dk.bound_alpha)
    {
       dkCmdBufPushConstants(s->cmd, dk.uniforms.gpu + UNIFORM_FRAGMENT, DK_UNIFORM_BUF_ALIGNMENT, 0,
@@ -1009,7 +1138,11 @@ static void deko3d_draw(const rhi_draw_t *d)
       dkCmdBufBindTexture(s->cmd, DkStage_Fragment, 0, texture);
       dk.bound_texture = texture;
    }
-   dkCmdBufDrawIndexed(s->cmd, DkPrimitive_Triangles, d->index_count, 1, d->first_index, 0, 0);
+   streams_bind(d);
+   if (d->shader == RHI_SHADER_PARTICLE)
+      dkCmdBufDraw(s->cmd, DkPrimitive_Triangles, d->vertex_count, d->instances, 0, 0);
+   else
+      dkCmdBufDrawIndexed(s->cmd, DkPrimitive_Triangles, d->index_count, 1, d->first_index, 0, 0);
    dk.draws++;
 }
 
@@ -1036,6 +1169,7 @@ static void deko3d_destroy(void)
    free(dk.orphans);
    for (i = 0; i < POOL_BLOCKS; i++)
       memory_free(&dk.blocks[i].memory);
+   memory_free(&dk.fixed);
    memory_free(&dk.code);
    memory_free(&dk.uniforms);
    memory_free(&dk.descriptors);
@@ -1078,12 +1212,19 @@ static bool deko3d_make(void)
    if (!dk.queue)
       return false;
 
-   if (!memory_make(&dk.code, (uint32_t)(sizeof(q2_vsh_dksh) + sizeof(q2_fsh_dksh)) + DK_SHADER_CODE_UNUSABLE_SIZE,
+   if (!memory_make(&dk.code, (uint32_t)(sizeof(q2_vsh_dksh) + sizeof(q2_fsh_dksh) + sizeof(q2_warp_vsh_dksh)
+               + sizeof(q2_model_vsh_dksh) + sizeof(q2_particle_vsh_dksh)) + DK_SHADER_CODE_UNUSABLE_SIZE,
             DkMemBlockFlags_CpuUncached | DkMemBlockFlags_GpuCached | DkMemBlockFlags_Code))
       return false;
-   offset = shader_make(&dk.vsh, q2_vsh_dksh, 0);
+   offset = shader_make(&dk.vsh[RHI_SHADER_BASE], q2_vsh_dksh, 0);
+   offset = shader_make(&dk.vsh[RHI_SHADER_WARP], q2_warp_vsh_dksh, offset);
+   offset = shader_make(&dk.vsh[RHI_SHADER_MODEL], q2_model_vsh_dksh, offset);
+   offset = shader_make(&dk.vsh[RHI_SHADER_PARTICLE], q2_particle_vsh_dksh, offset);
    shader_make(&dk.fsh, q2_fsh_dksh, offset);
-   if (!dkShaderIsValid(&dk.vsh) || !dkShaderIsValid(&dk.fsh))
+   for (i = 0; i < RHI_SHADER_COUNT; i++)
+      if (!dkShaderIsValid(&dk.vsh[i]))
+         return false;
+   if (!dkShaderIsValid(&dk.fsh))
       return false;
 
    if (!buffer_make(&dk.uniforms, UNIFORM_BYTES)
@@ -1171,7 +1312,11 @@ const rhi_backend_t rhi_backend_deko3d =
    deko3d_texture_sub,
    deko3d_texture_free,
    deko3d_clear,
-   deko3d_draw
+   deko3d_draw,
+   NULL,
+   deko3d_shaders,
+   deko3d_fixed_begin,
+   deko3d_fixed_end
 };
 
 #endif

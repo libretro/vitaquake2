@@ -15,6 +15,13 @@ unsigned dxbc_vertex(unsigned char *out);
 unsigned dxbc_pixel(unsigned char *out, int motion);
 unsigned dxil_vertex(unsigned char *out);
 unsigned dxil_pixel(unsigned char *out, int motion);
+/* the vertex shaders of vertex_ir.h, by kind */
+unsigned spirv_vertex_kind(uint32_t *out, int kind);
+unsigned dxbc_vertex_kind(unsigned char *out, int kind);
+unsigned dxil_vertex_kind(unsigned char *out, int kind);
+/* Direct3D 9's, and the pixel shader of the particles */
+unsigned d3d9_vertex_kind(uint32_t *out, int kind);
+unsigned d3d9_pixel(uint32_t *out);
 
 /* The checksum Direct3D keeps in a container's header, over what follows
  * it: MD5 with its own padding. */
