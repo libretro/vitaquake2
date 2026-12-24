@@ -83,9 +83,15 @@ def md2_to_fm(data):
     parts = [commands[:half] + bytes(4), commands[half:] + bytes(4)]
     nodes = bytearray()
     start = 0
+    first = 0
     for part in parts:
-        nodes += bytes(512) + struct.pack('<hh', start, len(part) // 4)
+        # (a node: a bit for each of its triangles - ten numbers of its
+        # commands to a triangle here - and for each of its vertices)
+        count = (len(part) // 4 - 1) // 10
+        bits = sum(1 << t for t in range(first, first + count))
+        nodes += bits.to_bytes(256, 'little') + bytes([255]) * 256 + struct.pack('<hh', start, len(part) // 4)
         start += len(part) // 4
+        first += count
 
     def chunk(name, version, body):
         return name.encode().ljust(32, b'\0') + struct.pack('<ii', version, len(body)) + body
@@ -643,6 +649,11 @@ def main():
                 files[name[:-4] + '.m8'] = m8('skin', 32, 32, [bytes((0x1c if (x // 8 + y // 8) & 1 else 0xe0)
                                                                    for y in range(32) for x in range(32))], palette)
     if mode == 'h2base':
+        # (the player's own model and skin, by the names the game asks for
+        # them: seen from behind, it is in the picture)
+        files['players/male/tris.md2'] = files['models/objects/barrels/tris.md2']
+        files['players/male/Corvus.m8'] = files['models/objects/barrels/skin.m8']
+        files['players/male/Corvus_i.m8'] = files['models/objects/barrels/skin.m8']
         # (and as the game itself is laid out: no palette or colour map, the
         # console's letters a 32-bit picture in pics/misc, a skin's
         # directories written with a backslash)

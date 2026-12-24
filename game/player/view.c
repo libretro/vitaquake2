@@ -1107,6 +1107,12 @@ G_SetClientFrame(edict_t *ent)
 		return; /* not in the player model */
 	}
 
+	if (h2_active)
+	{
+		H2_SetClientFrame(ent);
+		return;
+	}
+
 	client = ent->client;
 
 	if (client->ps.pmove.pm_flags & PMF_DUCKED)

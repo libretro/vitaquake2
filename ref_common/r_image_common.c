@@ -710,10 +710,30 @@ static void flex_put (int *to, int value)
 	b[3] = (value >> 24) & 255;
 }
 
-void *R_FlexToAlias (const void *in, int len, int *outlen)
+/*
+==============
+R_FlexNodes
+
+The mesh nodes of a model that are drawn (bit n for node n). A player's
+model holds everything a player can carry or wear, each in a node of
+its own - body, back, the staff stowed and the bow stowed, armour, the
+arms, the hands as they cast, the staff in hand and its two blades, the
+bow in hand, the legs, the head: what is drawn is the body with the
+staff stowed, until a node is something the game sets for each player.
+==============
+*/
+unsigned R_FlexNodes (const char *name)
+{
+	if (!strncmp (name, "players/", 8))
+		return (1u << 0) | (1u << 1) | (1u << 2) | (1u << 5) | (1u << 10)
+			| (1u << 13) | (1u << 14) | (1u << 15);
+	return ~0u;
+}
+
+void *R_FlexToAlias (const void *in, int len, int *outlen, unsigned nodes)
 {
 	const byte	*buf = (const byte *)in;
-	const byte	*head, *skins, *st, *tris, *frames, *cmds, *nodes;
+	const byte	*head, *skins, *st, *tris, *frames, *cmds, *nodes_data;
 	int			headsize, skinsize = 0, stsize, trisize, framesize, cmdsize, nodesize = 0;
 	int			num[10], i, n, total, start, count, numcmds;
 	dmdl_t		*out;
@@ -736,7 +756,7 @@ void *R_FlexToAlias (const void *in, int len, int *outlen)
 	tris   = flex_chunk (buf, len, "tris", 1, &trisize);
 	frames = flex_chunk (buf, len, "frames", 1, &framesize);
 	cmds   = flex_chunk (buf, len, "glcmds", 1, &cmdsize);
-	nodes  = flex_chunk (buf, len, "mesh nodes", 3, &nodesize);
+	nodes_data = flex_chunk (buf, len, "mesh nodes", 3, &nodesize);
 	if (!st || !tris || !frames || !cmds)
 		return NULL;
 	if (!skins)
@@ -744,7 +764,7 @@ void *R_FlexToAlias (const void *in, int len, int *outlen)
 	if (num[3] > skinsize / MAX_SKINNAME || num[5] > stsize / 4 || num[6] > trisize / 12
 		|| num[7] > cmdsize / 4 || num[2] < 1 || num[8] > framesize / num[2])
 		return NULL;
-	if (!nodes || nodesize / 516 < num[9])
+	if (!nodes_data || nodesize / 516 < num[9])
 		num[9] = 0;
 
 	/* (the draw commands and one to end them; a model of 16 MB is none) */
@@ -782,7 +802,35 @@ void *R_FlexToAlias (const void *in, int len, int *outlen)
 	memcpy ((byte *)out + n, st, num[5]*4);
 	n += num[5]*4;
 	flex_put (&out->ofs_tris, n);
-	memcpy ((byte *)out + n, tris, num[6]*12);
+	if (num[9])
+	{
+		/* (the triangles of the nodes that are drawn: a node has a bit
+		 * for each of the model's) */
+		int		kept = 0, t;
+
+		for (t = 0; t < num[6]; t++)
+		{
+			for (i = 0; i < num[9]; i++)
+				if ((i >= 32 || (nodes & (1u << i))) && t < 2048
+					&& ((nodes_data[i*516 + (t >> 3)] >> (t & 7)) & 1))
+					break;
+			if (i < num[9])
+			{
+				memcpy ((byte *)out + n + kept*12, tris + t*12, 12);
+				kept++;
+			}
+		}
+		/* (nodes that name no triangle are no account of the model's) */
+		if (kept)
+		{
+			num[6] = kept;
+			flex_put (&out->num_tris, kept);
+		}
+		else
+			memcpy ((byte *)out + n, tris, num[6]*12);
+	}
+	else
+		memcpy ((byte *)out + n, tris, num[6]*12);
 	n += num[6]*12;
 	flex_put (&out->ofs_frames, n);
 	memcpy ((byte *)out + n, frames, num[8]*num[2]);
@@ -797,8 +845,8 @@ void *R_FlexToAlias (const void *in, int len, int *outlen)
 		{
 			/* (a node: 256 bytes of its triangles, 256 of its vertices,
 			 * then where its commands start and how many they are) */
-			start = nodes[i*516 + 512] | (nodes[i*516 + 513] << 8);
-			count = nodes[i*516 + 514] | (nodes[i*516 + 515] << 8);
+			start = nodes_data[i*516 + 512] | (nodes_data[i*516 + 513] << 8);
+			count = nodes_data[i*516 + 514] | (nodes_data[i*516 + 515] << 8);
 			if (start + count > num[7] || numcmds + count > num[7])
 			{
 				free (out);
@@ -806,6 +854,8 @@ void *R_FlexToAlias (const void *in, int len, int *outlen)
 			}
 			if (count && !h2_long (cmds + (start + count - 1)*4))
 				count--;	/* (its end is not the model's) */
+			if (i < 32 && !(nodes & (1u << i)))
+				continue;
 			memcpy (outcmd + numcmds, cmds + start*4, count*4);
 			numcmds += count;
 		}

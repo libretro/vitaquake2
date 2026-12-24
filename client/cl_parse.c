@@ -482,7 +482,9 @@ void CL_LoadClientinfo (clientinfo_t *ci, char *s)
 	}
 
 	// must have loaded all data types to be valud
-	if (!ci->skin || !ci->icon || !ci->model || !ci->weaponmodel[0])
+	/* (a model with no weapon model of its own is a model all the same:
+	 * Heretic II's player holds what its own mesh has) */
+	if (!ci->skin || !ci->icon || !ci->model)
 	{
 		ci->skin = NULL;
 		ci->icon = NULL;

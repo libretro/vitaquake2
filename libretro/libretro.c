@@ -3080,6 +3080,16 @@ void retro_run(void)
          argv[1] = "+set";
          argv[2] = "game";
          argv[3] = game_modules[boot_game_module].dir;
+         /* (Heretic II is seen from behind its player, Corvus) */
+         if (!strcmp(game_modules[boot_game_module].dir, "base"))
+         {
+            argv[argc++] = "+set";
+            argv[argc++] = "cl_thirdperson";
+            argv[argc++] = "1";
+            argv[argc++] = "+set";
+            argv[argc++] = "skin";
+            argv[argc++] = "male/Corvus";
+         }
       }
       Qcommon_Init(argc, (char**)argv);
       /* (a start that ended on a fatal error - no palette, say - has

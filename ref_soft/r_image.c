@@ -390,7 +390,27 @@ static image_t	*R_FindImageLoad (char *name, imagetype_t type)
 	//
 	pic = NULL;
 	palette = NULL;
-	if (!strcmp(name+len-4, ".pcx"))
+	if (!strcmp(name+len-4, ".pcx") && ri.FS_LoadFile (name, NULL) < 0)
+	{
+		/* (Heretic II's skins and pictures: the name with .m8 or .m32) */
+		char	s[128];
+
+		image = NULL;
+		if (len < (int)sizeof(s) - 1)
+		{
+			strcpy (s, name);
+			s[len-3] = 'm'; s[len-2] = '8'; s[len-1] = 0;
+			image = R_FindImageLoad (s, type);
+			if (!image)
+			{
+				s[len-3] = 'm'; s[len-2] = '3'; s[len-1] = '2'; s[len] = 0;
+				image = R_FindImageLoad (s, type);
+			}
+		}
+		if (!image)
+			return NULL;
+	}
+	else if (!strcmp(name+len-4, ".pcx"))
 	{
 		LoadPCX (name, &pic, &palette, &width, &height);
 		if (!pic)

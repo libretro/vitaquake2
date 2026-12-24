@@ -334,9 +334,15 @@ linux() {
    check "core on Vulkan: ...is the room" same "$WORK/core_vk.rgba" "$WORK/core_h2vk.rgba" 960 544 0.5 0.005
    python3 $T/make_pak.py "$WORK/h2base" h2base || fails=$((fails + 1))
    check "core on OpenGL: Heretic II's own layout (base/Htic2-0.pak, no palette)" env RHITEST_RENDERER=opengl "$WORK/host_gl" "$WORK/core_h2bgl.rgba" 120 "$CORE" "$WORK/h2base/base/Htic2-0.pak"
-   # (the pictures drawn by palette - the numbers, the sky - are of the made
-   # palette's colours; the room is the room)
-   check "core on OpenGL: ...is the room, but for what a palette draws" same "$WORK/core_gl.rgba" "$WORK/core_h2bgl.rgba" 960 544 3.0 0.03
+   # (Heretic II is seen from behind its player: the player's model is in
+   # the picture, which is then not the room's own)
+   h2_third() {
+      grep -a -q "players/male/tris.md2" "$WORK/h2third.txt" || { echo "the player's model was not loaded"; return 1; }
+      same "$WORK/core_gl.rgba" "$WORK/core_h2bgl.rgba" 960 544 3.0 0.03 > /dev/null 2>&1 && { echo "the picture is the room with nobody in it"; return 1; }
+      return 0
+   }
+   RHITEST_VERBOSE=1 RHITEST_RENDERER=opengl "$WORK/host_gl" "$WORK/core_h2bgl.rgba" 120 "$CORE" "$WORK/h2base/base/Htic2-0.pak" > "$WORK/h2third.txt" 2>&1
+   check "core on OpenGL: ...and its player is seen from behind" h2_third
    check "core on Vulkan: drawn for an upscaler" "$WORK/host_vulkan" "$WORK/core_vku.rgba" 120 upscaler "$CORE" "$WORK/data/baseq2/pak0.pak"
    check "core on Vulkan: the console" "$WORK/host_vulkan" "$WORK/console_vk.rgba" 20 plain "$CORE" "$WORK/console/baseq2/pak0.pak"
    check "core on OpenGL: the console" env RHITEST_RENDERER=opengl "$WORK/host_gl" "$WORK/console_gl.rgba" 20 "$CORE" "$WORK/console/baseq2/pak0.pak"

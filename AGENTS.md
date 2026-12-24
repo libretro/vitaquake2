@@ -475,9 +475,25 @@ limits are theirs: 32768 files in a pack, 2 MB of visibility, 2048 frames
 and 64 skins in a model. A face with `SURF_TALL_WALL` (0x400) has no
 light samples and may be any size: it is drawn unlit, and the software
 renderer bounds a face by the light samples it comes to (2048), not by
-256 texels. `base` is run by the base game's module
-for now: the levels load and can be walked, and nothing of Heretic II's
-own game (its entities, player, weapons, effects, scripts) is there yet.
+256 texels. A model or picture asked for by Quake II's name is found by
+Heretic II's (`tris.md2` as `tris.fm`, a `.pcx` as `.m8` or `.m32`), so
+the client's own names for a player's model and skin find Corvus. A
+player's model holds every part a player can carry or wear, each a mesh
+node: `R_FlexNodes` says which are drawn (the body, the staff stowed)
+until the game sets them for each player. An alias model is given the
+memory its header says it needs, not a fixed 2 MB.
+
+Heretic II is seen from behind its player: `cl_thirdperson` (set at
+start for `base`) draws the player's own entity at the origin the view
+was worked out from, and takes the view back along its own line from
+above the player's shoulders as far as the level lets it
+(`CL_CalcViewValues`). What is Heretic II's own in the game is in
+`game/heretic2/`, used when `h2_active`: Corvus's frames are his model's
+(`H2_SetClientFrame`; the ranges are the model's frame names), and he
+has none of the marine's weapons. `base` is run by the base game's module
+for now: the levels load and can be walked as Corvus, and nothing else of
+Heretic II's own game (its entities, weapons, effects, scripts) is there
+yet.
 A function called with no declaration in sight returns an `int`: the
 colour map's pointer came back cut in half that way. CI builds with
 `-Werror=implicit-function-declaration`.

@@ -241,6 +241,19 @@ model_t *Mod_ForName (char *name, qboolean crash)
 	modfilelen = ri.FS_LoadFile (mod->name, (void**)&buf);
 	if (!buf)
 	{
+		/* (Heretic II's models: the name with .fm) */
+		char	fmname[MAX_QPATH];
+		int		namelen = (int)strlen (mod->name);
+
+		if (namelen > 4 && namelen < MAX_QPATH && !strcmp (mod->name + namelen - 4, ".md2"))
+		{
+			strcpy (fmname, mod->name);
+			strcpy (fmname + namelen - 3, "fm");
+			modfilelen = ri.FS_LoadFile (fmname, (void **)&buf);
+		}
+	}
+	if (!buf)
+	{
 		if (crash)
 			ri.Sys_Error (ERR_DROP, "Mod_NumForName: %s not found", mod->name);
 		memset (mod->name, 0, sizeof(mod->name));
@@ -251,7 +264,7 @@ model_t *Mod_ForName (char *name, qboolean crash)
 	filebuf = buf;
 	if (R_IsFlexModel (buf, modfilelen))
 	{
-		flex = R_FlexToAlias (buf, modfilelen, &flexlen);
+		flex = R_FlexToAlias (buf, modfilelen, &flexlen, R_FlexNodes (mod->name));
 		if (!flex)
 		{
 			ri.FS_FreeFile (filebuf);
@@ -276,7 +289,20 @@ model_t *Mod_ForName (char *name, qboolean crash)
 	switch (LittleLong(*(unsigned *)buf))
    {
       case IDALIASHEADER:
-         refgl_loadmodel->extradata = Hunk_Begin (0x200000);
+         {
+			/* (the room the model says it needs, and no more than a model
+			 * may have: the loader refuses what does not fit) */
+			int		room = 0x400000;
+
+			if (modfilelen >= (int)sizeof(dmdl_t))
+			{
+				room = LittleLong (((dmdl_t *)buf)->ofs_end);
+				if (room < 0 || room > 0x400000)
+					room = 0x400000;
+				room += 4096;
+			}
+			refgl_loadmodel->extradata = Hunk_Begin (room);
+		}
          Mod_LoadAliasModel (mod, buf);
          break;
 
@@ -1178,7 +1204,7 @@ static void Mod_LoadAliasModel (model_t *mod, void *buffer)
 			wrong = QCheck_AliasHeader (&head, modfilelen);
 		}
 		/* (the room a model is given: see Mod_ForName) */
-		if (!wrong && head.ofs_end > 0x200000)
+		if (!wrong && head.ofs_end > 0x400000)
 			wrong = "is larger than a model may be";
 		if (wrong)
 			ri.Sys_Error (ERR_DROP, "model %s %s", mod->name, wrong);

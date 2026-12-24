@@ -1088,4 +1088,9 @@ struct edict_s
 	monsterinfo_t monsterinfo;
 };
 
+/* heretic2/: Heretic II's own, when the game's directory is its "base" */
+extern qboolean h2_active;
+void H2_Init(void);
+void H2_SetClientFrame(edict_t *ent);
+
 #endif /* GAME_LOCAL_H */

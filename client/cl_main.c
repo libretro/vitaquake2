@@ -91,6 +91,8 @@ cvar_t	*gender;
 cvar_t	*gender_auto;
 
 cvar_t	*cl_vwep;
+cvar_t	*cl_thirdperson;
+cvar_t	*cl_thirdperson_range;
 
 client_static_t	cls;
 client_state_t	cl;
@@ -1490,6 +1492,9 @@ void CL_InitLocal (void)
 	gender->modified = false; // clear this so we know when user sets it manually
 
 	cl_vwep = Cvar_Get ("cl_vwep", "1", CVAR_ARCHIVE);
+	/* (the view from behind the player: Heretic II's) */
+	cl_thirdperson = Cvar_Get ("cl_thirdperson", "0", 0);
+	cl_thirdperson_range = Cvar_Get ("cl_thirdperson_range", "96", 0);
 
 
 	//

@@ -16,7 +16,7 @@ the content is in:
 | Quake II — Ground Zero                  | `rogue`        |
 | Quake II — Zaero (unofficial expansion) | `zaero`        |
 | Quake II — Capture the Flag (multiplayer) | `ctf`        |
-| Heretic II (levels only, work in progress) | `base` (`Htic2-0.pak`) |
+| Heretic II (levels and the player only, work in progress) | `base` (`Htic2-0.pak`) |
 
 
 ## Loading content

@@ -165,7 +165,7 @@ ifeq ($(HAVE_REF_GL),1)
 endif
 
 BASEQ2_DIRS = \
-	game game/savegame game/player game/monster/berserker game/monster/boss2 game/monster/boss3 game/monster/brain \
+	game game/heretic2 game/savegame game/player game/monster/berserker game/monster/boss2 game/monster/boss3 game/monster/brain \
 	game/monster/chick game/monster/flipper game/monster/float game/monster/flyer game/monster/gladiator game/monster/gunner \
 	game/monster/hover game/monster/infantry game/monster/insane game/monster/medic game/monster/misc game/monster/mutant \
 	game/monster/parasite game/monster/soldier game/monster/supertank game/monster/tank game/shared

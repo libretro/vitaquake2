@@ -827,6 +827,14 @@ struct model_s *S_RegisterSexedModel (entity_state_t *ent, char *base)
 	return mdl;
 }
 
+/* (third person: only in a game - a film or a demo keeps its own view) */
+static vec3_t	cl_player_origin;
+
+static qboolean CL_ThirdPerson (void)
+{
+	return cl_thirdperson->value && !cl.attractloop && cl.frame.valid;
+}
+
 /*
 ===============
 CL_AddPacketEntities
@@ -1022,7 +1030,15 @@ void CL_AddPacketEntities (frame_t *frame)
 			}
 		}
 
-		if (s1->number == cl.playernum+1)
+		if (s1->number == cl.playernum+1 && CL_ThirdPerson ())
+		{
+			/* (seen from behind: drawn as any other entity is, and where
+			 * the view was worked out from, not where the server last
+			 * had it) */
+			VectorCopy (cl_player_origin, ent.origin);
+			VectorCopy (cl_player_origin, ent.oldorigin);
+		}
+		else if (s1->number == cl.playernum+1)
 		{
 			ent.flags |= RF_VIEWERMODEL;	// only draw from mirrors
 			// FIXME: still pass to refresh
@@ -1439,6 +1455,31 @@ void CL_CalcViewValues (void)
 	// don't interpolate blend color
 	for (i=0 ; i<4 ; i++)
 		cl.refdef.blend[i] = ps->blend[i];
+
+	/* The view from behind: the player is where the view was, and the
+	 * view goes back along its own line from above the player's
+	 * shoulders, as far as the level lets it. */
+	for (i=0 ; i<3 ; i++)
+		cl_player_origin[i] = cl.refdef.vieworg[i]
+			- (ops->viewoffset[i] + lerp * (ps->viewoffset[i] - ops->viewoffset[i]));
+	if (CL_ThirdPerson ())
+	{
+		static vec3_t	cam_mins = { -6, -6, -6 }, cam_maxs = { 6, 6, 6 };
+		vec3_t		pivot, want;
+		trace_t		tr;
+		float		range = cl_thirdperson_range->value;
+
+		if (range < 16)
+			range = 16;
+		if (range > 512)
+			range = 512;
+		VectorCopy (cl_player_origin, pivot);
+		pivot[2] += 34;
+		VectorMA (pivot, -range, cl.v_forward, want);
+		tr = CM_BoxTrace (pivot, want, cam_mins, cam_maxs, 0, MASK_SOLID);
+		VectorCopy (tr.endpos, cl.refdef.vieworg);
+		return;		/* (and no weapon in front of it) */
+	}
 
 	// add the weapon
 	CL_AddViewWeapon (ps, ops);

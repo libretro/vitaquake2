@@ -987,11 +987,15 @@ InitClientPersistant(gclient_t *client)
 
 	memset(&client->pers, 0, sizeof(client->pers));
 
-	item = FindItem("Blaster");
-	client->pers.selected_item = ITEM_INDEX(item);
-	client->pers.inventory[client->pers.selected_item] = 1;
+	/* (Corvus has none of the marine's weapons, and none of his own yet) */
+	if (!h2_active)
+	{
+		item = FindItem("Blaster");
+		client->pers.selected_item = ITEM_INDEX(item);
+		client->pers.inventory[client->pers.selected_item] = 1;
 
-	client->pers.weapon = item;
+		client->pers.weapon = item;
+	}
 
 	client->pers.health = 100;
 	client->pers.max_health = 100;
@@ -1757,12 +1761,12 @@ PutClientInServer(edict_t *ent)
 		}
 	}
 
-	client->ps.gunindex = gi.modelindex(client->pers.weapon->view_model);
+	client->ps.gunindex = client->pers.weapon ? gi.modelindex(client->pers.weapon->view_model) : 0;
 
 	/* clear entity state values */
 	ent->s.effects = 0;
 	ent->s.modelindex = 255; /* will use the skin specified model */
-	ent->s.modelindex2 = 255; /* custom gun model */
+	ent->s.modelindex2 = h2_active ? 0 : 255; /* custom gun model */
 
 	/* sknum is player num and weapon number
 	   weapon number will be added in changeweapon */
