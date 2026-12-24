@@ -151,14 +151,8 @@ static bool environment(unsigned cmd, void *data)
 /* The picture handed over last, its top row first */
 static unsigned char *read_back(void)
 {
-   size_t row = (size_t)image_width * 4;
-   unsigned char *rows = (unsigned char *)malloc(row * image_height);
-   unsigned char *picture = (unsigned char *)malloc(row * image_height);
-   unsigned y;
-   model_read_back(&last_image, rows);
-   for (y = 0; y < image_height; y++)
-      memcpy(picture + y * row, rows + (image_height - 1 - y) * row, row);
-   free(rows);
+   unsigned char *picture = (unsigned char *)malloc((size_t)image_width * image_height * 4);
+   model_read_back(&last_image, picture);
    return picture;
 }
 
@@ -172,8 +166,8 @@ static int core_main(int frames, char **argv)
       wrong("the core handed over nothing");
       return 1;
    }
-   if (!core_hw.bottom_left_origin)
-      wrong("the picture's bottom row is its first, and the core does not say so");
+   if (core_hw.bottom_left_origin)
+      wrong("the picture's top row is its first, and the core says otherwise");
    if (core_picture_check("host_deko3d", argv[1], read_back()))
       fails++;
    printf("core: %u memory blocks, %lu copies, %lu draws, %u waits for the GPU\n", model_blocks, model_copies, model_draws, model_waits);
@@ -222,7 +216,7 @@ int main(int argc, char **argv)
       return 2;
    model_shaders("ref_gl/rhi/shaders/deko3d/q2_vsh.glsl", "ref_gl/rhi/shaders/deko3d/q2_fsh.glsl");
    dkDeviceMakerDefaults(&maker);
-   maker.flags = DkDeviceFlags_DepthZeroToOne | DkDeviceFlags_OriginLowerLeft;
+   maker.flags = DkDeviceFlags_DepthZeroToOne | DkDeviceFlags_OriginUpperLeft;
    device = dkDeviceCreate(&maker);
    if (!device)
       return 77;

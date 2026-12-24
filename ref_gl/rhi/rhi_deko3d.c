@@ -1,7 +1,9 @@
 /*
- * ref_gl's batches on deko3d (Nintendo Switch), through libretro's deko3d
- * interface (libretro_deko3d.h): on the frontend's device, with a queue
- * of the core's own.
+ * ref_gl's batches on deko3d (Nintendo Switch, and drako3d on the Switch
+ * 2), through libretro's deko3d interface (libretro_deko3d.h): on the
+ * frontend's device, with a queue of the core's own. The library is the
+ * frontend's as well: its functions are referred to weakly, and a frontend
+ * that has none of it gets no such context asked for.
  *
  * One colour image per sync index is drawn into and handed to the
  * frontend as it is (set_image), behind a fence. What a frame is recorded
@@ -9,10 +11,11 @@
  * with the first frame still on the GPU (a frame it skips while
  * fast-forwarding), so that comes from a ring gone by its own fences.
  * There are no pipelines: a key's state is a few words of a frame's
- * commands. The two shaders are DKSH kept in shaders/q2_dksh.inc.
+ * commands. The two shaders are DKSH kept in shaders/q2_dksh.inc, and the
+ * Switch 2's, for another GPU, in shaders/q2_dksh2.inc.
  *
- * The device's origin is the lower left, so a picture is drawn as OpenGL
- * draws it, its bottom row first (bottom_left_origin).
+ * The device's origin is the upper left: clip space's y points up, as
+ * OpenGL's, and a picture's top row is its first.
  *
  * This program is free software; you can redistribute it and/or
  * modify it under the terms of the GNU General Public License
@@ -28,7 +31,77 @@
 #include <libretro_deko3d.h>
 
 #include "rhi.h"
+#ifdef __SWITCH2__
+#include "shaders/q2_dksh2.inc"
+#else
 #include "shaders/q2_dksh.inc"
+#endif
+
+/* Every function of deko3d's that is called here */
+#define DK_LIBRARY(F) \
+    F(dkCmdBufAddMemory) F(dkCmdBufBarrier) F(dkCmdBufBindBlendStates) F(dkCmdBufBindColorState) \
+    F(dkCmdBufBindColorWriteState) F(dkCmdBufBindDepthStencilState) F(dkCmdBufBindIdxBuffer) \
+    F(dkCmdBufBindImageDescriptorSet) F(dkCmdBufBindRasterizerState) F(dkCmdBufBindRenderTargets) \
+    F(dkCmdBufBindSamplerDescriptorSet) F(dkCmdBufBindShaders) F(dkCmdBufBindTextures) \
+    F(dkCmdBufBindUniformBuffers) F(dkCmdBufBindVtxAttribState) F(dkCmdBufBindVtxBufferState) \
+    F(dkCmdBufBindVtxBuffers) F(dkCmdBufClear) F(dkCmdBufClearColor) F(dkCmdBufClearDepthStencil) \
+    F(dkCmdBufCopyBufferToImage) F(dkCmdBufCreate) F(dkCmdBufDestroy) F(dkCmdBufDrawIndexed) \
+    F(dkCmdBufFinishList) F(dkCmdBufPushConstants) F(dkCmdBufSetScissors) F(dkCmdBufSetStencil) \
+    F(dkCmdBufSetViewports) F(dkFenceWait) F(dkImageDescriptorInitialize) F(dkImageInitialize) \
+    F(dkImageLayoutGetAlignment) F(dkImageLayoutGetSize) F(dkImageLayoutInitialize) F(dkMemBlockCreate) \
+    F(dkMemBlockDestroy) F(dkMemBlockGetCpuAddr) F(dkMemBlockGetGpuAddr) F(dkQueueCreate) F(dkQueueDestroy) \
+    F(dkQueueFlush) F(dkQueueIsInErrorState) F(dkQueueSignalFence) F(dkQueueSubmitCommands) \
+    F(dkQueueWaitIdle) F(dkSamplerDescriptorInitialize) F(dkShaderInitialize) F(dkShaderIsValid)
+
+#pragma weak dkCmdBufAddMemory
+#pragma weak dkCmdBufBarrier
+#pragma weak dkCmdBufBindBlendStates
+#pragma weak dkCmdBufBindColorState
+#pragma weak dkCmdBufBindColorWriteState
+#pragma weak dkCmdBufBindDepthStencilState
+#pragma weak dkCmdBufBindIdxBuffer
+#pragma weak dkCmdBufBindImageDescriptorSet
+#pragma weak dkCmdBufBindRasterizerState
+#pragma weak dkCmdBufBindRenderTargets
+#pragma weak dkCmdBufBindSamplerDescriptorSet
+#pragma weak dkCmdBufBindShaders
+#pragma weak dkCmdBufBindTextures
+#pragma weak dkCmdBufBindUniformBuffers
+#pragma weak dkCmdBufBindVtxAttribState
+#pragma weak dkCmdBufBindVtxBufferState
+#pragma weak dkCmdBufBindVtxBuffers
+#pragma weak dkCmdBufClear
+#pragma weak dkCmdBufClearColor
+#pragma weak dkCmdBufClearDepthStencil
+#pragma weak dkCmdBufCopyBufferToImage
+#pragma weak dkCmdBufCreate
+#pragma weak dkCmdBufDestroy
+#pragma weak dkCmdBufDrawIndexed
+#pragma weak dkCmdBufFinishList
+#pragma weak dkCmdBufPushConstants
+#pragma weak dkCmdBufSetScissors
+#pragma weak dkCmdBufSetStencil
+#pragma weak dkCmdBufSetViewports
+#pragma weak dkFenceWait
+#pragma weak dkImageDescriptorInitialize
+#pragma weak dkImageInitialize
+#pragma weak dkImageLayoutGetAlignment
+#pragma weak dkImageLayoutGetSize
+#pragma weak dkImageLayoutInitialize
+#pragma weak dkMemBlockCreate
+#pragma weak dkMemBlockDestroy
+#pragma weak dkMemBlockGetCpuAddr
+#pragma weak dkMemBlockGetGpuAddr
+#pragma weak dkQueueCreate
+#pragma weak dkQueueDestroy
+#pragma weak dkQueueFlush
+#pragma weak dkQueueIsInErrorState
+#pragma weak dkQueueSignalFence
+#pragma weak dkQueueSubmitCommands
+#pragma weak dkQueueWaitIdle
+#pragma weak dkSamplerDescriptorInitialize
+#pragma weak dkShaderInitialize
+#pragma weak dkShaderIsValid
 
 #define MAX_SYNC 8
 #define STAGING_CHUNK (4u << 20)
@@ -461,7 +534,7 @@ static void scissor_set(int x, int y, int width, int height)
 {
    DkScissor s;
    s.x = (uint32_t)x;
-   s.y = dk.target->height - (uint32_t)(y + height);
+   s.y = (uint32_t)y;
    s.width = (uint32_t)width;
    s.height = (uint32_t)height;
    if (!memcmp(&s, &dk.bound_scissor, sizeof(s)))
@@ -811,7 +884,7 @@ static void key_bind(unsigned key)
       unsigned cull = (key & RHI_KEY_CULL_MASK) >> RHI_KEY_CULL_SHIFT;
       dkRasterizerStateDefaults(&raster);
       raster.cullMode = cull == RHI_CULL_FRONT ? DkFace_Front : cull == RHI_CULL_BACK ? DkFace_Back : DkFace_None;
-      /* as OpenGL's: the picture is drawn y up */
+      /* as OpenGL's: a face is seen as it is in the picture */
       raster.frontFace = DkFrontFace_CCW;
       dkCmdBufBindRasterizerState(cmd, &raster);
    }
@@ -881,7 +954,7 @@ static void deko3d_draw(const rhi_draw_t *d)
    if (d->key != dk.bound_key)
       key_bind(d->key);
    viewport.x = d->viewport[0];
-   viewport.y = (float)dk.target->height - d->viewport[1] - d->viewport[3];
+   viewport.y = d->viewport[1];
    viewport.width = d->viewport[2];
    viewport.height = d->viewport[3];
    viewport.near = d->depth_min;
@@ -1041,11 +1114,19 @@ static bool deko3d_reset(retro_environment_t env, retro_log_printf_t log)
    return true;
 }
 
+/* Whether the frontend has the library */
+static bool deko3d_linked(void)
+{
+#define LINKED(f) && f
+   return true DK_LIBRARY(LINKED);
+#undef LINKED
+}
+
 static void deko3d_setup(struct retro_hw_render_callback *cb, retro_environment_t env)
 {
    (void)env;
-   cb->context_type = RETRO_HW_CONTEXT_DEKO3D;
-   cb->bottom_left_origin = true;
+   cb->context_type = deko3d_linked() ? RETRO_HW_CONTEXT_DEKO3D : RETRO_HW_CONTEXT_NONE;
+   cb->bottom_left_origin = false;
 }
 
 const rhi_backend_t rhi_backend_deko3d =

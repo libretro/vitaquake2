@@ -8,7 +8,7 @@
 #          (ref_gl/rhi/shaders/*.inc), and the validators that are there
 #          take it: spirv-val, vkd3d-compiler (DXBC), dxv (DXIL; DXV=path).
 #          The deko3d renderer's are of the GLSL there is, and what uam
-#          makes of it where there is one (UAM=path).
+#          and uam2 make of it where there is one (UAM=path, UAM2=path).
 # linux    a scene drawn through the qgl table as ref_gl draws, by OpenGL
 #          itself (Mesa, off screen) and by the Vulkan renderer (any Vulkan
 #          driver; lavapipe will do), under the validation layer when it
@@ -851,6 +851,9 @@ deko3d() {
            GL_LIB="-L$DK -ldeko3d -Wl,-rpath,$DK" )
    }
    check "core with the deko3d renderer builds" core_build
+   # (a frontend built without the library has the core all the same)
+   weakly() { ! nm -D "$DK/tree/vitaquake2_libretro.so" | grep " U dk[A-Z]"; }
+   check "core with the deko3d renderer: the library is referred to weakly (DK_LIBRARY)" weakly
    CORE=$DK/tree/vitaquake2_libretro.so
    [ -f "$CORE" ] || return
    # (the picture it is held to: the same build's on OpenGL)

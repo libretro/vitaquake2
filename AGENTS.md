@@ -30,8 +30,8 @@ includes are never edited: change the generator, run `shadergen update
 ref_gl/rhi/shaders`, and commit both. The three languages compute the same
 thing (the top of `tools/shadergen/shadergen.c` says what); a change to
 one is a change to all three. The deko3d renderer's are the exception, and
-are GLSL (`ref_gl/rhi/shaders/deko3d`) that uam, the console's own
-compiler, has made DKSH of ahead: change it with the others, run
+are GLSL (`ref_gl/rhi/shaders/deko3d`) that uam and uam2, the Switch's and the
+Switch 2's own compilers, have made DKSH of ahead: change it with the others, run
 `tools/shadergen/deko3d.sh update`, and commit both.
 
 ### No allocations during play
@@ -63,9 +63,11 @@ deferred context and holds the frontend's only to play it.
 
 ### deko3d ends the process
 
-The deko3d renderer (`HAVE_DEKO3D=1`, `platform=libnx` only: the frontend it
-is linked into has to have deko3d) calls a library whose release build
-aborts on any error. So nothing is left for it to find: memory is the
+The deko3d renderer (`HAVE_DEKO3D=1`, on where `platform=libnx` or
+`platform=libounce` has the library's header) calls a library whose release build
+aborts on any error. The library is the frontend's: every function of it is
+in `DK_LIBRARY` and weak, and a frontend without it is not asked for its
+context. So nothing is left for it to find: memory is the
 core's own allocation, handed over, and a step's room in the command memory
 is made sure of before it is recorded (`commands_room`). There is no
 console in CI: `tools/rhitest/deko3d/model.c` stands in for the library,

@@ -993,6 +993,9 @@ static bool initialize_rhi(const rhi_backend_t *backend)
    backend->setup(&rhi_hw_render, environ_cb);
    rhi_hw_render.context_reset   = context_reset;
    rhi_hw_render.context_destroy = context_destroy;
+   /* (deko3d, with a frontend that has not the library) */
+   if (rhi_hw_render.context_type == RETRO_HW_CONTEXT_NONE)
+      return false;
    if (!environ_cb(RETRO_ENVIRONMENT_SET_HW_RENDER, &rhi_hw_render))
       return false;
    if (backend->caps & RHI_CAP_UPSCALER)

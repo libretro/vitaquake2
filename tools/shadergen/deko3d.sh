@@ -1,22 +1,28 @@
 #!/bin/sh
 # The deko3d renderer's shaders: ref_gl/rhi/shaders/deko3d/*.glsl as uam
 # (devkitPro's compiler, github.com/devkitPro/uam) makes them, in
-# ref_gl/rhi/shaders/q2_dksh.inc. No build of the core runs this.
+# ref_gl/rhi/shaders/q2_dksh.inc, and as uam2 (github.com/ouncebrew/uam2)
+# does for the Switch 2's GPU, in q2_dksh2.inc. No build of the core runs
+# this.
 #
-#   deko3d.sh update   writes the include (after a change to the GLSL)
-#   deko3d.sh check    fails unless the include is of the GLSL there is
-#                      and, where there is a uam, is what it makes of it
+#   deko3d.sh update   writes the includes (after a change to the GLSL)
+#   deko3d.sh check    fails unless they are of the GLSL there is and,
+#                      where there is the compiler, are what it makes of it
 #
-# UAM names the compiler: $DEVKITPRO/tools/bin/uam or the path's own
-# when it is not set.
+# UAM and UAM2 name the compilers: $DEVKITPRO/tools/bin's or the path's
+# own when they are not set.
 set -eu
 cd "$(dirname "$0")/../.."
 DIR=ref_gl/rhi/shaders
-OUT=$DIR/q2_dksh.inc
-if [ -z "${UAM:-}" ]; then
-   UAM=${DEVKITPRO:-/opt/devkitpro}/tools/bin/uam
-   [ -x "$UAM" ] || UAM=$(command -v uam || true)
-fi
+compiler() { # compiler NAME: where it is, or nothing
+   if [ -x "${DEVKITPRO:-/opt/devkitpro}/tools/bin/$1" ]; then
+      echo "${DEVKITPRO:-/opt/devkitpro}/tools/bin/$1"
+   else
+      command -v "$1" || true
+   fi
+}
+[ -n "${UAM:-}" ] || UAM=$(compiler uam)
+[ -n "${UAM2:-}" ] || UAM2=$(compiler uam2)
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
 
@@ -33,27 +39,33 @@ words() { # words NAME FILE
    echo "};"
 }
 
-make_include() {
-   "$UAM" -s vert -o "$TMP/v.dksh" $DIR/deko3d/q2_vsh.glsl
-   "$UAM" -s frag -o "$TMP/f.dksh" $DIR/deko3d/q2_fsh.glsl
-   echo "/* DKSH for deko3d. Written by tools/shadergen/deko3d.sh with uam: do not"
+make_include() { # make_include NAME COMPILER
+   "$2" -s vert -o "$TMP/v.dksh" $DIR/deko3d/q2_vsh.glsl >&2
+   "$2" -s frag -o "$TMP/f.dksh" $DIR/deko3d/q2_fsh.glsl >&2
+   echo "/* DKSH for deko3d. Written by tools/shadergen/deko3d.sh with $1: do not"
    echo " * edit; change the GLSL (shaders/deko3d) and run \`deko3d.sh update\`. */"
    stamp
    words q2_vsh_dksh "$TMP/v.dksh"
    words q2_fsh_dksh "$TMP/f.dksh"
 }
 
+update() { # update NAME COMPILER INCLUDE
+   [ -n "$2" ] || { echo "deko3d.sh: no $1 (UAM=path, UAM2=path)" >&2; exit 1; }
+   make_include "$1" "$2" > "$TMP/out.inc"
+   cp "$TMP/out.inc" "$3"
+}
+
+check() { # check NAME COMPILER INCLUDE
+   grep -qxF "$(stamp)" "$3" || { echo "$3 was made of other GLSL: run deko3d.sh update"; exit 1; }
+   [ -n "$2" ] || { echo "(no $1 here: the GLSL's checksums alone)"; return 0; }
+   make_include "$1" "$2" > "$TMP/out.inc"
+   cmp "$TMP/out.inc" "$3"
+}
+
 case "${1:-}" in
-   update)
-      [ -n "$UAM" ] || { echo "deko3d.sh: no uam (UAM=path)" >&2; exit 1; }
-      make_include > "$TMP/out.inc"
-      cp "$TMP/out.inc" $OUT
-      ;;
-   check)
-      grep -qxF "$(stamp)" $OUT || { echo "$OUT was made of other GLSL: run deko3d.sh update"; exit 1; }
-      [ -n "$UAM" ] || { echo "(no uam here: the GLSL's checksums alone)"; exit 0; }
-      make_include > "$TMP/out.inc"
-      cmp "$TMP/out.inc" $OUT
+   update|check)
+      "$1" uam "$UAM" $DIR/q2_dksh.inc
+      "$1" uam2 "$UAM2" $DIR/q2_dksh2.inc
       ;;
    *)
       echo "usage: deko3d.sh update|check" >&2

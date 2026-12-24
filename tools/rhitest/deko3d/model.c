@@ -2,7 +2,7 @@
  * A stand-in for deko3d's library, enough of it for the renderer's test
  * off the console. It draws - with the shaders' GLSL, by Mesa's OpenGL
  * off screen, whose conventions are those of a device whose origin is
- * the lower left - and it holds its caller to the rules of the real one
+ * the upper left - and it holds its caller to the rules of the real one
  * (github.com/devkitPro/deko3d): alignments, the flags of memory, what
  * fits the command memory, and that nothing the GPU has yet to read is
  * written, reused or freed. A command is run when the host lets the GPU
@@ -220,14 +220,13 @@ DkDevice dkDeviceCreate(DkDeviceMaker const *maker)
       fprintf(stderr, "deko3d: no OpenGL 4.5 off screen (libOSMesa)\n");
       return NULL;
    }
-   CHECK((maker->flags & DkDeviceFlags_OriginLowerLeft) && !(maker->flags
-            & (DkDeviceFlags_YAxisPointsDown | DkDeviceFlags_DepthMinusOneToOne)), "a device this stand-in has not");
+   CHECK(!(maker->flags & (DkDeviceFlags_OriginLowerLeft | DkDeviceFlags_YAxisPointsDown | DkDeviceFlags_DepthMinusOneToOne)), "a device this stand-in has not");
 #define X(type, name) \
    gl_##name = (type)OSMesaGetProcAddress("gl" #name); \
    if (!gl_##name) { fprintf(stderr, "deko3d: no gl" #name "\n"); return NULL; }
    GL_BY_NAME(X)
 #undef X
-   gl_ClipControl(GL_LOWER_LEFT, GL_ZERO_TO_ONE);
+   gl_ClipControl(GL_UPPER_LEFT, GL_ZERO_TO_ONE);
    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
    glPixelStorei(GL_PACK_ALIGNMENT, 1);
    glGenFramebuffers(1, &framebuffer);

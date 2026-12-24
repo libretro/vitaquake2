@@ -153,7 +153,7 @@ PlayStation Vita, Nintendo Switch, Wii U, 3DS, PS3, GCW-Zero, webOS, QNX,
 Rockchip boards and other libretro targets. The hardware renderers are
 enabled per-platform (Vulkan on Windows, Linux, macOS and Android; Direct3D
 9, 11 and 12 on Windows; OpenGL on Windows, Linux and Switch; deko3d on
-Switch, where asked for: see below); software
+Switch and Switch 2); software
 rendering is available everywhere.
 
 
@@ -164,9 +164,9 @@ make
 ```
 
 Cross builds follow the usual libretro conventions, e.g.
-`make platform=vita`, `make platform=libnx`. `make platform=libnx
-HAVE_DEKO3D=1` adds the deko3d renderer, for a RetroArch built with
-`HAVE_DEKO3D=1` as well.
+`make platform=vita`, `make platform=libnx`. The Switch (`libnx`) and Switch 2
+(`libounce`) builds have the deko3d renderer, for a RetroArch built with
+`HAVE_DEKO3D=1`; `HAVE_DEKO3D=0` leaves it out.
 
 The build needs no shader compiler, no OpenGL headers or library, and no
 Vulkan or Direct3D SDK beyond the platform's own headers (the Vulkan

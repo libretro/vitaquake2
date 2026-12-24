@@ -5,7 +5,7 @@ HAVE_VULKAN    := 0
 HAVE_D3D9      := 0
 HAVE_D3D11     := 0
 HAVE_D3D12     := 0
-HAVE_DEKO3D    := 0
+HAVE_DEKO3D    ?= 0
 
 ifneq ($(V),1)
    Q := @
@@ -193,9 +193,9 @@ else ifeq ($(platform), libnx)
     CFLAGS += -std=gnu11
     STATIC_LINKING = 1
     HAVE_OPENGL =1
-    # HAVE_DEKO3D=1 on the command line adds the deko3d renderer. Off as in
-    # RetroArch's Makefile.libnx: the core is linked into the frontend, which
-    # has deko3d's library only when it was built with the same.
+    # The library is RetroArch's, when it was built with HAVE_DEKO3D=1: the
+    # core refers to it weakly, and draws with OpenGL where it is not there
+    HAVE_DEKO3D = $(if $(wildcard $(LIBNX)/include/deko3d.h),1,0)
 
 # Nintendo Switch 2 (libounce)
 else ifeq ($(platform), libounce)
@@ -217,6 +217,9 @@ else ifeq ($(platform), libounce)
 	GLES := 1
 	GLES31 := 1
 	ARCH := aarch64
+	# drako3d, deko3d for this console, and RetroArch's as well
+	CFLAGS += -D__SWITCH2__
+	HAVE_DEKO3D = $(if $(wildcard $(LIBNX)/include/drako3d.h),1,0)
 
 # Lightweight PS3 Homebrew SDK
 else ifeq ($(platform), psl1ght)
