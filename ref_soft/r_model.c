@@ -1091,6 +1091,7 @@ Mod_LoadAliasModel
 */
 void Mod_LoadAliasModel (model_t *mod, void *buffer)
 {
+	int					width, height;
 	int					i, j;
 	dmdl_t				*pinmodel, *pheader;
 	dstvert_t			*pinst, *poutst;
@@ -1232,6 +1233,31 @@ void Mod_LoadAliasModel (model_t *mod, void *buffer)
 	for (i=0 ; i<pheader->num_skins ; i++)
 	{
 		mod->skins[i] = R_FindImage ((char *)pheader + pheader->ofs_skins + i*MAX_SKINNAME, it_skin);
+	}
+
+	/* (a picture smaller than the skin the file speaks of - many of Heretic
+	 * II's are - is all of that skin, as it is to OpenGL: what is mapped on
+	 * the one is mapped on the other) */
+	width = pheader->skinwidth;
+	height = pheader->skinheight;
+	for (i=0 ; i<pheader->num_skins ; i++)
+	{
+		if (!mod->skins[i])
+			continue;
+		if (mod->skins[i]->width < width)
+			width = mod->skins[i]->width;
+		if (mod->skins[i]->height < height)
+			height = mod->skins[i]->height;
+	}
+	if (width < pheader->skinwidth || height < pheader->skinheight)
+	{
+		for (i=0 ; i<pheader->num_st ; i++)
+		{
+			poutst[i].s = poutst[i].s * width / pheader->skinwidth;
+			poutst[i].t = poutst[i].t * height / pheader->skinheight;
+		}
+		pheader->skinwidth = width;
+		pheader->skinheight = height;
 	}
 }
 

@@ -1006,6 +1006,187 @@ H2_trigger_endgame(edict_t *ent)
 
 /* -------------------------------------------------------------- spawns */
 
+/* ------------------------------------------------- the season globe */
+
+/*
+ * The globe of the palace: a button turns its upper half, another its
+ * lower, and when both stand right the great door opens. "enemy" is the
+ * other half, "count" whether it turns.
+ */
+#define GLOBE_STEP 2.5f
+
+void
+H2_GlobeThink(edict_t *self)
+{
+	float left;
+
+	if (!self)
+	{
+		return;
+	}
+
+	left = anglemod(self->ideal_yaw - self->s.angles[YAW]);
+	self->nextthink = level.time + FRAMETIME;
+
+	if (left > GLOBE_STEP)
+	{
+		self->s.angles[YAW] = anglemod(self->s.angles[YAW] + GLOBE_STEP);
+		return;
+	}
+
+	self->s.angles[YAW] = self->ideal_yaw;
+	self->count = 2;
+	self->nextthink = 0;
+
+	if (self->enemy && self->enemy->inuse && (self->enemy->count == 2))
+	{
+		G_UseTargets(self, self);
+	}
+}
+
+void
+H2_GlobeUse(edict_t *self, edict_t *other /* unused */, edict_t *activator /* unused */)
+{
+	if (!self || self->count)
+	{
+		return;
+	}
+
+	self->count = 1;
+	gi.sound(self, CHAN_BODY, self->noise_index, 1, ATTN_NORM, 0);
+	self->think = H2_GlobeThink;
+	self->nextthink = level.time + FRAMETIME;
+}
+
+static void
+H2_GlobeHalf(edict_t *ent, char *name, const char *model, const char *noise, float yaw, float to, float height)
+{
+	ent->targetname = name;
+	ent->movetype = MOVETYPE_NONE;
+	ent->solid = SOLID_BBOX;
+	VectorSet(ent->mins, -80, -80, 0);
+	VectorSet(ent->maxs, 80, 80, height);
+	ent->s.modelindex = gi.modelindex((char *)model);
+	ent->noise_index = gi.soundindex((char *)noise);
+	ent->s.angles[YAW] = yaw;
+	ent->ideal_yaw = to;
+	ent->use = H2_GlobeUse;
+	gi.linkentity(ent);
+}
+
+static void
+H2_obj_seasonglobe(edict_t *ent)
+{
+	edict_t *top = G_Spawn();
+
+	top->classname = "seasonglobe_top";
+	top->target = ent->target;
+	VectorCopy(ent->s.origin, top->s.origin);
+	top->s.origin[2] += 36;
+	top->enemy = ent;
+	ent->enemy = top;
+	H2_GlobeHalf(ent, "globebottom", "models/objects/globe/globebottom/tris.fm",
+			"objects/globebottomstart.wav", 90, 225, 36);
+	H2_GlobeHalf(top, "globetop", "models/objects/globe/globetop/tris.fm",
+			"objects/globetop.wav", 120, 45, 100);
+}
+
+/* ------------------------------------------------------ small things */
+
+/* Where the player comes in, for the teleport spell, is here from now on:
+ * misc_update_spawner. */
+void
+H2_SpawnerTouch(edict_t *self, edict_t *other, cplane_t *plane /* unused */,
+		csurface_t *surf /* unused */)
+{
+	edict_t *spot = NULL, *any = NULL;
+
+	if (!self || !other || !other->client)
+	{
+		return;
+	}
+
+	while ((spot = G_Find(spot, FOFS(classname), "info_player_start")) != NULL)
+	{
+		if (!any)
+		{
+			any = spot;
+		}
+
+		if (game.spawnpoint[0] ? (spot->targetname && !Q_stricmp(game.spawnpoint, spot->targetname)) :
+			!spot->targetname)
+		{
+			break;
+		}
+	}
+
+	spot = spot ? spot : any;
+
+	if (spot)
+	{
+		/* (on the ground he stands on) */
+		VectorCopy(other->s.origin, spot->s.origin);
+		VectorCopy(self->s.angles, spot->s.angles);
+	}
+
+	self->touch = NULL;
+	self->solid = SOLID_NOT;
+	self->think = G_FreeEdict;
+	self->nextthink = level.time + FRAMETIME;
+}
+
+static void
+H2_misc_update_spawner(edict_t *ent)
+{
+	vec3_t angles;
+
+	VectorCopy(ent->s.angles, angles);
+	InitTrigger(ent);
+	VectorCopy(angles, ent->s.angles);
+	ent->touch = H2_SpawnerTouch;
+	gi.linkentity(ent);
+}
+
+/* choose_CDTrack: style is the track */
+void
+H2_TrackUse(edict_t *self, edict_t *other /* unused */, edict_t *activator /* unused */)
+{
+	if (self)
+	{
+		gi.configstring(CS_CDTRACK, va("%i", self->style));
+		G_FreeEdict(self);
+	}
+}
+
+static void
+H2_choose_CDTrack(edict_t *ent)
+{
+	InitTrigger(ent);
+	ent->solid = SOLID_NOT;
+	ent->use = H2_TrackUse;
+	gi.linkentity(ent);
+}
+
+/* The tutorial is over: back to the menu. */
+void
+H2_QuitTouch(edict_t *self, edict_t *other, cplane_t *plane /* unused */,
+		csurface_t *surf /* unused */)
+{
+	if (self && other && other->client)
+	{
+		self->touch = NULL;
+		gi.AddCommandString("killserver\nmenu_main\n");
+	}
+}
+
+static void
+H2_trigger_quit_to_menu(edict_t *ent)
+{
+	InitTrigger(ent);
+	ent->touch = H2_QuitTouch;
+	gi.linkentity(ent);
+}
+
 typedef struct
 {
 	const char *name;
@@ -1014,6 +1195,7 @@ typedef struct
 
 static const h2_spawn_t h2_spawns[] = {
 	{ "breakable_brush", H2_breakable_brush },
+	{ "choose_CDTrack", H2_choose_CDTrack },
 	{ "func_button", H2_func_button },
 	{ "func_door", H2_func_door },
 	{ "func_door_rotating", H2_func_door_rotating },
@@ -1027,11 +1209,14 @@ static const h2_spawn_t h2_spawns[] = {
 	{ "item_spitter", H2_item_spitter },
 	{ "misc_remote_camera", H2_misc_remote_camera },
 	{ "misc_teleporter", H2_misc_teleporter },
+	{ "misc_update_spawner", H2_misc_update_spawner },
 	{ "misc_teleporter_dest", SP_info_notnull },
 	{ "obj_lever1", H2_obj_lever },
 	{ "obj_lever2", H2_obj_lever },
 	{ "obj_lever3", H2_obj_lever },
 	{ "obj_morcalavin_barrier", H2_obj_morcalavin_barrier },
+	{ "obj_rope", H2_obj_rope },
+	{ "obj_seasonglobe", H2_obj_seasonglobe },
 	{ "script_runner", H2_script_runner },
 	{ "trigger_endgame", H2_trigger_endgame },
 	{ "target_changelevel", H2_target_changelevel },
@@ -1039,6 +1224,10 @@ static const h2_spawn_t h2_spawns[] = {
 	{ "trigger_Damage", SP_trigger_hurt },
 	{ "trigger_Deactivate", H2_trigger_multiple },
 	{ "trigger_MonsterJump", SP_trigger_monsterjump },
+	{ "trigger_farclip", G_FreeEdict },		/* (all of a level is drawn) */
+	{ "trigger_fogdensity", G_FreeEdict },
+	{ "trigger_mappercentage", H2_trigger_once },
+	{ "trigger_quit_to_menu", H2_trigger_quit_to_menu },
 	{ "trigger_mission_give", H2_trigger_mission_give },
 	{ "trigger_mission_take", H2_trigger_mission_take },
 	{ "trigger_multiple", H2_trigger_multiple },

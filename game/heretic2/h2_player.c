@@ -93,6 +93,11 @@ H2_SetClientFrame(edict_t *ent)
 	/* (armor comes and goes with what is left of it) */
 	H2_SetHeld(ent);
 
+	if (H2_RopeFrame(ent))
+	{
+		return;
+	}
+
 	/* (H2_WeaponThink has him in the weapon's pose) */
 	if (ent->client->weaponstate == WEAPON_FIRING)
 	{

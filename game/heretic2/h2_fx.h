@@ -41,6 +41,11 @@ typedef enum
 	H2FX_SPARKS,
 	H2FX_PORTAL,		/* skin: blue, red, green */
 	H2FX_SUN,
+	H2FX_ROPE,			/* frame: how long; skin: how far aside it is held, by two axes
+						 * (halves, from 512) and how far down (halves), 10 bits each */
+	H2FX_VINE,
+	H2FX_CHAIN,
+	H2FX_TENDRIL,
 	H2FX_SOUND,			/* frame: how loud, to 255; skin: 64ths of its attenuation */
 	H2FX_COUNT
 } h2fx_t;

@@ -542,7 +542,9 @@ him). What burns, drips, smokes and hums is entities too
 a number in the top of its `renderfx` (`h2_fx.h`), never a model of its
 own - the largest levels have two of the 255 models left - and
 `client/cl_h2fx.c` draws it from the time and the entity's number alone,
-with nothing kept from frame to frame. What a shrine gives for a while is
+with nothing kept from frame to frame. A rope (`h2_rope.c`) moves whoever
+hangs on it itself, in place of `Pmove`, with the client's prediction off.
+What a shrine gives for a while is
 three times in the player's entity (`H2_LIGHT_TIME` and the others). The
 levels' scripts (`ds/*.os`, bytecode) and cameras are `h2_script.c`, with
 the actors of the scenes in `h2_actors.h`: a script comes from a file, so

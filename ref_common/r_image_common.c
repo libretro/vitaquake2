@@ -993,6 +993,8 @@ static float flex_scale (const char *name)
 		return 24.0f / 90.0f;
 	if (!strncmp (name, "models/spells/maceball/", 23))
 		return 16.0f / 126.0f;
+	if (!strncmp (name, "models/objects/globe/", 21))
+		return 1.75f;
 	return 1.0f;
 }
 

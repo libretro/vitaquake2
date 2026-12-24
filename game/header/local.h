@@ -1104,12 +1104,18 @@ void H2_SetClientFrame(edict_t *ent);
 qboolean H2_SpawnProp(edict_t *ent);
 qboolean H2_SpawnEffect(edict_t *ent);
 void H2_ShrinesTime(edict_t *ent);
+void H2_obj_rope(edict_t *ent);
+qboolean H2_RopeMove(edict_t *ent, usercmd_t *ucmd);
+qboolean H2_RopeFrame(edict_t *ent);
+void H2_LeaveRope(edict_t *ent);
 
 /* When what a shrine gave a player is over: kept in what no player has
  * another use for, so that saved games stay as they are. */
 #define H2_LIGHT_TIME(ent) ((ent)->delay)
 #define H2_GHOST_TIME(ent) ((ent)->wait)
 #define H2_REFLECT_TIME(ent) ((ent)->random)
+/* (...and the rope he has hold of) */
+#define H2_ROPE(ent) ((ent)->goalentity)
 qboolean H2_Spawn(edict_t *ent);
 qboolean H2_SpawnItem(edict_t *ent);
 qboolean H2_SpawnShrine(edict_t *ent);

@@ -122,7 +122,6 @@ static const h2_prop_t h2_props[] = {
 	{ "obj_queenthrone", "models/objects/chairs/queen/tris.fm", 1, 32, -49, 49 },
 	{ "obj_rocks1", "models/objects/rocks/rock1/tris.fm", 1, 12, -4, 4 },
 	{ "obj_rocks2", "models/objects/rocks/rock2/tris.fm", 1, 32, -19, 19 },
-	{ "obj_rope", "models/objects/rope/tris.fm", 0, 32, -14, 14 },
 	{ "obj_ropechain", "models/objects/rope/tris.fm", 0, 32, -14, 14 },
 	{ "obj_scroll", "models/objects/scroll/tris.fm", 0, 18, -3, 3 },
 	{ "obj_shovel", "models/objects/shovel/tris.fm", 0, 7, -21, 21 },

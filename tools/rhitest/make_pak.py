@@ -303,7 +303,9 @@ def box_map(mode=''):
     # else drips and smokes. h2lit: the same, and it burns nobody. h2out:
     # it is out)
     fire = {'h2fire': b'0', 'h2lit': b'1', 'h2out': b'3'}.get(mode)
-    if shot or rat or played or fire:
+    # (h2rope: a rope beside the player)
+    rope = mode == 'h2rope'
+    if shot or rat or played or fire or rope:
         mode = 'h2base'
     lo, hi = (-128.0, -128.0, -64.0), (128.0, 128.0, 64.0)
     planes = []
@@ -550,6 +552,8 @@ def box_map(mode=''):
             if leader:
                 entities = entities.replace(b'"monster_rat"\n"origin" "60 40 -40"\n', b'"monster_mssithra"\n"origin" "60 40 -56"\n"health" "30"\n')
                 assert b'monster_mssithra' in entities
+        if rope:
+            entities = entities.rstrip(b'\0') + b'{\n"classname" "obj_rope"\n"model" "*1"\n"origin" "-164 0 0"\n}\n\0'
         if fire:
             entities = entities.replace(b'{\n"classname" "target_laser"\n"origin" "-64 -100 -30"\n"angle" "90"\n"spawnflags" "3"\n}\n', b'')
             entities = entities.rstrip(b'\0') + (b'{\n"classname" "env_fire"\n"origin" "-64 0 -30"\n"scale" "8"\n"spawnflags" "' + fire + b'"\n}\n'
@@ -614,7 +618,7 @@ def box_map(mode=''):
 
 def main():
     # (Heretic II's own layout: base/Htic2-0.pak)
-    out = os.path.join(sys.argv[1], 'base' if (len(sys.argv) > 2 and sys.argv[2] in ('h2base', 'h2shot', 'h2rat', 'h2spell', 'h2lead', 'h2scene', 'h2fire', 'h2lit', 'h2out')) else 'baseq2')
+    out = os.path.join(sys.argv[1], 'base' if (len(sys.argv) > 2 and sys.argv[2] in ('h2base', 'h2shot', 'h2rat', 'h2spell', 'h2lead', 'h2scene', 'h2fire', 'h2lit', 'h2out', 'h2rope')) else 'baseq2')
     os.makedirs(out, exist_ok=True)
     palette = []
     for i in range(256):
@@ -665,7 +669,7 @@ def main():
     # (a spell is cast, and saved and loaded with what it called up about)
     cast = mode == 'h2spell'
     burns = mode in ('h2fire', 'h2lit', 'h2out')
-    if mode in ('h2shot', 'h2rat', 'h2spell', 'h2lead', 'h2scene', 'h2fire', 'h2lit', 'h2out'):
+    if mode in ('h2shot', 'h2rat', 'h2spell', 'h2lead', 'h2scene', 'h2fire', 'h2lit', 'h2out', 'h2rope'):
         mode = 'h2base'
     # (a "wait" puts the rest of the line off by a frame)
     later = b'w100;w100'
@@ -768,6 +772,8 @@ def main():
                             # sky: without a clear OpenGL keeps there what
                             # the frames before left, and the others black)
                             + b'set gl_clear 1\n')
+    if sys.argv[2:3] == ['h2rope']:
+        files['default.cfg'] += b'bind F6 "save rope"\nbind F7 "load rope"\n'
     if mode == 'longline':
         # (a line of 3000 characters, and an alias whose words fill a
         # command line to the last character)
@@ -796,7 +802,11 @@ def main():
         # them: seen from behind, it is in the picture)
         files['players/male/tris.md2'] = files['models/objects/barrels/tris.md2']
         files['models/objects/barrel/normal/tris.fm'] = files['models/objects/barrels/tris.md2']
-        files['models/monsters/rat/tris.fm'] = files['models/objects/barrels/tris.md2']
+        # (the rat's file speaks of a skin larger than its picture, as the
+        # game's own do)
+        rat_fm = files['models/objects/barrels/tris.md2']
+        assert struct.unpack('<2i', rat_fm[40:48]) == (32, 32)
+        files['models/monsters/rat/tris.fm'] = rat_fm[:40] + struct.pack('<2i', 36, 33) + rat_fm[48:]
         files['models/monsters/mutantsithra/tris.fm'] = files['models/objects/barrels/tris.md2']
         files['models/spells/meteorbarrier/tris.fm'] = files['models/objects/barrels/tris.md2']
         files['models/objects/levers/lever3/tris.fm'] = files['models/objects/barrels/tris.md2']

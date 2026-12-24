@@ -816,7 +816,7 @@ void
 H2_SetHeld(edict_t *ent)
 {
 	const h2_weapon_t *weapon = H2_Weapon(ent->client->pers.weapon);
-	int holds = (weapon && (ent->health > 0)) ? weapon->holds : HOLDS_NOTHING;
+	int holds = (weapon && (ent->health > 0) && !H2_ROPE(ent)) ? weapon->holds : HOLDS_NOTHING;
 
 	if (ent->s.modelindex != 255)
 	{

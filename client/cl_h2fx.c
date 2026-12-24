@@ -15,14 +15,15 @@ typedef enum
 {
 	SPR_FIRE, SPR_HALO, SPR_HALOBLUE, SPR_HALORED, SPR_HALOGREEN, SPR_DROP, SPR_WATER,
 	SPR_STEAM, SPR_MIST, SPR_BUBBLE, SPR_PUFF, SPR_SPARK, SPR_PORTAL, SPR_SUN, SPR_BLUE,
-	SPR_RED, SPR_GREEN, NUM_SPRITES
+	SPR_RED, SPR_GREEN, SPR_ROPE, SPR_VINE, SPR_CHAIN, SPR_TENDRIL, NUM_SPRITES
 } h2fx_sprite_t;
 
 static const char	*const h2fx_sprite_names[NUM_SPRITES] =
 {
 	"fx/fire", "fx/halo", "fx/haloblue", "fx/halored", "fx/halogreen", "fx/waterdrop", "fx/wfall",
 	"fx/steam", "fx/mist", "fx/bubble", "fx/puff", "spells/spark_yellow", "fx/portal1",
-	"lens/flare1", "spells/spark_blue", "spells/spark_red", "spells/spark_green"
+	"lens/flare1", "spells/spark_blue", "spells/spark_red", "spells/spark_green",
+	"fx/segment_rope", "fx/segment_vine", "fx/segment_chain", "fx/segment_tendril"
 };
 
 static struct model_s	*h2fx_sprites[NUM_SPRITES];
@@ -87,8 +88,9 @@ static void FX_Sprite (int sprite, vec3_t org, int frame, float scale, float alp
 	VectorCopy (org, ent.oldorigin);
 	ent.frame = frame;
 	ent.scale = scale;
-	ent.alpha = alpha > 0.99f ? 0.99f : alpha;
-	ent.flags = RF_TRANSLUCENT | RF_FULLBRIGHT;
+	/* (what is not seen through covers what is behind it) */
+	ent.alpha = alpha;
+	ent.flags = RF_FULLBRIGHT | (alpha < 1 ? RF_TRANSLUCENT : 0);
 	V_AddEntity (&ent);
 }
 
@@ -426,6 +428,49 @@ static void FX_Portal (vec3_t at, float yaw, int look)
 	V_AddLight (at, 200, look == 1 ? 1.0f : 0.3f, look == 2 ? 1.0f : 0.3f, look == 0 ? 1.0f : 0.3f);
 }
 
+static float LerpHeld (int was, int held, int shift)
+{
+	float	a = (was >> shift) & 1023, b = (held >> shift) & 1023;
+
+	return a + (b - a) * cl.lerpfrac;
+}
+
+/* A rope from its top "at" by where it is held to its end below that, a
+ * piece of it every few units. */
+static void FX_Rope (vec3_t at, int sprite, int length, centity_t *cent)
+{
+	int		i, n, held = cent->current.skinnum, was = cent->prev.skinnum;
+	float	down, along, rest;
+	vec3_t	hold, org;
+
+	/* (between where it was and is, as he who hangs on it is drawn) */
+	if (!was)
+		was = held;
+	hold[0] = (LerpHeld (was, held, 0) - 512) * 2;
+	hold[1] = (LerpHeld (was, held, 10) - 512) * 2;
+	along = LerpHeld (was, held, 20) * 2;
+	down = along * along - hold[0] * hold[0] - hold[1] * hold[1];
+	hold[2] = -(float)sqrt (down > 0 ? down : 0);
+	if (along < 1)
+		return;
+
+	n = length / 7;
+	if (n > 160)
+		n = 160;
+	for (i=0 ; i<=n ; i++)
+	{
+		rest = (float)length * i / n;
+		if (rest <= along)
+			VectorMA (at, rest / along, hold, org);
+		else
+		{
+			VectorAdd (at, hold, org);
+			org[2] -= rest - along;
+		}
+		FX_Sprite (sprite, org, 0, 0.45f, 1);
+	}
+}
+
 /* Where the sky is seen, the sun is: just this side of the sky's own wall. */
 static void FX_Sun (void)
 {
@@ -532,6 +577,18 @@ void CL_AddH2Effect (entity_state_t *s, centity_t *cent, vec3_t origin)
 		break;
 	case H2FX_SUN:
 		FX_Sun ();
+		break;
+	case H2FX_ROPE:
+		FX_Rope (at, SPR_ROPE, s->frame, cent);
+		break;
+	case H2FX_VINE:
+		FX_Rope (at, SPR_VINE, s->frame, cent);
+		break;
+	case H2FX_CHAIN:
+		FX_Rope (at, SPR_CHAIN, s->frame, cent);
+		break;
+	case H2FX_TENDRIL:
+		FX_Rope (at, SPR_TENDRIL, s->frame, cent);
 		break;
 	default:
 		break;

@@ -1120,4 +1120,11 @@
 {"H2_AmbientUse", (byte *)H2_AmbientUse},
 {"H2_LightUse", (byte *)H2_LightUse},
 {"H2_DyingThink", (byte *)H2_DyingThink},
+{"H2_RopeThink", (byte *)H2_RopeThink},
+{"H2_RopeTouch", (byte *)H2_RopeTouch},
+{"H2_GlobeThink", (byte *)H2_GlobeThink},
+{"H2_GlobeUse", (byte *)H2_GlobeUse},
+{"H2_SpawnerTouch", (byte *)H2_SpawnerTouch},
+{"H2_TrackUse", (byte *)H2_TrackUse},
+{"H2_QuitTouch", (byte *)H2_QuitTouch},
 {0, 0}

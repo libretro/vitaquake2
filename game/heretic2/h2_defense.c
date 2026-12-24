@@ -407,6 +407,7 @@ H2_CastTeleport(edict_t *ent)
 	gi.WritePosition(ent->s.origin);
 	gi.multicast(ent->s.origin, MULTICAST_PVS);
 
+	H2_LeaveRope(ent);
 	SelectSpawnPoint(ent, to, angles);
 	gi.unlinkentity(ent);
 	VectorCopy(to, ent->s.origin);

@@ -2279,6 +2279,12 @@ ClientThink(edict_t *ent, usercmd_t *ucmd)
 		return;
 	}
 
+	/* (...and on a rope he is not moved as he is anywhere else) */
+	if (h2_active && H2_RopeMove(ent, ucmd))
+	{
+		return;
+	}
+
 	pm_passent = ent;
 
 	if (ent->client->chase_target)

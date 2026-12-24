@@ -593,6 +593,7 @@ linux() {
       RHITEST_VERBOSE=1 "$WORK/host_soft" "$CORE" "$WORK/h2rat/base/Htic2-0.pak" 400 960x544 960 544 > "$WORK/log.txt" 2>&1 || { tail -5 "$WORK/log.txt"; return 1; }
       grep -a "monster_rat" "$WORK/log.txt" && return 1
       tr '\r' '\n' < "$WORK/log.txt" | grep -a -q "is broken" && { echo "the rat died with nobody striking it"; return 1; }
+      grep -a -q "NULL skin" "$WORK/log.txt" && { echo "the rat is not to be seen: its picture is smaller than its skin"; return 1; }
       RHITEST_VERBOSE=1 RHITEST_PAD=60:13:330 "$WORK/host_soft" "$CORE" "$WORK/h2rat/base/Htic2-0.pak" 400 960x544 960 544 > "$WORK/log.txt" 2>&1 || { tail -5 "$WORK/log.txt"; return 1; }
       tr '\r' '\n' < "$WORK/log.txt" | grep -a -q "is broken" || { echo "the rat did not come, or did not die"; return 1; }
       return 0
@@ -618,6 +619,23 @@ linux() {
       return 0
    }
    check "core in software: Heretic II's leaders: the mutant ssithra stands till he is shot dead" h2_lead
+   # (a rope he hangs on once "use" is pushed by it, climbs hand over hand
+   # - the poses 647 to 650 and 926 to 929, which the stand-in model has not
+   # - and still hangs on when the game is loaded; a jump takes him off)
+   python3 $T/make_pak.py "$WORK/h2rope" h2rope || fails=$((fails + 1))
+   h2_rope() {
+      poses() { RHITEST_VERBOSE=1 "$WORK/host_soft" "$CORE" "$WORK/h2rope/base/Htic2-0.pak" $1 960x544 960 544 > "$WORK/log.txt" 2>&1 && tr '\r' '\n' < "$WORK/log.txt" | grep -a "male/tris.md2: no such thisframe" > "$WORK/poses.txt"; }
+      RHITEST_KEYS= poses 160 || { tail -5 "$WORK/log.txt"; return 1; }
+      grep -a -q "thisframe 6[45]" "$WORK/poses.txt" && { echo "he hangs on a rope he did not take hold of"; return 1; }
+      # (E is "use" and W ahead; F6 saves and F7 loads)
+      RHITEST_KEYS=40:101:8,60:119:60,140:287:3,160:288:3 poses 260 || { tail -5 "$WORK/log.txt"; return 1; }
+      grep -a -q "thisframe 92" "$WORK/poses.txt" || { echo "he does not climb"; return 1; }
+      tail -n 1 "$WORK/poses.txt" | grep -a -q "thisframe \(6[45]\|92\)" || { echo "the game was loaded, and he is off the rope"; return 1; }
+      RHITEST_KEYS=40:101:8,70:32:5 poses 95 || { tail -5 "$WORK/log.txt"; return 1; }
+      tail -n 1 "$WORK/poses.txt" | grep -a -q "thisframe \(6[45]\|92\)" && { echo "he jumped, and is on the rope"; return 1; }
+      return 0
+   }
+   check "core in software: Heretic II's ropes: taken hold of, climbed, saved and loaded on, and leapt off" h2_rope
    # (a fire where the player stands is there to be seen, and burns him to
    # death - 300 is his pose then, which the stand-in model has not; it does
    # neither when it is out. All are saved and loaded)
