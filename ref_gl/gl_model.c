@@ -1462,7 +1462,11 @@ struct model_s *R_RegisterModel (char *name)
 
 			R_GhoulKeep (r);
 			for (i=0 ; i<r->numimages ; i++)
+			{
+				R_LoadSolid (r->solid[i]);
 				r->images[i] = GL_FindImage (r->names[i], it_skin, false);
+			}
+			R_LoadSolid (false);
 			mod->numframes = r->kit.pieces[0].g->numframes;
 		}
 		else if (mod->type == mod_brush)

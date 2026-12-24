@@ -42,13 +42,8 @@ image_t *SWR_Draw_FindPic (char *name)
 	{
 		Com_sprintf (fullname, sizeof(fullname), "pics/%s.pcx", name);
 		image = R_FindImage (fullname, it_pic);
-		if (!image)
-		{
-			int		n;
-
-			for (n = 0 ; !image && R_OtherPicName (name, n, fullname, sizeof(fullname)) ; n++)
-				image = R_FindImage (fullname, it_pic);
-		}
+		if (!image && R_OtherPicName (name, fullname, sizeof(fullname)))
+			image = R_FindImage (fullname, it_pic);
 	}
 	else
 		image = R_FindImage (name+1, it_pic);

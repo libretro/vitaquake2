@@ -25,6 +25,9 @@ typedef struct
 	int			numpieces;
 	ghoulpiece_t	pieces[GHOUL_PIECES];
 	qboolean	turned;			/* it looks along -y, not x */
+	float		scale;			/* how much larger it is drawn: what is held is
+								 * made so near to the eye that it would be cut
+								 * off, and looks the same larger and further */
 	char		skins[GHOUL_SKINS][2][GHOUL_NAME];	/* a material and its picture */
 	int			numskins;
 	byte		off[64];		/* the first piece's meshes that are not there */

@@ -1367,7 +1367,7 @@ void CL_AddViewWeapon (player_state_t *ps, player_state_t *ops)
 	if (gun_model)
 		gun.model = gun_model;	// development tool
 	else
-		gun.model = cl.model_draw[ps->gunindex];
+		gun.model = cl.sof ? cl.ghoul_draw[ps->gunindex & 255] : cl.model_draw[ps->gunindex];
 	if (!gun.model)
 		return;
 

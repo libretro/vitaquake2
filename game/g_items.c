@@ -2692,6 +2692,11 @@ InitItems(void)
 	{
 		game.num_items = H2_InitItems(itemlist, game.num_items);
 	}
+
+	if (sof_active)
+	{
+		game.num_items = SF_InitItems(itemlist, game.num_items);
+	}
 }
 
 /*

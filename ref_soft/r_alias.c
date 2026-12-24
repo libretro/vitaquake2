@@ -739,6 +739,7 @@ static void R_AliasDrawGhoulPiece (const rghoul_t *r, int piece)
 	int				frame, i, j, n;
 	qboolean		left = (refsoft_currententity->flags & RF_WEAPONMODEL) && r_refsoft_lefthand->value == 1.0F;
 	float			alpha = (refsoft_currententity->flags & RF_TRANSLUCENT) ? refsoft_currententity->alpha : 1.0f;
+	float			gun = (refsoft_currententity->flags & RF_WEAPONMODEL) ? R_GhoulGunScale (r_refsoft_newrefdef.fov_y) : 1.0f;
 
 	VectorSubtract (r_refsoft_origin, refsoft_currententity->origin, delta);
 	viewer[0] = DotProduct (delta, s_alias_forward);
@@ -758,6 +759,8 @@ static void R_AliasDrawGhoulPiece (const rghoul_t *r, int piece)
 		VectorAdd (r_ghoulxyz[i], move, v);
 		for (j=0 ; j<3 ; j++)
 			fv->xyz[j] = DotProduct (v, aliastransform[j]) + aliastransform[j][3];
+		fv->xyz[0] *= gun;
+		fv->xyz[1] *= gun;
 		fv->flags = 0;
 		fv->l = r_ambientlight;
 		if (lightcos < 0)

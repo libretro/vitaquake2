@@ -2429,6 +2429,12 @@ ClientThink(edict_t *ent, usercmd_t *ucmd)
 	client->buttons = ucmd->buttons;
 	client->latched_buttons |= client->buttons & ~client->oldbuttons;
 
+	if (sof_active && (client->latched_buttons & BUTTON_USE))
+	{
+		client->latched_buttons &= ~BUTTON_USE;
+		SF_PressUse(ent);
+	}
+
 	/* save light level the player is standing
 	   on for monster sighting AI */
 	ent->light_level = ucmd->lightlevel;
@@ -2450,7 +2456,7 @@ ClientThink(edict_t *ent, usercmd_t *ucmd)
 				GetChaseTarget(ent);
 			}
 		}
-		else if (!client->weapon_thunk)
+		else if (!client->weapon_thunk && !sof_active)
 		{
 			client->weapon_thunk = true;
 			Think_Weapon(ent);

@@ -15,7 +15,16 @@ qboolean sof_active;
 /* (its frame has room for a bar of 125 by 10) */
 const char *sf_statusbar =
 	"xl 4 yb -36 picn frame_health "
-	"xl 35 yb -27 gauge 1 125 10 ";
+	"xl 35 yb -27 gauge 1 125 10 "
+	"if 2 "
+	"	xr -132 yb -66 pic 2 "
+	"	xr -110 yb -28 snum 6 "
+	"	xr -73 yb -47 num 2 3 "
+	"endif "
+	/* (armor) */
+	"if 5 "
+	"	xl 164 yb -28 snum 5 "
+	"endif ";
 
 void
 SF_Init(void)
@@ -35,12 +44,6 @@ SF_Init(void)
 qboolean
 SF_Spawn(edict_t *ent)
 {
-	return SF_SpawnProp(ent);
+	return SF_SpawnProp(ent) || SF_SpawnItem(ent) || SF_SpawnWorld(ent);
 }
 
-/* (he begins with his hands empty) */
-void
-SF_StartKit(gclient_t *client)
-{
-	client->pers.weapon = NULL;
-}

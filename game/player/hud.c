@@ -605,6 +605,11 @@ G_SetStats(edict_t *ent)
 	{
 		H2_SetStats(ent);
 	}
+
+	if (sof_active)
+	{
+		SF_SetStats(ent);
+	}
 }
 
 void

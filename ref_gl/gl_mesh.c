@@ -794,6 +794,12 @@ void R_DrawAliasModel (entity_t *e)
 		qglPushMatrix();
 		qglLoadIdentity();
 	    MYgluPerspective( r_newrefdef.fov_y, ( float ) r_newrefdef.width / r_newrefdef.height,  4,  4096);
+		if (currentmodel->type == mod_ghoul)
+		{
+			float	s = R_GhoulGunScale (r_newrefdef.fov_y);
+
+			qglScalef( s, s, 1 );
+		}
 		if (r_lefthand->value == 1.0f) qglScalef( -1, 1, 1 );
 		qglMatrixMode( GL_MODELVIEW );
 

@@ -5,6 +5,9 @@
 
 void LoadPCX (char *filename, byte **pic, byte **palette, int *width, int *height);
 void LoadTGA (char *name, byte **pic, int *width, int *height);
+/* whether the .tga pictures from here on are solid, whatever is in their fourth
+ * part */
+void R_LoadSolid (qboolean solid);
 void LoadJPG (char *filename, byte **pic, int *width, int *height);
 
 /* Heretic II's: an .m8 as LoadPCX gives a picture or in 32 bits, an .m32,
@@ -25,7 +28,7 @@ qboolean R_SkyListed (const char *sky);
 qboolean R_SkySideName (const char *sky, int side, char *path, int size);
 
 /* where else a picture of that name may be, the n'th place; false: no more */
-qboolean R_OtherPicName (const char *name, int n, char *path, int size);
+qboolean R_OtherPicName (const char *name, char *path, int size);
 
 /* a palette (768 bytes) and the software renderer's colour map for a
  * game that has no pics/colormap.pcx */

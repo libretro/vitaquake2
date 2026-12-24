@@ -87,7 +87,8 @@ qboolean R_GhoulOpen (rghoul_t *r, const char *name)
 					texture = r->kit.skins[k][1];
 			if (texture[0])
 				r->count[m] = R_GhoulList (dir, texture, r->names + r->numimages, RGHOUL_IMAGES - r->numimages);
-			r->numimages += r->count[m];
+			for (k=0 ; k<r->count[m] ; k++)
+				r->solid[r->numimages++] = !g->mats[j].alpha;
 		}
 
 		GhoulKit_AddBox (&r->kit, i, r->mins, r->maxs);
@@ -116,6 +117,13 @@ struct image_s *R_GhoulImage (const rghoul_t *r, int piece, int material, int fr
 	if (i < 0 || i >= r->count[material])
 		i = 0;
 	return r->images[r->first[material] + i];
+}
+
+float R_GhoulGunScale (float fov_y)
+{
+	float	scale = (float)tan (fov_y*M_PI/360) / 0.8185f;
+
+	return scale < 1 ? scale : 1;
 }
 
 qboolean R_GhoulSeen (const rghoul_t *r, int piece, int mesh, int frame)
@@ -214,7 +222,7 @@ int R_GhoulPose (const rghoul_t *r, int piece, int frame, int oldframe, float ba
 		{
 			VectorCopy (r_ghoulxyz[i], v);
 			for (j=0 ; j<3 ; j++)
-				r_ghoulxyz[i][j] = now[3][j] + v[0]*now[0][j] + v[1]*now[1][j] + v[2]*now[2][j];
+				r_ghoulxyz[i][j] = (now[3][j] + v[0]*now[0][j] + v[1]*now[1][j] + v[2]*now[2][j])*r->kit.scale;
 			VectorCopy (r_ghoulnormal[i], v);
 			for (j=0 ; j<3 ; j++)
 				r_ghoulnormal[i][j] = v[0]*now[0][j] + v[1]*now[1][j] + v[2]*now[2][j];

@@ -165,6 +165,12 @@ static const sf_prop_t sf_props[] = {
 /* server/sv_init.c */
 int SV_GhoulIndex(char *name);
 
+qboolean
+SF_ModelSize(const char *name, float *mins, float *maxs, int *frames, float *ms)
+{
+	return GhoulKit_Size(name, mins, maxs, frames, ms);
+}
+
 void
 SF_SetModel(edict_t *ent, const char *name)
 {
@@ -210,7 +216,7 @@ SF_SpawnProp(edict_t *ent)
 		return false;
 	}
 
-	if (!GhoulKit_Size(p->model, ent->mins, ent->maxs, &frames, &ms))
+	if (!SF_ModelSize(p->model, ent->mins, ent->maxs, &frames, &ms))
 	{
 		gi.dprintf("%s: no %s\n", ent->classname, p->model);
 		G_FreeEdict(ent);

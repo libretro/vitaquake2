@@ -17,6 +17,7 @@ typedef struct
 	int				firstmat[GHOUL_PIECES], numimages;
 	short			first[RGHOUL_MATERIALS], count[RGHOUL_MATERIALS];	/* a material's */
 	struct image_s	*images[RGHOUL_IMAGES];
+	qboolean		solid[RGHOUL_IMAGES];	/* (R_LoadSolid) */
 	char			names[RGHOUL_IMAGES][MAX_QPATH];
 } rghoul_t;
 
@@ -36,6 +37,11 @@ struct image_s *R_GhoulImage (const rghoul_t *r, int piece, int material, int fr
 int R_GhoulPose (const rghoul_t *r, int piece, int frame, int oldframe, float backlerp, const float *viewer);
 extern float	r_ghoulxyz[GHOUL_MAX_CORNERS][3];
 extern float	r_ghoulnormal[GHOUL_MAX_CORNERS][3];
+
+/* What is held is made for a view of 95 degrees across and three quarters of
+ * that high: how much smaller it is drawn in one that is less high (1 or
+ * less), a wide screen's. */
+float R_GhoulGunScale (float fov_y);
 
 /* is a mesh of it to be drawn */
 qboolean R_GhoulSeen (const rghoul_t *r, int piece, int mesh, int frame);

@@ -196,7 +196,8 @@ static void rd_node (rd_t *r, ghoulnode_t *n, const byte *bulk, int bulksize)
 =================
 Ghoul_LoadStrips
 
-A mesh's list of corners - strips, fans and what is left - as triangles.
+A mesh's list of corners - strips, fans and what is left - as triangles,
+each gone round as Quake II's are: the other way than here.
 Returns how many indexes they are; with out NULL they are only counted.
 -1: the list is broken.
 =================
@@ -236,8 +237,8 @@ static int Ghoul_LoadStrips (const byte *list, int size, int numcorners, unsigne
 				b = t;
 			}
 			out[n] = (unsigned short)a;
-			out[n+1] = (unsigned short)b;
-			out[n+2] = (unsigned short)c;
+			out[n+1] = (unsigned short)c;
+			out[n+2] = (unsigned short)b;
 		}
 		at += count;
 	}
@@ -252,7 +253,7 @@ static int Ghoul_LoadStrips (const byte *list, int size, int numcorners, unsigne
 		if (a < 0 || a >= numcorners)
 			return -1;
 		if (out)
-			out[n] = (unsigned short)a;
+			out[n + (i%3 ? 3 - 2*(i%3) : 0)] = (unsigned short)a;
 	}
 	return n;
 }

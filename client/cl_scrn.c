@@ -874,8 +874,18 @@ void SCR_DrawField (int x, int y, int color, int width, int value)
 		else
 			frame = *ptr -'0';
 
-		re.DrawPic (x,y,sb_nums[color][frame], scale);
-		x += CHAR_WIDTH * scale;
+		/* (Soldier of Fortune's figures have names of their own, and
+		 * are made for a wider window than its frame has) */
+		if (cl.sof && frame < STAT_MINUS)
+		{
+			re.DrawPic (x, y, va("no_%d", frame), scale*0.75f);
+			x += 15 * scale;
+		}
+		else
+		{
+			re.DrawPic (x,y,sb_nums[color][frame], scale);
+			x += CHAR_WIDTH * scale;
+		}
 		ptr++;
 		l--;
 	}
@@ -896,6 +906,9 @@ void SCR_TouchPics (void)
 	for (i=0 ; i<2 ; i++)
 		for (j=0 ; j<11 ; j++)
 			re.RegisterPic (sb_nums[i][j]);
+	if (cl.sof)
+		for (i=0 ; i<10 ; i++)
+			re.RegisterPic (va("no_%d", i));
 
 	if (crosshair->value)
 	{

@@ -586,11 +586,21 @@ linux() {
          grep -a "ERROR\|is not a model\|is not a texture" "$WORK/$d.txt" && return 1
       done
       grep -a "no ghoul" "$WORK/sof.txt" && return 1
-      [ "$(grep -a -c "no ghoul" "$WORK/sofbare.txt")" = 2 ] || { echo "what has no model is not told of"; return 1; }
+      [ "$(grep -a -c "no ghoul" "$WORK/sofbare.txt")" = 3 ] || { echo "what has no model is not told of"; return 1; }
       [ "$(grep -a "picture hash" "$WORK/sof.txt")" != "$(grep -a "picture hash" "$WORK/sofbare.txt")" ] || { echo "the models are not in the picture"; return 1; }
       return 0
    }
    check "core in software: Soldier of Fortune's own layout has its level up, and its models in it" sof_base
+   # (its pistol, whose shots are in its model's sequences: held, two of them
+   # break the pane, which says so; left alone it stands)
+   sof_shot() {
+      RHITEST_VERBOSE=1 "$WORK/host_soft" "$CORE" "$WORK/sof/base/pak0.pak" 300 960x544 960 544 > "$WORK/log.txt" 2>&1 || { tail -5 "$WORK/log.txt"; return 1; }
+      tr '\r' '\n' < "$WORK/log.txt" | grep -a -q "is broken" && { echo "the pane broke by itself"; return 1; }
+      RHITEST_VERBOSE=1 RHITEST_PAD=120:13:150 "$WORK/host_soft" "$CORE" "$WORK/sof/base/pak0.pak" 300 960x544 960 544 > "$WORK/log.txt" 2>&1 || { tail -5 "$WORK/log.txt"; return 1; }
+      tr '\r' '\n' < "$WORK/log.txt" | grep -a -q "is broken" || { echo "the pane stands, shot at"; return 1; }
+      return 0
+   }
+   check "core in software: Soldier of Fortune's pistol: its shots break a pane" sof_shot
    python3 $T/make_pak.py "$WORK/h2base" h2base || fails=$((fails + 1))
    h2_base() {
       RHITEST_VERBOSE=1 "$WORK/host_soft" "$CORE" "$WORK/h2base/base/Htic2-0.pak" 120 960x544 960 544 > "$WORK/log.txt" 2>&1 || { tail -5 "$WORK/log.txt"; return 1; }
@@ -813,6 +823,9 @@ linux() {
    # which a sanitizer's own preload leaves no room for)
    if [ -z "${LD_PRELOAD:-}" ] && cc -O1 -shared -fPIC $T/alloc_count.c -o "$WORK/alloc_count.so" -ldl; then
       check "core in software: nothing is allocated in a frame of play" env LD_PRELOAD="$WORK/alloc_count.so" "$WORK/host_soft" "$CORE" "$WORK/data/baseq2/pak0.pak" 240 960x544 960 544
+      # (its figures are loaded with the level, and what is under none of
+      # a picture's names is looked for once)
+      check "core in software: ...nor in one of Soldier of Fortune's, shooting" env RHITEST_PAD=120:13:150 LD_PRELOAD="$WORK/alloc_count.so" "$WORK/host_soft" "$CORE" "$WORK/sof/base/pak0.pak" 300 960x544 960 544
       check "core on Vulkan: the core allocates nothing in a frame of play" env LD_PRELOAD="$WORK/alloc_count.so" "$WORK/host_vulkan" "$WORK/core_alloc.rgba" 240 plain "$CORE" "$WORK/data/baseq2/pak0.pak"
    fi
 }

@@ -1380,6 +1380,11 @@ door_go_up(edict_t *self, edict_t *activator)
 
 	self->moveinfo.state = STATE_UP;
 
+	if (sof_active)
+	{
+		SF_SmartDoor(self, activator);
+	}
+
 	if (strcmp(self->classname, "func_door") == 0)
 	{
 		Move_Calc(self, self->moveinfo.end_origin, door_hit_top);

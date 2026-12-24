@@ -297,6 +297,16 @@ ChangeWeapon(edict_t *ent)
 		return;
 	}
 
+	/* (Soldier of Fortune's begins where it is taken) */
+	if (sof_active)
+	{
+		ent->client->weaponstate = WEAPON_READY;
+		ent->client->ps.gunindex = 0;
+		ent->client->ps.gunframe = 0;
+		ent->client->silencer_shots = 0;
+		return;
+	}
+
 	/* (Corvus holds what he has in his own hands) */
 	if (h2_active)
 	{
@@ -390,6 +400,12 @@ Think_Weapon(edict_t *ent)
 	{
 		ent->client->newweapon = NULL;
 		ChangeWeapon(ent);
+	}
+
+	if (sof_active)
+	{
+		SF_WeaponThink(ent);
+		return;
 	}
 
 	/* call active weapon think routine */

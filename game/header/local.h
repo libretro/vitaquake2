@@ -354,6 +354,7 @@ typedef struct
 	char *pain_target; /* (Heretic II: what a hurt monster sets off) */
 	char *script, *scripttarget; /* (Heretic II: h2_script.c) */
 	char *parm[5];
+	int material, surfacetype; /* (Soldier of Fortune: what breaks, and as what) */
 	int distance;
 	int height;
 	char *noise;
@@ -1106,6 +1107,19 @@ void SF_StartKit(gclient_t *client);
 qboolean SF_Spawn(edict_t *ent);
 qboolean SF_SpawnProp(edict_t *ent);
 void SF_SetModel(edict_t *ent, const char *name);
+qboolean SF_ModelSize(const char *name, float *mins, float *maxs, int *frames, float *ms);
+int SF_InitItems(gitem_t *list, int first);
+qboolean SF_SpawnItem(edict_t *ent);
+qboolean SF_SpawnWorld(edict_t *ent);
+void SF_PressUse(edict_t *ent);
+void SF_SmartDoor(edict_t *self, edict_t *activator);
+void SF_FireRocket(edict_t *self, vec3_t start, vec3_t dir, int damage);
+void SF_EventSound(edict_t *ent, const char *what);
+void SF_FillClip(gclient_t *client, const gitem_t *item);
+void SF_PrecacheWeapon(const gitem_t *item);
+void SF_WeaponThink(edict_t *ent);
+void SF_UseWeapon(edict_t *ent, gitem_t *item);
+void SF_SetStats(edict_t *ent);
 
 extern qboolean h2_active;
 void H2_Init(void);

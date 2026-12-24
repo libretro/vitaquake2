@@ -172,6 +172,15 @@ typedef struct _TargaHeader {
 	unsigned char	pixel_size, attributes;
 } TargaHeader;
 
+/* (what a skin has beside its colours is how it shines, unless its material
+ * says it is what is seen through) */
+static qboolean	tga_solid;
+
+void R_LoadSolid (qboolean solid)
+{
+	tga_solid = solid;
+}
+
 /*
 =============
 LoadTGA
@@ -421,6 +430,10 @@ breakOut:;
       }
    }
 
+	if (tga_solid)
+		for (row=0 ; row<columns*rows ; row++)
+			targa_rgba[row*4+3] = 255;
+
 	ri.FS_FreeFile (buffer);
 }
 
@@ -492,6 +505,16 @@ IMAGES THAT ARE NOT THERE
 static char missing_images[MISSING_IMAGES][MAX_QPATH];
 static int  missing_image_count;
 
+/* Pictures under another name than their .pcx, and which of the names */
+#define OTHER_PICS 256
+
+static struct
+{
+	char	name[MAX_QPATH];
+	int		way;
+} other_pics[OTHER_PICS];
+static int  other_pic_count;
+
 qboolean R_ImageKnownMissing (const char *name)
 {
 	int i;
@@ -514,6 +537,7 @@ void R_ImageNoteMissing (const char *name)
 void R_ImageForgetMissing (void)
 {
 	missing_image_count = 0;
+	other_pic_count = 0;
 }
 
 /*
@@ -1255,16 +1279,37 @@ R_OtherPicName
 
 Pictures that are no .pcx: Heretic II's are .m32 or .m8, in pics or one
 of three directories there, and Soldier of Fortune's .m32, in others.
+Where one was found, or that it is nowhere, is kept: the status bar asks
+in every frame.
 ==============
 */
-qboolean R_OtherPicName (const char *name, int n, char *path, int size)
+qboolean R_OtherPicName (const char *name, char *path, int size)
 {
 	static const char	*dirs[] = { "", "misc/", "menu/", "icons/", "console/", "interface2/", "menus/status/" };
+	const int			ways = 2 * (int)(sizeof(dirs) / sizeof(dirs[0]));
+	int					i, n;
 
-	if (n < 0 || n >= 2 * (int)(sizeof(dirs) / sizeof(dirs[0])))
+	if (strlen (name) >= MAX_QPATH)
 		return false;
-	Com_sprintf (path, size, "pics/%s%s.%s", dirs[n >> 1], name, (n & 1) ? "m8" : "m32");
-	return true;
+	for (i = 0; i < other_pic_count; i++)
+		if (!strcmp (name, other_pics[i].name))
+			break;
+	n = i < other_pic_count ? other_pics[i].way : 0;
+	for ( ; n < ways; n++)
+	{
+		Com_sprintf (path, size, "pics/%s%s.%s", dirs[n >> 1], name, (n & 1) ? "m8" : "m32");
+		if (i < other_pic_count || ri.FS_LoadFile (path, NULL) >= 0)
+			break;
+	}
+	if (i == other_pic_count)
+	{
+		if (i == OTHER_PICS)
+			i = other_pic_count = 0;
+		strcpy (other_pics[i].name, name);
+		other_pics[i].way = n;
+		other_pic_count++;
+	}
+	return n < ways;
 }
 
 qboolean R_SkyListed (const char *sky)

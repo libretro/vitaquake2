@@ -1,0 +1,228 @@
+/*
+ * This file is part of vitaQuakeII and is distributed under the terms of
+ * the GNU General Public License, version 2 or later (see LICENSE).
+ */
+
+/* Soldier of Fortune: what is picked up. */
+
+#include "../header/local.h"
+#include "sf_models.h"
+
+/* (its picture on the ammunition's box is a skin of the box) */
+typedef struct
+{
+	const char *classname, *name, *model;
+	int skin, count, most;
+} sf_item_t;
+
+enum
+{
+	KIND_AMMO, KIND_WEAPON, KIND_ARMOR, KIND_HEALTH, KIND_OTHER
+};
+
+static qboolean SF_Pickup(edict_t *ent, edict_t *other);
+
+#define SF_ITEM(classname, model, use, name, quantity, ammo, flags, kind, most) \
+	{ classname, SF_Pickup, use, NULL, NULL, "weapons/gpistol/cock.wav", (char *)model, 0, NULL, \
+	  "i_health", name, 3, quantity, ammo, flags, 0, NULL, (kind) * 1000 + (most), "" }
+
+/* (tag: what kind it is, and as many as can be held; the model of a weapon's
+ * is what others hold) */
+static const gitem_t sf_items[] = {
+	SF_ITEM("item_weapon_knife", "ghoul/enemy/bolt/w_knife.ghb", SF_UseWeapon, "Knife", 1, NULL, IT_WEAPON, KIND_WEAPON, 0),
+	SF_ITEM("item_weapon_pistol1", "ghoul/enemy/bolt/w_pistol1.ghb", SF_UseWeapon, "9mm pistol", 1, NULL, IT_WEAPON, KIND_WEAPON, 0),
+	SF_ITEM("item_weapon_pistol2", "ghoul/enemy/bolt/w_pistol2.ghb", SF_UseWeapon, ".44 pistol", 1, NULL, IT_WEAPON, KIND_WEAPON, 0),
+	SF_ITEM("item_weapon_machinepistol", "ghoul/enemy/bolt/w_machinepistol.ghb", SF_UseWeapon, "9mm submachine gun", 1, NULL, IT_WEAPON, KIND_WEAPON, 0),
+	SF_ITEM("item_weapon_assault_rifle", "ghoul/enemy/bolt/w_assault_rifle.ghb", SF_UseWeapon, "5.56mm submachine gun", 1, NULL, IT_WEAPON, KIND_WEAPON, 0),
+	SF_ITEM("item_weapon_sniper_rifle", "ghoul/enemy/bolt/w_sniperrifle.ghb", SF_UseWeapon, "Sniper rifle", 1, NULL, IT_WEAPON, KIND_WEAPON, 0),
+	SF_ITEM("item_weapon_shotgun", "ghoul/enemy/bolt/w_shotgun.ghb", SF_UseWeapon, "Combat shotgun", 1, NULL, IT_WEAPON, KIND_WEAPON, 0),
+	SF_ITEM("item_weapon_autoshotgun", "ghoul/enemy/bolt/w_autoshotgun.ghb", SF_UseWeapon, "Slugger", 1, NULL, IT_WEAPON, KIND_WEAPON, 0),
+	SF_ITEM("item_weapon_machinegun", "ghoul/enemy/bolt/w_machinegun.ghb", SF_UseWeapon, "Heavy machine gun", 1, NULL, IT_WEAPON, KIND_WEAPON, 0),
+	SF_ITEM("item_weapon_rocketlauncher", "ghoul/enemy/bolt/w_rocket.ghb", SF_UseWeapon, "Rocket launcher", 1, NULL, IT_WEAPON, KIND_WEAPON, 0),
+	SF_ITEM("item_ammo_sp_pistol", "ghoul/items/pick-ups/ammo/box.ghb", NULL, "9mm rounds", 30, NULL, IT_AMMO, KIND_AMMO, 250),
+	SF_ITEM("item_ammo_sp_pistol2", "ghoul/items/pick-ups/ammo/box.ghb", NULL, ".44 rounds", 5, NULL, IT_AMMO, KIND_AMMO, 90),
+	SF_ITEM("item_ammo_sp_auto", "ghoul/items/pick-ups/ammo/box.ghb", NULL, "5.56mm rounds", 30, NULL, IT_AMMO, KIND_AMMO, 250),
+	SF_ITEM("item_ammo_sp_shotgun", "ghoul/items/pick-ups/ammo/box.ghb", NULL, "Shotgun shells", 5, NULL, IT_AMMO, KIND_AMMO, 90),
+	SF_ITEM("item_ammo_sp_slug", "ghoul/items/pick-ups/ammo/box.ghb", NULL, "Slugs", 10, NULL, IT_AMMO, KIND_AMMO, 90),
+	SF_ITEM("item_ammo_sp_rocket", "ghoul/items/pick-ups/ammo/box.ghb", NULL, "Rockets", 5, NULL, IT_AMMO, KIND_AMMO, 30),
+	SF_ITEM("item_ammo_sp_battery", "ghoul/items/pick-ups/ammo/box.ghb", NULL, "Batteries", 30, NULL, IT_AMMO, KIND_AMMO, 250),
+	SF_ITEM("item_ammo_sp_gas", "ghoul/items/pick-ups/ammo/box.ghb", NULL, "Fuel", 30, NULL, IT_AMMO, KIND_AMMO, 250),
+	SF_ITEM("item_equip_armor", "ghoul/items/pick-ups/armor/armor.ghb", NULL, "Armor", 50, NULL, IT_ARMOR, KIND_ARMOR, 100),
+	SF_ITEM("item_equip_medkit", "ghoul/items/pick-ups/medkit/medkit.ghb", NULL, "Medical kit", 25, NULL, 0, KIND_HEALTH, 100)
+};
+
+/* (as box.ifl lists the box's pictures) */
+static int
+SF_BoxSkin(const char *classname)
+{
+	static const char *order[] = {
+		"item_ammo_sp_auto", "item_ammo_sp_battery", "item_ammo_sp_gas", "item_ammo_sp_pistol",
+		"item_ammo_sp_pistol2", "item_ammo_sp_rocket", "item_ammo_sp_shotgun", "item_ammo_sp_slug"
+	};
+	int i;
+
+	for (i = 0; i < 8; i++)
+	{
+		if (!strcmp(order[i], classname))
+		{
+			return i;
+		}
+	}
+
+	return 0;
+}
+
+int
+SF_InitItems(gitem_t *list, int first)
+{
+	memcpy(&list[first], sf_items, sizeof(sf_items));
+	return first + (int)(sizeof(sf_items) / sizeof(sf_items[0]));
+}
+
+static qboolean
+SF_Pickup(edict_t *ent, edict_t *other)
+{
+	gclient_t *client = other->client;
+	int kind = ent->item->tag / 1000, most = ent->item->tag % 1000;
+	int count = ent->count ? ent->count : ent->item->quantity;
+	gitem_t *store = ent->item;
+	int *have;
+
+	/* (armor is worn as the base game's is, which is what stops shots) */
+	if (kind == KIND_ARMOR)
+	{
+		store = FindItemByClassname("item_armor_combat");
+	}
+
+	have = &client->pers.inventory[ITEM_INDEX(store)];
+
+	switch (kind)
+	{
+		case KIND_AMMO:
+
+			if (*have >= most)
+			{
+				return false;
+			}
+
+			*have += count;
+			*have = (*have > most) ? most : *have;
+			break;
+
+		case KIND_WEAPON:
+
+			if (*have)
+			{
+				return false;
+			}
+
+			*have = 1;
+			SF_FillClip(client, ent->item);
+			client->newweapon = ent->item;
+			break;
+
+		case KIND_ARMOR:
+
+			if (*have >= most)
+			{
+				return false;
+			}
+
+			*have += count;
+			*have = (*have > most) ? most : *have;
+			break;
+
+		default:
+
+			if (other->health >= other->max_health)
+			{
+				return false;
+			}
+
+			other->health += count;
+
+			if (other->health > other->max_health)
+			{
+				other->health = other->max_health;
+			}
+
+			break;
+	}
+
+	if (deathmatch->value && !(ent->spawnflags & DROPPED_ITEM))
+	{
+		SetRespawn(ent, 30);
+	}
+
+	return true;
+}
+
+/* (it falls to the floor, and lies there as its model does) */
+static void
+SF_StartItem(edict_t *ent)
+{
+	vec3_t end;
+	trace_t tr;
+
+	VectorCopy(ent->s.origin, end);
+	end[2] -= 128;
+	tr = gi.trace(ent->s.origin, ent->mins, ent->maxs, end, ent, MASK_SOLID);
+
+	if (!tr.startsolid)
+	{
+		VectorCopy(tr.endpos, ent->s.origin);
+	}
+
+	ent->solid = SOLID_TRIGGER;
+	ent->movetype = MOVETYPE_NONE;
+	ent->touch = Touch_Item;
+	ent->use = NULL;
+	gi.linkentity(ent);
+}
+
+void
+SF_ItemThink(edict_t *self)
+{
+	SF_StartItem(self);
+}
+
+qboolean
+SF_SpawnItem(edict_t *ent)
+{
+	gitem_t *item;
+	float ms;
+	int frames;
+
+	if (strncmp(ent->classname, "item_", 5))
+	{
+		return false;
+	}
+
+	item = FindItemByClassname(ent->classname);
+
+	if (!item)
+	{
+		return false;
+	}
+
+	if (!SF_ModelSize(item->world_model, ent->mins, ent->maxs, &frames, &ms))
+	{
+		gi.dprintf("%s: no %s\n", ent->classname, item->world_model);
+		G_FreeEdict(ent);
+		return true;
+	}
+
+	SF_PrecacheWeapon(item);
+	gi.soundindex(item->pickup_sound);
+	SF_SetModel(ent, item->world_model);
+	ent->s.skinnum = SF_BoxSkin(ent->classname);
+	ent->item = item;
+
+	/* (as much room as a hand takes to find it) */
+	ent->mins[0] = ent->mins[1] = -12;
+	ent->maxs[0] = ent->maxs[1] = 12;
+	ent->think = SF_ItemThink;
+	ent->nextthink = level.time + 2 * FRAMETIME;
+	gi.linkentity(ent);
+	return true;
+}

@@ -130,13 +130,8 @@ image_t	*Draw_FindPic (char *name)
 	{
 		Com_sprintf (fullname, sizeof(fullname), "pics/%s.pcx", name);
 		gl = GL_FindImage (fullname, it_pic, false);
-		if (!gl)
-		{
-			int		n;
-
-			for (n = 0 ; !gl && R_OtherPicName (name, n, fullname, sizeof(fullname)) ; n++)
-				gl = GL_FindImage (fullname, it_pic, false);
-		}
+		if (!gl && R_OtherPicName (name, fullname, sizeof(fullname)))
+			gl = GL_FindImage (fullname, it_pic, false);
 	}
 	else
 		gl = GL_FindImage (name+1, it_pic, false);

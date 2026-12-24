@@ -59,6 +59,9 @@ qboolean GhoulKit_Open (ghoulkit_t *k, const char *name)
 	memset (k, 0, sizeof(*k));
 	k->numpieces = 1;
 	k->pieces[0].host = k->pieces[0].own = -1;
+	/* (people, and what is held before one, look along -y) */
+	k->turned = !Q_strncasecmp ((char *)name, "ghoul/weapon/", 13) || !Q_strncasecmp ((char *)name, "ghoul/enemy/", 12);
+	k->scale = Q_strncasecmp ((char *)name, "ghoul/weapon/inview/", 20) ? 1.0f : 4.0f;
 	if (!colon)
 	{
 		k->pieces[0].g = Ghoul_Load (name);
@@ -170,6 +173,7 @@ void GhoulKit_AddBox (const ghoulkit_t *k, int piece, float *mins, float *maxs)
 			p = corner[i];
 			if (moved)
 				p = at[3][i] + corner[0]*at[0][i] + corner[1]*at[1][i] + corner[2]*at[2][i];
+			p *= k->scale;
 			if (p < mins[i])
 				mins[i] = p;
 			if (p > maxs[i])
@@ -201,5 +205,48 @@ qboolean GhoulKit_Size (const char *name, float *mins, float *maxs, int *frames,
 	*ms = k.pieces[0].g->numseqs ? k.pieces[0].g->seqs[0].ms : 100;
 	if (*ms < 1)
 		*ms = 100;
+	return true;
+}
+
+/* (what the game asks for by a model's name) */
+static const ghoul_t *GhoulKit_First (const char *name)
+{
+	ghoulkit_t	k;
+
+	return GhoulKit_Open (&k, name) ? k.pieces[0].g : NULL;
+}
+
+qboolean GhoulKit_SequenceAt (const char *name, int sequence, int *first, int *count, float *ms)
+{
+	const ghoul_t	*g = GhoulKit_First (name);
+
+	if (!g || sequence < 0 || sequence >= g->numseqs)
+		return false;
+	*first = g->seqs[sequence].first;
+	*count = g->seqs[sequence].count;
+	*ms = g->seqs[sequence].ms < 1 ? 100 : g->seqs[sequence].ms;
+	return true;
+}
+
+int GhoulKit_Sequence (const char *name, const char *sequence, int *first, int *count, float *ms)
+{
+	const ghoul_t	*g = GhoulKit_First (name);
+	int				i = g ? Ghoul_FindSequence (g, sequence) : -1;
+
+	return GhoulKit_SequenceAt (name, i, first, count, ms) ? i : -1;
+}
+
+/* the n'th thing that happens in a sequence, and when */
+qboolean GhoulKit_Event (const char *name, int sequence, int n, float *ms, const char **type, const char **what)
+{
+	const ghoul_t		*g = GhoulKit_First (name);
+	const ghoulevent_t	*e;
+
+	if (!g || sequence < 0 || sequence >= g->numseqs || n < 0 || n >= g->seqs[sequence].numevents)
+		return false;
+	e = &g->events[g->seqs[sequence].firstevent + n];
+	*ms = e->ms;
+	*type = e->type;
+	*what = e->what;
 	return true;
 }

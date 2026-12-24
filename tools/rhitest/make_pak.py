@@ -471,8 +471,8 @@ def box_map(mode=''):
     # bounds but in none of its solid; or a door's slab through the player
     # where they stand, which opens to well above them)
     panel_model = None
-    if mode in ('cage', 'crush', 'hubload') or shot:
-        slabs = [((21.0, -60.0, -60.0), (23.0, 60.0, 40.0))] if shot else ([((-100.0, -36.0, -64.0), (-28.0, 36.0, -60.0)), ((-100.0, -36.0, 40.0), (-28.0, 36.0, 44.0))]
+    if mode in ('cage', 'crush', 'hubload') or shot or props:
+        slabs = [((21.0, -60.0, -60.0), (23.0, 60.0, 40.0))] if shot else [((99.0, -48.0, -56.0), (101.0, 48.0, 8.0))] if props else ([((-100.0, -36.0, -64.0), (-28.0, 36.0, -60.0)), ((-100.0, -36.0, 40.0), (-28.0, 36.0, 44.0))]
                  if mode in ('cage', 'hubload') else [((-80.0, -16.0, -50.0), (-48.0, 16.0, -30.0))])
 
         def slab_tree(blo, bhi):
@@ -529,6 +529,13 @@ def box_map(mode=''):
         entities = entities.replace(b'"classname" "misc_explobox"', b'"classname" "misc_iraq_pottery"')
         entities = entities.replace(b'"classname" "misc_teleporter"\n"origin" "70 -40 -40"\n"target" "dest"',
                                     b'"classname" "misc_generic_chair_office"\n"origin" "40 -30 -50"')
+        # (the panel is what breaks, and says so; rounds lie about; and what
+        # burns the player and stands before it is not there)
+        for was in (b'func_wall', b'func_door'):
+            entities = entities.replace(b'"classname" "' + was + b'"', b'"classname" "func_breakable_brush"\n"material" "7"\n"message" "The panel is broken."')
+        entities = entities.replace(b'"origin" "-64 -100 -30"', b'"origin" "-120 -100 40"')
+        entities = entities.replace(b'"classname" "misc_teleporter_dest"', b'"classname" "item_ammo_sp_pistol"')
+        entities = entities.replace(b'"angle" "20"', b'"angle" "0"')
     if mode == 'h2base':
         # (a thing of Heretic II's in the room: a barrel, by the game's
         # name for one and in its second skin)
@@ -690,9 +697,10 @@ def bsp46(data):
     return header + bytes(body)
 
 
-def ghb(texture, size, bolts=()):
-    """A model of Soldier of Fortune's: a box that grows by half over its
-    second half, one frame to a chunk; with a node for each of the bolts."""
+def ghb(texture, size, bolts=(), sequences=(('BOX', ()),), place=(0.0, 0.0, 0.0)):
+    """A model of Soldier of Fortune's: a box that grows by half over the
+    second half of a sequence, one frame to a chunk; with a node for each of
+    the bolts. A sequence is a name and what happens in it, and when."""
     def string(text):
         return struct.pack('<I', len(text)) + text.encode()
 
@@ -700,7 +708,7 @@ def ghb(texture, size, bolts=()):
         return b'\x01' + value
 
     unit = struct.pack('<16f', *(1.0 if i % 5 == 0 else 0.0 for i in range(16))) + struct.pack('<I', 1)
-    frames, corners, points = 4, [], [(x, y, z) for z in (0, 1) for y in (0, 1) for x in (0, 1)]
+    frames, corners, points = 4 * len(sequences), [], [(x, y, z) for z in (0, 1) for y in (0, 1) for x in (0, 1)]
     indexes = []
     for a, b, c, d in ((0, 2, 3, 1), (4, 5, 7, 6), (0, 1, 5, 4), (2, 6, 7, 3), (0, 4, 6, 2), (1, 3, 7, 5)):
         first = len(corners)
@@ -719,8 +727,8 @@ def ghb(texture, size, bolts=()):
         chunk_data += value.to_bytes(bits // 8, 'little') + bytes(4)
         normals = len(chunk_data)
         chunk_data += bytes(4 for _ in points) + bytes(4)
-        width = size * (1.5 if frame >= 2 else 1.0)
-        chunks += struct.pack('<II6f3B2I', frame, 1, *([width / 255] * 3 + [-width / 2] * 3 + [8] * 3 + [at, normals]))
+        width = size * (1.5 if frame % 4 >= 2 else 1.0)
+        chunks += struct.pack('<II6f3B2I', frame, 1, *([width / 255] * 3 + [-width / 2 + v for v in place] + [8] * 3 + [at, normals]))
     sections = [struct.pack('<3I', 0, 0, 1), b'', struct.pack('<8f', 0, 0, 1, 0, 1, 1, 0, 1), b'',
                 struct.pack('<3h', 0, 0, len(indexes)), struct.pack('<%dh' % len(indexes), *indexes),
                 b''.join(struct.pack('<3h', *c) for c in corners), b'', b'', b'']
@@ -729,19 +737,23 @@ def ghb(texture, size, bolts=()):
         static += bytes(-len(static) % 4)
         offsets.append(len(static))
         static += section
-    box = struct.pack('<6f', *([-size * 0.75] * 3 + [size * 0.75] * 3))
+    box = struct.pack('<6f', *([v - size * 0.75 for v in place] + [v + size * 0.75 for v in place]))
     slot = string(texture) + string('') + bytes((1, 0, 1, 1)) + const(b'\0') + const(unit) + b'\x01'
-    a = string('rhitest') + struct.pack('<II', frames, 1)
-    a += struct.pack('<3ff', 0, 0, 0, 100.0) + string('BOX') + struct.pack('<III', 0, 0, frames)
+    a = string('rhitest') + struct.pack('<II', frames, len(sequences))
+    for number, (name, events) in enumerate(sequences):
+        a += struct.pack('<3ff', 0, 0, 0, 50.0) + string(name) + struct.pack('<I', len(events))
+        for ms, kind, what in events:
+            a += struct.pack('<fi', ms, -1) + string(kind) + string(what)
+        a += struct.pack('<II', number * 4, 4)
     a += struct.pack('<I', 1) + string('BOX') + bytes(6) + struct.pack('<I', 2) + slot + string('') + string('') + bytes(4)
     a += const(b'\0') + const(unit) + b'\x01'
     a += const(struct.pack('<3f', 1, 1, 1)) * 2 + b''.join(const(struct.pack('<f', v)) for v in (0, 0, 0, 1))
     a += bytes(2) + box
     a += struct.pack('<II', 0x05DC159C, len(bolts))
-    for name, place in bolts:
+    for name, bolt in bolts:
         matrix = [1.0 if i % 5 == 0 else 0.0 for i in range(16)]
-        matrix[12:15] = place
-        a += string(name) + string('') + b'\x01\x01' + bytes(5) + struct.pack('<6f', *(tuple(place) * 2)) + bytes(4)
+        matrix[12:15] = bolt
+        a += string(name) + string('') + b'\x01\x01' + bytes(5) + struct.pack('<6f', *(tuple(bolt) * 2)) + bytes(4)
         a += const(struct.pack('<16f', *matrix) + bytes(4))
     a += struct.pack('<IIII', 0x05DC159D, 0, 0x05DC159E, 1)
     a += string('BOX') + string('') + b'\x01\x01' + bytes(5) + bytes(24) + bytes(4) + const(unit) + bytes(2) + box
@@ -951,6 +963,14 @@ def main():
             files['ghoul/objects/iraq/pottery/pot.tga'] = tga(32, 32, lambda x, y: (230, 40, 200))
             files['ghoul/objects/generic/chair_office/base.ghb'] = ghb('OFFICE', 10.0, [('DUMMY02', (0.0, 0.0, 20.0))])
             files['ghoul/objects/generic/chair_office/top.ghb'] = ghb('OFFICE', 14.0, [('DUMMY01', (0.0, 0.0, 0.0))])
+            # (the pistol: its shot comes a frame into its sequence)
+            gun = 'ghoul/weapon/inview/pistol1/pistol1'
+            files[gun + '.ghb'] = ghb('PISTOL1', 2.0, place=(-4.0, -12.0, -5.0), sequences=(
+                ('READY_A', ()), ('IDLE_A', ()), ('FIRE1_A', ((50.0, 'fire', ''),)),
+                ('RELOAD_A', ((0.0, 'sound', '/weapons/gpistol/reloadout'),)), ('DONE_A', ()), ('DRYFIRE_1HAND', ())))
+            files[gun + '.tga'] = tga(32, 32, lambda x, y: (200, 200, 60))
+            files['ghoul/items/pick-ups/ammo/box.ghb'] = ghb('BOX', 6.0)
+            files['ghoul/items/pick-ups/ammo/box.tga'] = tga(32, 32, lambda x, y: (90, 90, 90))
             files['ghoul/objects/generic/chair_office/office.tga'] = tga(32, 32, lambda x, y: (40, 230, 60))
     if mode in ('h2', 'h2base'):
         # (Heretic II's files for the room's own: every wall an .m8, every
