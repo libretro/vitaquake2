@@ -1129,3 +1129,10 @@ extern void H2_GlobeUse ( edict_t * self , edict_t * other , edict_t * activator
 extern void H2_SpawnerTouch ( edict_t * self , edict_t * other , cplane_t * plane , csurface_t * surf ) ;
 extern void H2_TrackUse ( edict_t * self , edict_t * other , edict_t * activator ) ;
 extern void H2_QuitTouch ( edict_t * self , edict_t * other , cplane_t * plane , csurface_t * surf ) ;
+extern void H2_NateThink ( edict_t * self ) ;
+extern void H2_NatePain ( edict_t * self , edict_t * other , float kick , int damage ) ;
+extern void H2_NateDie ( edict_t * self , edict_t * inflictor , edict_t * attacker , int damage , vec3_t point ) ;
+extern void H2_NateUse ( edict_t * self , edict_t * other , edict_t * activator ) ;
+extern void H2_GotoThink ( edict_t * self ) ;
+extern void H2_GotoUse ( edict_t * self , edict_t * other , edict_t * activator ) ;
+extern void H2_GotoTouch ( edict_t * self , edict_t * other , cplane_t * plane , csurface_t * surf ) ;

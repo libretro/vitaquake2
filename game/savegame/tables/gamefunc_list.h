@@ -1127,4 +1127,11 @@
 {"H2_SpawnerTouch", (byte *)H2_SpawnerTouch},
 {"H2_TrackUse", (byte *)H2_TrackUse},
 {"H2_QuitTouch", (byte *)H2_QuitTouch},
+{"H2_NateThink", (byte *)H2_NateThink},
+{"H2_NatePain", (byte *)H2_NatePain},
+{"H2_NateDie", (byte *)H2_NateDie},
+{"H2_NateUse", (byte *)H2_NateUse},
+{"H2_GotoThink", (byte *)H2_GotoThink},
+{"H2_GotoUse", (byte *)H2_GotoUse},
+{"H2_GotoTouch", (byte *)H2_GotoTouch},
 {0, 0}

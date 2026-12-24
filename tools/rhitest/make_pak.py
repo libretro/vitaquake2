@@ -305,7 +305,9 @@ def box_map(mode=''):
     fire = {'h2fire': b'0', 'h2lit': b'1', 'h2out': b'3'}.get(mode)
     # (h2rope: a rope beside the player)
     rope = mode == 'h2rope'
-    if shot or rat or played or fire or rope:
+    # (h2errand: a rat is sent to a place, and says so when it is there)
+    errand = mode == 'h2errand'
+    if shot or rat or played or fire or rope or errand:
         mode = 'h2base'
     lo, hi = (-128.0, -128.0, -64.0), (128.0, 128.0, 64.0)
     planes = []
@@ -554,6 +556,11 @@ def box_map(mode=''):
                 assert b'monster_mssithra' in entities
         if rope:
             entities = entities.rstrip(b'\0') + b'{\n"classname" "obj_rope"\n"model" "*1"\n"origin" "-164 0 0"\n}\n\0'
+        if errand:
+            entities = entities.rstrip(b'\0') + (b'{\n"classname" "monster_rat"\n"origin" "0 70 -40"\n"angle" "200"\n"targetname" "rat"\n}\n'
+                         b'{\n"classname" "info_buoy"\n"origin" "0 -70 -40"\n"targetname" "place"\n"pathtarget" "said"\n}\n'
+                         b'{\n"classname" "trigger_goto_buoy"\n"model" "*1"\n"targetname" "send"\n"target" "rat"\n"pathtarget" "place"\n}\n'
+                         b'{\n"classname" "trigger_always"\n"origin" "0 0 0"\n"target" "send"\n"delay" "1"\n}\n\0')
         if fire:
             entities = entities.replace(b'{\n"classname" "target_laser"\n"origin" "-64 -100 -30"\n"angle" "90"\n"spawnflags" "3"\n}\n', b'')
             entities = entities.rstrip(b'\0') + (b'{\n"classname" "env_fire"\n"origin" "-64 0 -30"\n"scale" "8"\n"spawnflags" "' + fire + b'"\n}\n'
@@ -618,7 +625,7 @@ def box_map(mode=''):
 
 def main():
     # (Heretic II's own layout: base/Htic2-0.pak)
-    out = os.path.join(sys.argv[1], 'base' if (len(sys.argv) > 2 and sys.argv[2] in ('h2base', 'h2shot', 'h2rat', 'h2spell', 'h2lead', 'h2scene', 'h2fire', 'h2lit', 'h2out', 'h2rope')) else 'baseq2')
+    out = os.path.join(sys.argv[1], 'base' if (len(sys.argv) > 2 and sys.argv[2] in ('h2base', 'h2shot', 'h2rat', 'h2spell', 'h2lead', 'h2scene', 'h2fire', 'h2lit', 'h2out', 'h2rope', 'h2errand')) else 'baseq2')
     os.makedirs(out, exist_ok=True)
     palette = []
     for i in range(256):
@@ -669,7 +676,7 @@ def main():
     # (a spell is cast, and saved and loaded with what it called up about)
     cast = mode == 'h2spell'
     burns = mode in ('h2fire', 'h2lit', 'h2out')
-    if mode in ('h2shot', 'h2rat', 'h2spell', 'h2lead', 'h2scene', 'h2fire', 'h2lit', 'h2out', 'h2rope'):
+    if mode in ('h2shot', 'h2rat', 'h2spell', 'h2lead', 'h2scene', 'h2fire', 'h2lit', 'h2out', 'h2rope', 'h2errand'):
         mode = 'h2base'
     # (a "wait" puts the rest of the line off by a frame)
     later = b'w100;w100'

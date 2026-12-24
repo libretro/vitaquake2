@@ -124,10 +124,10 @@ H2_TextLine(const char *file, int line, char *text, int size, char *sound, int s
 		text[n - 1] = 0;
 	}
 
-	/* ($ and % are where a colour begins and ends) */
+	/* ($ and % are where a colour begins and ends; %d is a number's place) */
 	for (p = text, voice = text; *p; p++)
 	{
-		if ((*p != '$') && (*p != '%'))
+		if ((*p != '$') && ((*p != '%') || (p[1] == 'd')))
 		{
 			*voice++ = (*p == '@') ? '\n' : *p;
 		}
@@ -1167,6 +1167,242 @@ H2_choose_CDTrack(edict_t *ent)
 	gi.linkentity(ent);
 }
 
+/*
+ * trigger_goto_buoy sends the monster it targets, or (TOUCH) one that
+ * walks into it, to a place of the level's: the buoy that its pathtarget
+ * names. The levels have a hundred of those each, to find a way by; only
+ * the ones that something is sent to are kept.
+ */
+#define BUOY_TOUCH 1
+#define BUOY_UNSEEN 4		/* there at once, if nobody sees it... */
+#define BUOY_AT_ONCE 8		/* ...or whoever does */
+#define BUOY_FIXED 16
+#define BUOY_STAND 32
+
+extern char *CM_EntityString(void);
+extern void point_combat_touch(edict_t *self, edict_t *other, cplane_t *plane, csurface_t *surf);
+
+static void
+H2_info_buoy(edict_t *ent)
+{
+	char wanted[MAX_QPATH];
+
+	if (ent->targetname)
+	{
+		Com_sprintf(wanted, sizeof(wanted), "\"pathtarget\" \"%s\"", ent->targetname);
+	}
+
+	if (!ent->targetname || !strstr(CM_EntityString(), wanted))
+	{
+		G_FreeEdict(ent);
+		return;
+	}
+
+	/* (a place that a monster is called to in a fight, which is what the
+	 * base game has for it: its own target is only the way on) */
+	ent->target = NULL;
+	ent->spawnflags = 0;
+	ent->solid = SOLID_TRIGGER;
+	ent->movetype = MOVETYPE_NONE;
+	ent->svflags = SVF_NOCLIENT;
+	ent->touch = point_combat_touch;
+	VectorSet(ent->mins, -16, -16, -40);
+	VectorSet(ent->maxs, 16, 16, 24);
+	gi.linkentity(ent);
+}
+
+static qboolean
+H2_AnyPlayerSees(edict_t *thing)
+{
+	int i;
+
+	for (i = 1; i <= game.maxclients; i++)
+	{
+		if (g_edicts[i].inuse && (g_edicts[i].health > 0) && visible(&g_edicts[i], thing))
+		{
+			return true;
+		}
+	}
+
+	return false;
+}
+
+static void
+H2_SendMonster(edict_t *self, edict_t *monster, edict_t *activator)
+{
+	edict_t *buoy = NULL;
+	trace_t tr;
+	vec3_t to;
+	int i;
+
+	if (!monster->inuse || (monster->health <= 0) || !(monster->svflags & SVF_MONSTER) || !monster->monsterinfo.run)
+	{
+		return;
+	}
+
+	while ((buoy = G_Find(buoy, FOFS(targetname), self->pathtarget)) != NULL)
+	{
+		if (!strcmp(buoy->classname, "info_buoy"))
+		{
+			break;
+		}
+	}
+
+	if (!buoy)
+	{
+		return;
+	}
+
+	if (self->spawnflags & (BUOY_UNSEEN | BUOY_AT_ONCE))
+	{
+		if (!(self->spawnflags & BUOY_AT_ONCE) && (H2_AnyPlayerSees(monster) || H2_AnyPlayerSees(buoy)))
+		{
+			return;
+		}
+
+		VectorCopy(buoy->s.origin, to);
+
+		/* (it is a point near the ground: up from there until there is room) */
+		for (i = 0; i < 64; i += 8)
+		{
+			to[2] = buoy->s.origin[2] + i;
+			tr = gi.trace(to, monster->mins, monster->maxs, to, monster, MASK_MONSTERSOLID);
+
+			if (!tr.startsolid)
+			{
+				break;
+			}
+		}
+
+		if (!tr.startsolid)
+		{
+			VectorCopy(to, monster->s.origin);
+			VectorCopy(to, monster->s.old_origin);
+			monster->groundentity = NULL;
+			monster->s.event = EV_PLAYER_TELEPORT;
+			gi.linkentity(monster);
+		}
+
+		return;
+	}
+
+	/* (it runs only if there is someone it is after: whoever set this off,
+	 * or a player) */
+	if (!monster->enemy && activator && activator->client)
+	{
+		monster->enemy = activator;
+	}
+
+	for (i = 1; !monster->enemy && (i <= game.maxclients); i++)
+	{
+		if (g_edicts[i].inuse && (g_edicts[i].health > 0))
+		{
+			monster->enemy = &g_edicts[i];
+		}
+	}
+
+	if (!monster->enemy)
+	{
+		return;
+	}
+
+	buoy->spawnflags = (self->spawnflags & (BUOY_FIXED | BUOY_STAND)) ? 1 : 0;
+	monster->goalentity = monster->movetarget = buoy;
+	monster->monsterinfo.aiflags &= ~AI_STAND_GROUND;
+	monster->monsterinfo.aiflags |= AI_COMBAT_POINT;
+	monster->monsterinfo.pausetime = 0;
+	monster->monsterinfo.run(monster);
+}
+
+void
+H2_GotoThink(edict_t *self)
+{
+	edict_t *monster = NULL;
+
+	if (!self)
+	{
+		return;
+	}
+
+	if (self->enemy)
+	{
+		H2_SendMonster(self, self->enemy, self->activator);
+		self->enemy = NULL;
+		return;
+	}
+
+	while (self->target && ((monster = G_Find(monster, FOFS(targetname), self->target)) != NULL))
+	{
+		H2_SendMonster(self, monster, self->activator);
+	}
+}
+
+/* (in "delay", and not again for "wait") */
+static void
+H2_Goto(edict_t *self, edict_t *monster, edict_t *activator)
+{
+	if (self->touch_debounce_time > level.time)
+	{
+		return;
+	}
+
+	self->touch_debounce_time = level.time + ((self->wait < 0) ? 100000 : self->wait);
+	self->activator = activator;
+	self->enemy = monster;
+
+	if (self->delay > 0)
+	{
+		self->think = H2_GotoThink;
+		self->nextthink = level.time + self->delay;
+		return;
+	}
+
+	H2_GotoThink(self);
+}
+
+void
+H2_GotoUse(edict_t *self, edict_t *other /* unused */, edict_t *activator)
+{
+	if (self)
+	{
+		H2_Goto(self, NULL, activator);
+	}
+}
+
+void
+H2_GotoTouch(edict_t *self, edict_t *other, cplane_t *plane /* unused */,
+		csurface_t *surf /* unused */)
+{
+	if (self && other && (other->svflags & SVF_MONSTER) && (other->health > 0))
+	{
+		H2_Goto(self, other, other->enemy);
+	}
+}
+
+static void
+H2_trigger_goto_buoy(edict_t *ent)
+{
+	if (!ent->pathtarget)
+	{
+		G_FreeEdict(ent);
+		return;
+	}
+
+	InitTrigger(ent);
+	ent->use = H2_GotoUse;
+
+	if (ent->spawnflags & BUOY_TOUCH)
+	{
+		ent->touch = H2_GotoTouch;
+	}
+	else
+	{
+		ent->solid = SOLID_NOT;
+	}
+
+	gi.linkentity(ent);
+}
+
 /* The tutorial is over: back to the menu. */
 void
 H2_QuitTouch(edict_t *self, edict_t *other, cplane_t *plane /* unused */,
@@ -1205,7 +1441,7 @@ static const h2_spawn_t h2_spawns[] = {
 	{ "func_train", H2_func_train },
 	{ "func_water", H2_func_water },
 	{ "func_monsterspawner", H2_func_monsterspawner },
-	{ "info_buoy", SP_info_null },
+	{ "info_buoy", H2_info_buoy },
 	{ "item_spitter", H2_item_spitter },
 	{ "misc_remote_camera", H2_misc_remote_camera },
 	{ "misc_teleporter", H2_misc_teleporter },
@@ -1226,6 +1462,7 @@ static const h2_spawn_t h2_spawns[] = {
 	{ "trigger_MonsterJump", SP_trigger_monsterjump },
 	{ "trigger_farclip", G_FreeEdict },		/* (all of a level is drawn) */
 	{ "trigger_fogdensity", G_FreeEdict },
+	{ "trigger_goto_buoy", H2_trigger_goto_buoy },
 	{ "trigger_mappercentage", H2_trigger_once },
 	{ "trigger_quit_to_menu", H2_trigger_quit_to_menu },
 	{ "trigger_mission_give", H2_trigger_mission_give },

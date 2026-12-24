@@ -636,6 +636,16 @@ linux() {
       return 0
    }
    check "core in software: Heretic II's ropes: taken hold of, climbed, saved and loaded on, and leapt off" h2_rope
+   # (a rat is sent across the room, and what is there says it has come)
+   python3 $T/make_pak.py "$WORK/h2errand" h2errand || fails=$((fails + 1))
+   h2_errand() {
+      RHITEST_VERBOSE=1 "$WORK/host_soft" "$CORE" "$WORK/h2errand/base/Htic2-0.pak" 60 960x544 960 544 > "$WORK/log.txt" 2>&1 || { tail -5 "$WORK/log.txt"; return 1; }
+      tr '\r' '\n' < "$WORK/log.txt" | grep -a -q "is broken" && { echo "the rat is there before it was sent"; return 1; }
+      RHITEST_VERBOSE=1 "$WORK/host_soft" "$CORE" "$WORK/h2errand/base/Htic2-0.pak" 500 960x544 960 544 > "$WORK/log.txt" 2>&1 || { tail -5 "$WORK/log.txt"; return 1; }
+      tr '\r' '\n' < "$WORK/log.txt" | grep -a -q "is broken" || { echo "the rat did not go where it was sent"; return 1; }
+      return 0
+   }
+   check "core in software: Heretic II's monsters: one is sent to a place, and gets there" h2_errand
    # (a fire where the player stands is there to be seen, and burns him to
    # death - 300 is his pose then, which the stand-in model has not; it does
    # neither when it is out. All are saved and loaded)

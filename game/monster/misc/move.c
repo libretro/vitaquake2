@@ -651,8 +651,11 @@ M_MoveToGoal(edict_t *ent, float dist)
 		return;
 	}
 
+	/* (in Heretic II one that is sent somewhere goes, however near its
+	 * enemy is) */
 	/* if the next step hits the enemy, return immediately */
-	if (ent->enemy && SV_CloseEnough(ent, ent->enemy, dist))
+	if (ent->enemy && !(h2_active && (ent->monsterinfo.aiflags & AI_COMBAT_POINT)) &&
+		SV_CloseEnough(ent, ent->enemy, dist))
 	{
 		return;
 	}

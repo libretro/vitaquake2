@@ -328,11 +328,217 @@ H2_RopeFrame(edict_t *ent)
 	return true;
 }
 
+/* ------------------------------------------- the tutorial's chicken */
+
+/*
+ * Sir Nate hangs from the end of a rope and is there to be struck: he says
+ * what with, and goes on to the next as it is done. "count" is how much of
+ * that is over, "style" how many times he was made to greet the player,
+ * "owner" his rope. Corvus has one way to use his staff, which does for
+ * the three he asks for.
+ */
+#define NATE_HIT 285		/* lines of gamemsg.txt: ten of these */
+#define NATE_WRONG 295
+#define NATE_RIGHT 296
+#define NATE_FINISHED 297
+#define NATE_LESSON 298		/* ...four */
+#define NATE_GREETS 302		/* ...two */
+#define NATE_LAST 304
+
+#define NATE_LESSONS 4
+#define NATE_HEALTH 10000
+
+static void
+H2_NateSays(edict_t *self, edict_t *player, int line, int more, int damage)
+{
+	char text[512], next[256], *number;
+
+	if (!H2_TextLine("gamemsg.txt", line, text, 256, next, sizeof(next)))
+	{
+		return;
+	}
+
+	if (next[0])
+	{
+		gi.sound(self, CHAN_VOICE, gi.soundindex(next), 1, ATTN_NORM, 0);
+	}
+
+	/* (the line's own words are data: only this is put in them) */
+	number = strstr(text, "%d");
+
+	if (number)
+	{
+		Q_strlcpy(next, number + 2, sizeof(next));
+		Com_sprintf(number, (int)(sizeof(text) - (number - text)), "%i%s", damage, next);
+	}
+
+	if (more && H2_TextLine("gamemsg.txt", more, next, sizeof(next), NULL, 0))
+	{
+		Q_strlcat(text, "\n", sizeof(text));
+		Q_strlcat(text, next, sizeof(text));
+	}
+
+	gi.centerprintf(player, "%s", text);
+}
+
+void
+H2_NateThink(edict_t *self)
+{
+	vec3_t at;
+	int swings;
+
+	if (!self || !self->owner || !self->owner->inuse)
+	{
+		return;
+	}
+
+	/* (at the end of his rope, and he clucks as it swings) */
+	H2_RopePlace(self->owner, at);
+	VectorCopy(at, self->s.origin);
+	swings = (fabs(self->owner->velocity[0]) > 60) || (fabs(self->owner->velocity[1]) > 60);
+
+	if (swings)
+	{
+		self->s.frame = ((self->s.frame < 20) || (self->s.frame >= 24)) ? 20 : (self->s.frame + 1);
+	}
+	else
+	{
+		self->s.frame = ((self->s.frame < 169) || (self->s.frame >= 174)) ? 169 : (self->s.frame + 1);
+	}
+
+	VectorClear(self->velocity);
+	gi.linkentity(self);
+	self->nextthink = level.time + FRAMETIME;
+}
+
+void
+H2_NatePain(edict_t *self, edict_t *other, float kick /* unused */, int damage)
+{
+	vec3_t way;
+	gitem_t *weapon;
+	int line, more = 0;
+
+	if (!self || !other)
+	{
+		return;
+	}
+
+	self->health = NATE_HEALTH;
+
+	if (self->owner)
+	{
+		VectorSubtract(self->s.origin, other->s.origin, way);
+		way[2] = 0;
+		VectorNormalize(way);
+		VectorMA(self->owner->velocity, 120, way, self->owner->velocity);
+	}
+
+	gi.sound(self, CHAN_AUTO, gi.soundindex((randk() & 1) ? "monsters/chicken/pain1.wav" :
+			"monsters/chicken/pain2.wav"), 1, ATTN_NORM, 0);
+
+	/* (he has said good day first) */
+	if (!other->client || (self->style < 2) || (self->pain_debounce_time > level.time))
+	{
+		return;
+	}
+
+	weapon = other->client->pers.weapon;
+
+	if (self->count > NATE_LESSONS)
+	{
+		line = NATE_HIT + (randk() & 0x7fff) % 10;
+	}
+	else if (self->count == NATE_LESSONS)
+	{
+		line = NATE_LAST;
+		self->count++;
+	}
+	else if (weapon && !strcmp(weapon->classname, (self->count < NATE_LESSONS - 1) ? "weapon_h2staff" : "weapon_h2fist"))
+	{
+		self->count++;
+		line = (self->count == NATE_LESSONS) ? NATE_FINISHED : NATE_RIGHT;
+		more = (self->count == NATE_LESSONS) ? 0 : NATE_LESSON + self->count;
+		self->pain_debounce_time = level.time + 1;
+	}
+	else
+	{
+		line = NATE_WRONG;
+		more = NATE_LESSON + self->count;
+	}
+
+	H2_NateSays(self, other, line, more, damage);
+}
+
+void
+H2_NateDie(edict_t *self, edict_t *inflictor /* unused */, edict_t *attacker /* unused */,
+		int damage /* unused */, vec3_t point /* unused */)
+{
+	/* (nothing kills him) */
+	if (self)
+	{
+		self->health = NATE_HEALTH;
+	}
+}
+
+/* (his rope is what the level uses) */
+void
+H2_NateUse(edict_t *self, edict_t *other /* unused */, edict_t *activator)
+{
+	edict_t *bird;
+
+	if (!self || !activator || !activator->client)
+	{
+		return;
+	}
+
+	bird = self->chain;
+
+	if (bird && bird->inuse && (bird->style < 2))
+	{
+		H2_NateSays(bird, activator, NATE_GREETS + bird->style, 0, 0);
+		bird->style++;
+	}
+}
+
+static void
+H2_HangNate(edict_t *rope)
+{
+	edict_t *bird = G_Spawn();
+
+	bird->classname = "hanging_chicken";
+	bird->owner = rope;
+	rope->chain = bird;
+	rope->use = H2_NateUse;
+	H2_RopePlace(rope, bird->s.origin);
+	bird->s.angles[PITCH] = 180;
+	bird->s.modelindex = gi.modelindex("models/monsters/chicken2/tris.fm");
+	bird->s.frame = 169;
+	bird->movetype = MOVETYPE_NONE;
+	bird->solid = SOLID_BBOX;
+	bird->clipmask = MASK_MONSTERSOLID;
+	/* (upside down, a little larger than he is: the staff finds him) */
+	VectorSet(bird->mins, -16, -16, -24);
+	VectorSet(bird->maxs, 16, 16, 16);
+	bird->mass = 100;
+	bird->health = bird->max_health = NATE_HEALTH;
+	bird->takedamage = DAMAGE_YES;
+	bird->flags |= FL_NO_KNOCKBACK;
+	bird->pain = H2_NatePain;
+	bird->die = H2_NateDie;
+	bird->think = H2_NateThink;
+	bird->nextthink = level.time + FRAMETIME;
+	gi.soundindex("monsters/chicken/pain1.wav");
+	gi.soundindex("monsters/chicken/pain2.wav");
+	gi.linkentity(bird);
+}
+
+/* -------------------------------------------------------- the rope */
+
 /* VINE (1), CHAIN (2), TENDRIL (4), and one that a chicken hangs from (8) */
 void
 H2_obj_rope(edict_t *ent)
 {
-	edict_t *reach, *bird;
+	edict_t *reach;
 	vec3_t mins, maxs;
 	float length;
 
@@ -376,13 +582,7 @@ H2_obj_rope(edict_t *ent)
 
 	if (ent->spawnflags & ROPE_CHICKEN)
 	{
-		bird = G_Spawn();
-		bird->classname = "hanging_chicken";
-		VectorCopy(ent->s.origin, bird->s.origin);
-		bird->s.origin[2] -= length;
-		bird->s.angles[PITCH] = 180;
-		bird->s.modelindex = gi.modelindex("models/monsters/chicken2/tris.fm");
-		gi.linkentity(bird);
+		H2_HangNate(ent);
 		return;
 	}
 
