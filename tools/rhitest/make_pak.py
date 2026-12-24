@@ -451,6 +451,14 @@ def box_map(mode=''):
         entities = entities.replace(b'{\n"classname" "misc_explobox"\n"origin" "40 30 -40"\n}\n',
                                     b'{\n"classname" "obj_barrel"\n"origin" "40 30 -40"\n"skinnum" "1"\n}\n')
         assert b'obj_barrel' in entities
+        # (and a lever before the player, who stands in its trigger: pushed,
+        # it breaks the panel, whose breaking says line 2 of levelmsg.txt)
+        entities = entities.replace(b'{\n"classname" "func_wall"\n"model" "*1"\n}\n',
+                                    b'{\n"classname" "breakable_brush"\n"model" "*1"\n"spawnflags" "16"\n"targetname" "panel"\n"target" "said"\n}\n'
+                                    b'{\n"classname" "trigger_playerpushlever"\n"model" "*1"\n"origin" "-164 0 0"\n"target" "lever"\n}\n'
+                                    b'{\n"classname" "obj_lever3"\n"origin" "60 0 -20"\n"targetname" "lever"\n"target" "panel"\n}\n'
+                                    b'{\n"classname" "trigger_relay"\n"origin" "0 0 0"\n"targetname" "said"\n"message" "2"\n}\n')
+        assert b'obj_lever3' in entities
     if mode in ('door', 'walk', 'hubload'):
         # (the panel's colours are looked for as they are: nothing burns
         # the player, so nothing tints the view)
@@ -659,6 +667,8 @@ def main():
         # them: seen from behind, it is in the picture)
         files['players/male/tris.md2'] = files['models/objects/barrels/tris.md2']
         files['models/objects/barrel/normal/tris.fm'] = files['models/objects/barrels/tris.md2']
+        files['models/objects/levers/lever3/tris.fm'] = files['models/objects/barrels/tris.md2']
+        files['levelmsg.txt'] = b'// # signifies a .wav file\r\nThe panel@is broken.#corvus\\locked.wav\r\n'
         files['players/male/Corvus.m8'] = files['models/objects/barrels/skin.m8']
         files['players/male/Corvus_i.m8'] = files['models/objects/barrels/skin.m8']
         # (and as the game itself is laid out: no palette or colour map, the

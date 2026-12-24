@@ -239,6 +239,20 @@ G_UseTargets(edict_t *ent, edict_t *activator)
 		t->message = ent->message;
 		t->target = ent->target;
 		t->killtarget = ent->killtarget;
+
+		if (h2_active)
+		{
+			/* (its message's voice; and what it does to its targets
+			   goes by its class: H2_UseTarget) */
+			t->noise_index = ent->noise_index;
+
+			if (!strcmp(ent->classname, "trigger_Activate") ||
+				!strcmp(ent->classname, "trigger_Deactivate"))
+			{
+				t->classname = ent->classname;
+			}
+		}
+
 		return;
 	}
 
@@ -307,6 +321,11 @@ G_UseTargets(edict_t *ent, edict_t *activator)
 			if (!Q_stricmp(t->classname, "func_areaportal") &&
 				(!Q_stricmp(ent->classname, "func_door") ||
 				 !Q_stricmp(ent->classname, "func_door_rotating")))
+			{
+				continue;
+			}
+
+			if (h2_active && H2_UseTarget(t, ent))
 			{
 				continue;
 			}

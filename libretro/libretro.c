@@ -577,6 +577,7 @@ static void update_kb_mapping(void)
 }
 
 static int kb_quake_key(unsigned id);
+static const char *game_dir_booted(void);
 
 static void set_input_binds(void)
 {
@@ -610,6 +611,9 @@ static void set_input_binds(void)
                Key_KeynumToString(key), input_binds_kb[i].command);
          Cbuf_AddText(buf);
       }
+      /* (Heretic II's buttons and levers are pushed) */
+      if (!strcmp(game_dir_booted(), "base"))
+         Cbuf_AddText("bind e \"+use\"\n");
       return;
    }
 
@@ -630,6 +634,9 @@ static void set_input_binds(void)
 
       Cbuf_AddText(buf);
    }
+
+   if (!strcmp(game_dir_booted(), "base"))
+      Cbuf_AddText("bind AUX1 \"+use\"\n");
 }
 
 static bool context_needs_reinit = true;
@@ -1384,6 +1391,12 @@ static const struct
    { "ctf",    "Quake II - Capture the Flag", ctf_GetGameAPI,  ctf_Swap_Init    },
    { "base",   "Heretic II",               GetGameAPI,        NULL             }
 };
+
+/* The directory of the game that was loaded, by its module's name. */
+static const char *game_dir_booted(void)
+{
+   return game_modules[boot_game_module].dir;
+}
 
 #define GAME_MODULE_COUNT (sizeof(game_modules) / sizeof(game_modules[0]))
 
@@ -2821,6 +2834,14 @@ bool retro_load_game(const struct retro_game_info *info)
     * the base game's. */
    game_module      = game_module_for_dir(path_basename(g_rom_dir));
    boot_game_module = game_module;
+
+   /* (Heretic II pushes its buttons and levers with the pad's A) */
+   for (i = 0; input_desc[i].description; i++)
+   {
+      if (input_desc[i].device == RETRO_DEVICE_JOYPAD && input_desc[i].id == RETRO_DEVICE_ID_JOYPAD_A)
+         input_desc[i].description = !strcmp(game_dir_booted(), "base") ? "Push / Menu Select" : "Menu Select";
+   }
+   environ_cb(RETRO_ENVIRONMENT_SET_INPUT_DESCRIPTORS, input_desc);
    if (game_module == 0 && !strstr(path_lower, game_modules[0].dir))
    {
       static const char core_game_error_msg[] =

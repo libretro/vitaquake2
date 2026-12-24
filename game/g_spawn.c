@@ -293,6 +293,12 @@ ED_CallSpawn(edict_t *ent)
 		return;
 	}
 
+	/* (Heretic II's own) */
+	if (h2_active && H2_Spawn(ent))
+	{
+		return;
+	}
+
 	/* check item spawn functions */
 	for (i = 0, item = itemlist; i < game.num_items; i++, item++)
 	{
@@ -318,12 +324,6 @@ ED_CallSpawn(edict_t *ent)
 			s->spawn(ent);
 			return;
 		}
-	}
-
-	/* (Heretic II's furnishings) */
-	if (h2_active && H2_SpawnProp(ent))
-	{
-		return;
 	}
 
 	gi.dprintf("%s doesn't have a spawn function\n", ent->classname);

@@ -493,10 +493,15 @@ above the player's shoulders as far as the level lets it
 has none of the marine's weapons. A level's furnishings - its `obj_` and
 `light_` classes - are models standing where the level put them
 (`H2_SpawnProp`, a table of class, model and the model's own size; a
-class with no spawn function is looked for there). `base` is run by the base game's module
-for now: the levels load, furnished, and can be walked as Corvus, and
-nothing else of Heretic II's own game (its monsters, items, weapons,
-effects, scripts) is there yet.
+class with no spawn function is looked for there). Its doors, triggers,
+levers and breakables are in `game/heretic2/h2_func.c`: `H2_Spawn` is
+asked before the base game's own spawn functions, the pad's A and the
+keyboard's E are `+use`, a `message` is a line number of `levelmsg.txt`,
+and any new think, touch or use function goes in
+`game/savegame/tables/gamefunc_*.h` or a saved game cannot name it. `base` is run by the base game's module
+for now: the levels load, furnished, can be walked as Corvus, and their
+doors, levers and triggers work; nothing else of Heretic II's own game
+(its monsters, items, weapons, effects, scripts) is there yet.
 A function called with no declaration in sight returns an `int`: the
 colour map's pointer came back cut in half that way. CI builds with
 `-Werror=implicit-function-declaration`.

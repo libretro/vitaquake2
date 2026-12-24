@@ -1677,7 +1677,8 @@ door_touch(edict_t *self, edict_t *other, cplane_t *plane /* unused */, csurface
 	self->touch_debounce_time = level.time + 5.0;
 
 	gi.centerprintf(other, "%s", self->message);
-	gi.sound(other, CHAN_AUTO, gi.soundindex("misc/talk1.wav"), 1, ATTN_NORM, 0);
+	gi.sound(other, CHAN_AUTO, (h2_active && self->noise_index) ? self->noise_index :
+			gi.soundindex("misc/talk1.wav"), 1, ATTN_NORM, 0);
 }
 
 void
@@ -2097,6 +2098,23 @@ SP_func_water(edict_t *self)
 void train_next(edict_t *self);
 
 /*
+ * Where a train is when it is at a corner: its lower corner is there, or
+ * (Heretic II's HASORIGIN) its origin.
+ */
+static void
+train_corner(edict_t *self, edict_t *corner, vec3_t at)
+{
+	if (h2_active && (self->spawnflags & 16))
+	{
+		VectorCopy(corner->s.origin, at);
+	}
+	else
+	{
+		VectorSubtract(corner->s.origin, self->mins, at);
+	}
+}
+
+/*
  * QUAKED func_train (0 .5 .8) ? START_ON TOGGLE BLOCK_STOPS
  *
  * Trains are moving platforms that players can ride.
@@ -2183,8 +2201,15 @@ train_wait(edict_t *self)
 			self->nextthink = level.time + self->moveinfo.wait;
 			self->think = train_next;
 		}
-		else if (self->spawnflags & TRAIN_TOGGLE)
+		else if (h2_active && (self->moveinfo.wait == -3))
 		{
+			/* (Heretic II: it is done, and gone) */
+			G_FreeEdict(self);
+			return;
+		}
+		else if ((self->spawnflags & TRAIN_TOGGLE) || h2_active)
+		{
+			/* (Heretic II's stop until they are used again, TOGGLE or not) */
 			train_next(self);
 			self->spawnflags &= ~TRAIN_START_ON;
 			VectorClear(self->velocity);
@@ -2251,7 +2276,7 @@ again:
 		}
 
 		first = false;
-		VectorSubtract(ent->s.origin, self->mins, self->s.origin);
+		train_corner(self, ent, self->s.origin);
 		VectorCopy(self->s.origin, self->s.old_origin);
 		self->s.event = EV_OTHER_TELEPORT;
 		gi.linkentity(self);
@@ -2273,7 +2298,7 @@ again:
 		self->s.sound = self->moveinfo.sound_middle;
 	}
 
-	VectorSubtract(ent->s.origin, self->mins, dest);
+	train_corner(self, ent, dest);
 	self->moveinfo.state = STATE_TOP;
 	VectorCopy(self->s.origin, self->moveinfo.start_origin);
 	VectorCopy(dest, self->moveinfo.end_origin);
@@ -2294,7 +2319,7 @@ train_resume(edict_t *self)
 
 	ent = self->target_ent;
 
-	VectorSubtract(ent->s.origin, self->mins, dest);
+	train_corner(self, ent, dest);
 	self->moveinfo.state = STATE_TOP;
 	VectorCopy(self->s.origin, self->moveinfo.start_origin);
 	VectorCopy(dest, self->moveinfo.end_origin);
@@ -2328,7 +2353,7 @@ func_train_find(edict_t *self)
 
 	self->target = ent->target;
 
-	VectorSubtract(ent->s.origin, self->mins, self->s.origin);
+	train_corner(self, ent, self->s.origin);
 	gi.linkentity(self);
 
 	/* if not triggered, start immediately */

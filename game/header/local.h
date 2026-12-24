@@ -72,6 +72,7 @@
 #define FL_TEAMSLAVE 0x00000400 /* not the first on the team */
 #define FL_NO_KNOCKBACK 0x00000800
 #define FL_POWER_ARMOR 0x00001000 /* power armor (if any) is active */
+#define FL_SUSPENDED 0x00002000 /* (Heretic II) a trigger_Deactivate's target */
 #define FL_RESPAWN 0x80000000 /* used for item respawning */
 
 #define FRAMETIME 0.1
@@ -346,6 +347,9 @@ typedef struct
 
 	int lip;
 	int skinnum; /* (Heretic II: the skin a level names for a model) */
+	char *materialtype; /* (Heretic II: what a breakable is made of) */
+	float zangle; /* (Heretic II: how far down from up a push is) */
+	float time; /* (Heretic II: how long a quake is) */
 	int distance;
 	int height;
 	char *noise;
@@ -1094,5 +1098,8 @@ extern qboolean h2_active;
 void H2_Init(void);
 void H2_SetClientFrame(edict_t *ent);
 qboolean H2_SpawnProp(edict_t *ent);
+qboolean H2_Spawn(edict_t *ent);
+qboolean H2_UseTarget(edict_t *target, edict_t *ent);
+void H2_BreakDie(edict_t *self, edict_t *inflictor, edict_t *attacker, int damage, vec3_t point);
 
 #endif /* GAME_LOCAL_H */

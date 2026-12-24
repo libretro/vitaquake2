@@ -138,7 +138,7 @@ Touch_Multi(edict_t *self, edict_t *other, cplane_t *plane /* unused */,
 			return;
 		}
 	}
-	else
+	else if (!h2_active || !(self->spawnflags & 8)) /* (Heretic II's ANY) */
 	{
 		return;
 	}

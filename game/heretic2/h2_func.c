@@ -1,0 +1,976 @@
+/*
+ * Heretic II in the base game's module: a level's doors, triggers,
+ * levers and breakables, where they differ from the base game's. What
+ * a class's flags and keys mean is what the level editor's own notes on
+ * it say; the levels' data is what says which of them are used.
+ *
+ * The movers are the base game's with Heretic II's sounds. Buttons and
+ * levers are not walked into: the player stands in a trigger before one
+ * and pushes (+use).
+ */
+
+#include "../header/local.h"
+
+extern void SP_func_button(edict_t *ent);
+extern void SP_func_door(edict_t *ent);
+extern void SP_func_door_rotating(edict_t *ent);
+extern void SP_func_door_secret(edict_t *ent);
+extern void SP_func_plat(edict_t *ent);
+extern void SP_func_rotating(edict_t *ent);
+extern void SP_func_train(edict_t *ent);
+extern void SP_func_water(edict_t *ent);
+extern void SP_info_notnull(edict_t *ent);
+extern void SP_target_changelevel(edict_t *ent);
+extern void SP_trigger_hurt(edict_t *ent);
+extern void SP_trigger_monsterjump(edict_t *ent);
+extern void SP_trigger_multiple(edict_t *ent);
+extern void SP_trigger_push(edict_t *ent);
+extern void InitTrigger(edict_t *self);
+extern void Use_Multi(edict_t *ent, edict_t *other, edict_t *activator);
+extern void button_touch(edict_t *self, edict_t *other, cplane_t *plane, csurface_t *surf);
+extern void trigger_enable(edict_t *self, edict_t *other, edict_t *activator);
+
+/* (the engine's: the game is part of the core) */
+extern int FS_LoadFile(char *path, void **buffer);
+extern void FS_FreeFile(void *buffer);
+
+#define H2_TRIGGERED 4		/* a trigger that is off until it is used */
+
+/* ------------------------------------------------------------ messages */
+
+/*
+ * A message is a line of levelmsg.txt, by its number: what is said, with
+ * an @ for each line's end, and after a # the voice that says it.
+ */
+static void
+H2_Message(edict_t *ent)
+{
+	char *data, *p, *end, *voice;
+	char text[1024], sound[MAX_QPATH];
+	int length, line;
+	size_t n;
+
+	if (!ent->message || (ent->message[0] < '0') || (ent->message[0] > '9'))
+	{
+		return;
+	}
+
+	line = atoi(ent->message);
+	ent->message = NULL;
+	length = FS_LoadFile("levelmsg.txt", (void **)&data);
+
+	if (!data)
+	{
+		return;
+	}
+
+	p = data;
+	end = data + ((length > 0) ? length : 0);
+
+	while ((line > 1) && (p < end))
+	{
+		if (*p++ == '\n')
+		{
+			line--;
+		}
+	}
+
+	for (n = 0; (p + n < end) && (p[n] != '\n') && (p[n] != '\r') && p[n]; n++)
+	{
+	}
+
+	if ((line != 1) || !n)
+	{
+		FS_FreeFile(data);
+		return;
+	}
+
+	if (n > sizeof(text) - 1)
+	{
+		n = sizeof(text) - 1;
+	}
+
+	memcpy(text, p, n);
+	text[n] = 0;
+	FS_FreeFile(data);
+
+	voice = strchr(text, '#');
+
+	if (voice)
+	{
+		*voice++ = 0;
+		Q_strlcpy(sound, voice, sizeof(sound));
+
+		for (p = sound; *p; p++)
+		{
+			if (*p == '\\')
+			{
+				*p = '/';
+			}
+		}
+
+		while ((p > sound) && (p[-1] == ' '))
+		{
+			*--p = 0;
+		}
+
+		if (sound[0])
+		{
+			ent->noise_index = gi.soundindex(sound);
+		}
+	}
+
+	n = strlen(text);
+
+	/* (a level's name goes in a configstring) */
+	if (!strcmp(ent->classname, "worldspawn") && (n > MAX_QPATH - 1))
+	{
+		n = MAX_QPATH - 1;
+	}
+
+	while (n && (text[n - 1] == ' '))
+	{
+		n--;
+	}
+
+	text[n] = 0;
+
+	for (p = text; *p; p++)
+	{
+		if (*p == '@')
+		{
+			*p = '\n';
+		}
+	}
+
+	ent->message = gi.TagMalloc((int)n + 1, TAG_LEVEL);
+	memcpy(ent->message, text, n + 1);
+}
+
+/* -------------------------------------------------------------- movers */
+
+typedef struct
+{
+	const char *start, *middle, *end;
+} h2_sounds_t;
+
+/* What "sounds" is on a door, plat, train or secret door: the editor's
+ * notes say what each is (in brackets), these are the game's files that
+ * fit it. */
+static const h2_sounds_t h2_mover_sounds[] = {
+	{ NULL, NULL, NULL },		/* (silent) */
+	{ "doors/gendoorstart.wav", NULL, "doors/gendoorstop.wav" }, /* (generic) */
+	{ "doors/stonestart.wav", "doors/stoneloop.wav", "doors/stoneend.wav" }, /* (heavy stone) */
+	{ "doors/metal1.wav", "objects/winch2.wav", "doors/kchunk7.wav" }, /* (swing arm) */
+	{ "doors/stonestart.wav", "doors/stoneloop.wav", "doors/thud7.wav" }, /* (stone bridge) */
+	{ "doors/doorcreak.wav", NULL, "doors/doorclose1.wav" }, /* (wood, swinging) */
+	{ "doors/bigcreak.wav", NULL, "doors/doorshut1.wav" }, /* (large wood, swinging) */
+	{ "doors/slide2.wav", NULL, "doors/thud2.wav" }, /* (stone or wood, sliding) */
+	{ "doors/stndoor.wav", NULL, "doors/thud3.wav" }, /* (large, sliding; a portcullis) */
+	{ "doors/creak4.wav", NULL, "doors/kchunk1.wav" }, /* (metal, swinging) */
+	{ "doors/fastdoor.wav", NULL, "doors/thud4.wav" }, /* (fast, sliding) */
+	{ "doors/metal1.wav", NULL, "doors/kchunk2.wav" }, /* (the hive's, of panels) */
+	{ "doors/stonestart.wav", "doors/stoneloop.wav", "doors/thud7.wav" }, /* (huge stone, swinging) */
+	{ "doors/elevatorstart.wav", "doors/elevatormove.wav", "doors/elevatorstop.wav" }, /* (elevator) */
+	{ NULL, "objects/winch2.wav", "doors/kchunk3.wav" }, /* (crane) */
+	{ NULL, NULL, "objects/piston.wav" }, /* (hammer-like pump) */
+	{ "doors/metal1.wav", NULL, "doors/kchunk5.wav" }, /* (sliding metal table) */
+	{ "doors/metal1.wav", NULL, "doors/kchunk6.wav" }, /* (lab table) */
+	{ NULL, NULL, "objects/piston.wav" }, /* (piston) */
+	{ NULL, NULL, "doors/kchunk5.wav" }, /* (short metal clang) */
+	{ "doors/watergate.wav", NULL, NULL }, /* (going under water) */
+	{ NULL, NULL, "doors/thud7.wav" } /* (the bam of a big one) */
+};
+
+static int
+H2_Sound(const char *name)
+{
+	return name ? gi.soundindex((char *)name) : 0;
+}
+
+static void
+H2_SpawnMover(edict_t *ent, void (*spawn)(edict_t *ent))
+{
+	int sounds = ent->sounds;
+	int middle;
+
+	/* (1 is silent to the base game's) */
+	ent->sounds = 1;
+	spawn(ent);
+	ent->sounds = sounds;
+
+	if (!ent->inuse)
+	{
+		return;
+	}
+
+	if ((sounds < 0) || (sounds >= (int)(sizeof(h2_mover_sounds) / sizeof(h2_mover_sounds[0]))))
+	{
+		sounds = 0;
+	}
+
+	middle = ent->moveinfo.sound_middle;
+	ent->moveinfo.sound_start = H2_Sound(h2_mover_sounds[sounds].start);
+	ent->moveinfo.sound_end = H2_Sound(h2_mover_sounds[sounds].end);
+	ent->moveinfo.sound_middle = H2_Sound(h2_mover_sounds[sounds].middle);
+
+	/* (a train's is the level's "noise") */
+	if ((spawn == SP_func_train) && middle)
+	{
+		ent->moveinfo.sound_middle = middle;
+	}
+}
+
+static void
+H2_func_door(edict_t *ent)
+{
+	H2_SpawnMover(ent, SP_func_door);
+}
+
+static void
+H2_func_door_rotating(edict_t *ent)
+{
+	H2_SpawnMover(ent, SP_func_door_rotating);
+}
+
+static void
+H2_func_door_secret(edict_t *ent)
+{
+	H2_SpawnMover(ent, SP_func_door_secret);
+}
+
+static void
+H2_func_plat(edict_t *ent)
+{
+	H2_SpawnMover(ent, SP_func_plat);
+}
+
+static void
+H2_func_water(edict_t *ent)
+{
+	H2_SpawnMover(ent, SP_func_water);
+}
+
+static void
+H2_func_train(edict_t *ent)
+{
+	H2_SpawnMover(ent, SP_func_train);
+
+	/* (NO_CLIP: in nobody's way) */
+	if (ent->spawnflags & 8)
+	{
+		ent->solid = SOLID_NOT;
+		gi.linkentity(ent);
+	}
+}
+
+static void
+H2_func_rotating(edict_t *ent)
+{
+	static const char *noise[] = {
+		NULL, "objects/winch2.wav", "objects/hugewheel.wav", "objects/pizzawheel.wav", NULL
+	};
+
+	SP_func_rotating(ent);
+
+	if ((ent->sounds > 0) && (ent->sounds < 5))
+	{
+		ent->moveinfo.sound_middle = H2_Sound(noise[ent->sounds]);
+	}
+}
+
+static void
+H2_func_button(edict_t *ent)
+{
+	static const char *noise[] = {
+		NULL, "doors/basicbutton.wav", "doors/clankybutton.wav", "doors/steambutton.wav"
+	};
+	int sounds = ent->sounds;
+
+	ent->sounds = 1;
+	SP_func_button(ent);
+	ent->sounds = sounds;
+
+	if ((sounds > 0) && (sounds < 4))
+	{
+		ent->moveinfo.sound_start = H2_Sound(noise[sounds]);
+	}
+
+	/* (TOUCH: walking into it is enough) */
+	if (ent->spawnflags & 1)
+	{
+		ent->touch = button_touch;
+	}
+}
+
+/* ------------------------------------------------------------ triggers */
+
+static void
+H2_trigger_multiple(edict_t *ent)
+{
+	/* (Heretic II has none of the base game's sounds for a trigger) */
+	ent->sounds = 0;
+	SP_trigger_multiple(ent);
+}
+
+static void
+H2_trigger_once(edict_t *ent)
+{
+	ent->wait = -1;
+	H2_trigger_multiple(ent);
+}
+
+/*
+ * trigger_Deactivate puts what it targets out of action, and
+ * trigger_Activate back in it.
+ */
+static void
+H2_Suspend(edict_t *ent, qboolean off)
+{
+	if (off)
+	{
+		ent->flags |= FL_SUSPENDED;
+
+		if (ent->solid == SOLID_TRIGGER)
+		{
+			ent->solid = SOLID_NOT;
+			gi.linkentity(ent);
+		}
+		else if (!strcmp(ent->classname, "func_rotating"))
+		{
+			VectorClear(ent->avelocity);
+			ent->s.sound = 0;
+		}
+
+		return;
+	}
+
+	ent->flags &= ~FL_SUSPENDED;
+
+	if (ent->use == trigger_enable)
+	{
+		trigger_enable(ent, NULL, NULL);
+	}
+	else if (ent->touch && (ent->solid == SOLID_NOT) &&
+			 (!strncmp(ent->classname, "trigger_", 8) ||
+			  !strcmp(ent->classname, "misc_teleporter")))
+	{
+		ent->solid = SOLID_TRIGGER;
+		gi.linkentity(ent);
+	}
+}
+
+/*
+ * One of ent's targets, about to be used: true if it is not to be.
+ */
+qboolean
+H2_UseTarget(edict_t *target, edict_t *ent)
+{
+	if (!strcmp(ent->classname, "trigger_Deactivate"))
+	{
+		H2_Suspend(target, true);
+		return true;
+	}
+
+	if (!strcmp(ent->classname, "trigger_Activate"))
+	{
+		H2_Suspend(target, false);
+		return true;
+	}
+
+	return (target->flags & FL_SUSPENDED) != 0;
+}
+
+/* (used, one that starts off is on, and off again) */
+void
+H2_ToggleUse(edict_t *self, edict_t *other /* unused */, edict_t *activator /* unused */)
+{
+	if (!self)
+	{
+		return;
+	}
+
+	self->solid = (self->solid == SOLID_NOT) ? SOLID_TRIGGER : SOLID_NOT;
+	gi.linkentity(self);
+}
+
+/*
+ * Before a button or a lever: what it targets is pushed when the player
+ * asks to (+use), turned to it.
+ */
+void
+H2_PushTouch(edict_t *self, edict_t *other, cplane_t *plane /* unused */,
+		csurface_t *surf /* unused */)
+{
+	edict_t *thing;
+	vec3_t forward, angles, to;
+
+	if (!self || !other || !other->client || (other->health <= 0))
+	{
+		return;
+	}
+
+	if (!(other->client->buttons & BUTTON_USE) ||
+		(level.time < self->touch_debounce_time))
+	{
+		return;
+	}
+
+	thing = self->target ? G_Find(NULL, FOFS(targetname), self->target) : NULL;
+
+	if (thing && (!strcmp(thing->classname, "func_button") ||
+				  !strncmp(thing->classname, "obj_lever", 9)))
+	{
+		VectorSet(angles, 0, other->client->v_angle[YAW], 0);
+		AngleVectors(angles, forward, NULL, NULL);
+		VectorAdd(thing->absmin, thing->absmax, to);
+		VectorMA(other->s.origin, -0.5, to, to);
+
+		if (_DotProduct(forward, to) > 0)
+		{
+			return;
+		}
+	}
+
+	self->touch_debounce_time = level.time + 1.0;
+	G_UseTargets(self, other);
+}
+
+static void
+H2_trigger_push_thing(edict_t *ent)
+{
+	InitTrigger(ent);
+	ent->touch = H2_PushTouch;
+
+	if (ent->spawnflags & H2_TRIGGERED)
+	{
+		ent->solid = SOLID_NOT;
+		ent->use = H2_ToggleUse;
+	}
+
+	gi.linkentity(ent);
+}
+
+/* zangle: from straight up (0) to straight down (180) */
+static void
+H2_trigger_push(edict_t *ent)
+{
+	float yaw = ent->s.angles[YAW] * (M_PI / 180.0);
+	float down = st.zangle * (M_PI / 180.0);
+
+	SP_trigger_push(ent);
+	VectorSet(ent->movedir, cos(yaw) * sin(down), sin(yaw) * sin(down), cos(down));
+}
+
+void
+H2_QuakeThink(edict_t *self)
+{
+	edict_t *player;
+	int i;
+
+	if (!self)
+	{
+		return;
+	}
+
+	if (level.time >= self->timestamp)
+	{
+		G_FreeEdict(self);
+		return;
+	}
+
+	for (i = 1; i <= game.maxclients; i++)
+	{
+		player = &g_edicts[i];
+
+		if (!player->inuse || !player->client)
+		{
+			continue;
+		}
+
+		player->client->v_dmg_pitch = crandom() * self->count * 0.2f;
+		player->client->v_dmg_roll = crandom() * self->count * 0.2f;
+		player->client->v_dmg_time = level.time + DAMAGE_TIME;
+	}
+
+	self->nextthink = level.time + FRAMETIME;
+}
+
+/* The view shakes for a while. */
+void
+H2_QuakeUse(edict_t *self, edict_t *other /* unused */, edict_t *activator)
+{
+	edict_t *quake;
+
+	if (!self || !activator || (self->touch_debounce_time < 0) ||
+		(level.time < self->touch_debounce_time))
+	{
+		return;
+	}
+
+	self->touch_debounce_time = (self->wait < 0) ? -1 : level.time + self->wait;
+
+	quake = G_Spawn();
+	quake->classname = "quake";
+	quake->count = self->count;
+	quake->timestamp = level.time + self->random;
+	quake->think = H2_QuakeThink;
+	quake->nextthink = level.time + FRAMETIME;
+
+	gi.sound(activator, CHAN_AUTO, gi.soundindex("world/quake.wav"), 1, ATTN_NORM, 0);
+	G_UseTargets(self, activator);
+}
+
+void
+H2_QuakeTouch(edict_t *self, edict_t *other, cplane_t *plane /* unused */,
+		csurface_t *surf /* unused */)
+{
+	if (self && other && other->client && !(self->spawnflags & 2))
+	{
+		H2_QuakeUse(self, other, other);
+	}
+}
+
+static void
+H2_trigger_quake(edict_t *ent)
+{
+	InitTrigger(ent);
+	gi.soundindex("world/quake.wav");
+
+	if (!ent->count)
+	{
+		ent->count = 20;
+	}
+
+	if (!ent->wait)
+	{
+		ent->wait = 10;
+	}
+
+	/* ("time", how long) */
+	ent->random = (st.time > 0) ? st.time : 2;
+	ent->touch = H2_QuakeTouch;
+	ent->use = H2_QuakeUse;
+
+	if (ent->spawnflags & H2_TRIGGERED)
+	{
+		ent->solid = SOLID_NOT;
+		ent->use = trigger_enable;
+	}
+
+	gi.linkentity(ent);
+}
+
+/* -------------------------------------------------------------- levers */
+
+void
+H2_LeverThink(edict_t *self)
+{
+	if (!self)
+	{
+		return;
+	}
+
+	if (self->s.frame != self->count)
+	{
+		self->s.frame += (self->s.frame < self->count) ? 1 : -1;
+		self->nextthink = level.time + FRAMETIME;
+		return;
+	}
+
+	G_UseTargets(self, self->activator);
+}
+
+/* It is thrown over, or back, and uses its targets when it is there. */
+void
+H2_LeverUse(edict_t *self, edict_t *other /* unused */, edict_t *activator)
+{
+	if (!self || !activator || self->nextthink)
+	{
+		return;
+	}
+
+	self->activator = activator;
+	self->count = self->s.frame ? 0 : self->style;
+	self->think = H2_LeverThink;
+	self->nextthink = level.time + FRAMETIME;
+	gi.sound(self, CHAN_AUTO, self->noise_index, 1, ATTN_NORM, 0);
+}
+
+static void
+H2_obj_lever(edict_t *ent)
+{
+	if (!H2_SpawnProp(ent))
+	{
+		return;
+	}
+
+	/* (its last frame: obj_lever2 is a wheel of 8, the others have 6) */
+	ent->style = (ent->classname[9] == '2') ? 7 : 5;
+	ent->noise_index = gi.soundindex((ent->classname[9] == '2') ? "objects/lever2.wav" :
+			(ent->classname[9] == '3') ? "objects/lever3.wav" : "objects/lever1.wav");
+	ent->use = H2_LeverUse;
+}
+
+/* ---------------------------------------------------------- breakables */
+
+#define BREAK_KILLALL 1		/* what touches it breaks with it */
+#define BREAK_NOLINK 2		/* ...but not this */
+#define BREAK_TRANSLUCENT 8
+#define BREAK_INVULNERABLE 16	/* broken by its trigger only */
+#define BREAK_INVISIBLE 32
+#define BREAK_NOTPLAYER 128	/* the player cannot hurt it */
+
+typedef struct
+{
+	const char *model;	/* (%i: 1 to 4), or none */
+	int skin;
+	const char *noise;
+} h2_material_t;
+
+static const h2_material_t h2_materials[] = {
+	{ "models/debris/stone/schunk%i/tris.fm", 0, "misc/breakstone.wav" },
+	{ "models/debris/stone/schunk%i/tris.fm", 1, "misc/breakstone.wav" }, /* (grey) */
+	{ NULL, 0, "misc/bushbreak.wav" },	/* (cloth) */
+	{ "models/debris/metal/mchunk%i/tris.fm", 0, "misc/metalbreak.wav" },
+	{ "models/debris/flesh/chunk%i/tris.fm", 0, "misc/fleshbreak.wav" },
+	{ "models/debris/pottery/pot%i/tris.fm", 0, "misc/potbreak.wav" },
+	{ NULL, 0, "misc/glassbreak1.wav" },
+	{ NULL, 0, "misc/bushbreak.wav" },	/* (leaves) */
+	{ "models/debris/wood/splinter%i/tris.fm", 0, "misc/breakwood.wav" },
+	{ "models/debris/stone/schunk%i/tris.fm", 0, "misc/breakstone.wav" }, /* (brown) */
+	{ NULL, 0, NULL }			/* (none) */
+};
+
+#define H2_MATERIALS ((int)(sizeof(h2_materials) / sizeof(h2_materials[0])))
+
+static void
+H2_Debris(edict_t *self, int material)
+{
+	const h2_material_t *kind = &h2_materials[material];
+	char name[MAX_QPATH];
+	vec3_t at;
+	int i, k, count;
+
+	if (kind->noise)
+	{
+		VectorAdd(self->absmin, self->absmax, at);
+		VectorScale(at, 0.5, at);
+		gi.positioned_sound(at, self, CHAN_AUTO, H2_Sound(kind->noise), 1, ATTN_NORM, 0);
+	}
+
+	if (!kind->model)
+	{
+		return;
+	}
+
+	/* (a piece for each 32 units of its size, within reason) */
+	count = (int)((self->size[0] + self->size[1] + self->size[2]) / 32);
+	count = (count < 3) ? 3 : (count > 10) ? 10 : count;
+
+	for (i = 0; i < count; i++)
+	{
+		for (k = 0; k < 3; k++)
+		{
+			at[k] = self->absmin[k] + self->size[k] * (0.5f + 0.4f * crandom());
+		}
+
+		Com_sprintf(name, sizeof(name), (char *)kind->model, (i & 3) + 1);
+		ThrowDebris(self, name, 1, at);
+	}
+}
+
+/* (a breakable is gone; those that go with it are used a frame later,
+ * each in its turn: a wall of them is not one function's recursion) */
+void
+H2_BreakThink(edict_t *self)
+{
+	if (self)
+	{
+		H2_BreakDie(self, self, self->activator ? self->activator : self, 0, vec3_origin);
+	}
+}
+
+void
+H2_BreakDie(edict_t *self, edict_t *inflictor /* unused */, edict_t *attacker,
+		int damage /* unused */, vec3_t point /* unused */)
+{
+	edict_t *other;
+	int i, k;
+
+	if (!self || !attacker)
+	{
+		return;
+	}
+
+	self->takedamage = DAMAGE_NO;
+	self->die = NULL;
+	self->use = NULL;
+	self->activator = attacker;
+
+	if (self->spawnflags & BREAK_KILLALL)
+	{
+		for (i = 1; i < globals.num_edicts; i++)
+		{
+			other = &g_edicts[i];
+
+			if (!other->inuse || (other == self) || (other->die != H2_BreakDie) ||
+				(other->spawnflags & BREAK_NOLINK) || (other->think == H2_BreakThink))
+			{
+				continue;
+			}
+
+			for (k = 0; k < 3; k++)
+			{
+				if ((other->absmin[k] > self->absmax[k] + 1) ||
+					(other->absmax[k] < self->absmin[k] - 1))
+				{
+					break;
+				}
+			}
+
+			if (k == 3)
+			{
+				other->activator = attacker;
+				other->think = H2_BreakThink;
+				other->nextthink = level.time + FRAMETIME;
+			}
+		}
+	}
+
+	H2_Debris(self, self->style);
+	G_UseTargets(self, attacker);
+
+	/* (a killtarget may have been this one) */
+	if (self->inuse)
+	{
+		G_FreeEdict(self);
+	}
+}
+
+void
+H2_BreakUse(edict_t *self, edict_t *other /* unused */, edict_t *activator)
+{
+	if (self && activator)
+	{
+		H2_BreakDie(self, self, activator, 0, vec3_origin);
+	}
+}
+
+/* (one the player cannot hurt is whole again after he has) */
+void
+H2_BreakPain(edict_t *self, edict_t *other, float kick /* unused */, int damage /* unused */)
+{
+	if (self && other && other->client && (self->spawnflags & BREAK_NOTPLAYER))
+	{
+		self->health = self->max_health;
+	}
+}
+
+static void
+H2_breakable_brush(edict_t *ent)
+{
+	int i;
+	char name[MAX_QPATH];
+
+	ent->movetype = MOVETYPE_PUSH;
+	ent->solid = SOLID_BSP;
+	gi.setmodel(ent, ent->model);
+
+	/* (grey stone unless the level says) */
+	ent->style = 1;
+
+	if (st.materialtype && (st.materialtype[0] >= '0') && (st.materialtype[0] <= '9'))
+	{
+		i = atoi(st.materialtype);
+		ent->style = ((i >= 0) && (i < H2_MATERIALS)) ? i : 1;
+	}
+
+	if (h2_materials[ent->style].model)
+	{
+		for (i = 1; i <= 4; i++)
+		{
+			Com_sprintf(name, sizeof(name), (char *)h2_materials[ent->style].model, i);
+			gi.modelindex(name);
+		}
+	}
+
+	H2_Sound(h2_materials[ent->style].noise);
+
+	if (ent->spawnflags & BREAK_TRANSLUCENT)
+	{
+		ent->s.renderfx |= RF_TRANSLUCENT;
+	}
+
+	if (ent->spawnflags & BREAK_INVISIBLE)
+	{
+		ent->svflags |= SVF_NOCLIENT;
+	}
+
+	if (ent->health <= 0)
+	{
+		ent->health = 1;
+	}
+
+	ent->max_health = ent->health;
+	ent->die = H2_BreakDie;
+	ent->pain = H2_BreakPain;
+	ent->use = H2_BreakUse;
+	ent->takedamage = (ent->spawnflags & BREAK_INVULNERABLE) ? DAMAGE_NO : DAMAGE_YES;
+	gi.linkentity(ent);
+}
+
+/* --------------------------------------------------------- teleporters */
+
+void
+H2_TeleportTouch(edict_t *self, edict_t *other, cplane_t *plane /* unused */,
+		csurface_t *surf /* unused */)
+{
+	edict_t *dest;
+	int i;
+
+	if (!self || !other || !other->client || (other->health <= 0) || !self->target)
+	{
+		return;
+	}
+
+	/* (MULT_DEST: one of several) */
+	dest = (self->spawnflags & 8) ? G_PickTarget(self->target) :
+		G_Find(NULL, FOFS(targetname), self->target);
+
+	if (!dest)
+	{
+		return;
+	}
+
+	/* unlink to make sure it can't possibly interfere with KillBox */
+	gi.unlinkentity(other);
+
+	VectorCopy(dest->s.origin, other->s.origin);
+	other->s.origin[2] += 10;
+	VectorCopy(other->s.origin, other->s.old_origin);
+
+	/* clear the velocity and hold them in place briefly */
+	VectorClear(other->velocity);
+	other->client->ps.pmove.pm_time = 160 >> 3;
+	other->client->ps.pmove.pm_flags |= PMF_TIME_TELEPORT;
+	other->s.event = EV_OTHER_TELEPORT;
+	gi.sound(other, CHAN_AUTO, self->noise_index, 1, ATTN_NORM, 0);
+
+	for (i = 0; i < 3; i++)
+	{
+		other->client->ps.pmove.delta_angles[i] = ANGLE2SHORT(
+				dest->s.angles[i] - other->client->resp.cmd_angles[i]);
+	}
+
+	VectorClear(other->s.angles);
+	VectorCopy(dest->s.angles, other->client->ps.viewangles);
+	VectorCopy(dest->s.angles, other->client->v_angle);
+	KillBox(other);
+	gi.linkentity(other);
+}
+
+static void
+H2_misc_teleporter(edict_t *ent)
+{
+	if (!ent->model)
+	{
+		G_FreeEdict(ent);
+		return;
+	}
+
+	InitTrigger(ent);
+	ent->noise_index = gi.soundindex("weapons/teleport.wav");
+	ent->touch = H2_TeleportTouch;
+	ent->use = H2_ToggleUse;
+
+	/* (START_OFF) */
+	if (ent->spawnflags & 4)
+	{
+		ent->solid = SOLID_NOT;
+	}
+
+	gi.linkentity(ent);
+}
+
+/*
+ * A level's starts are named for the levels they are come to from: a way
+ * out that names no start leads to the one named for this level.
+ */
+static void
+H2_target_changelevel(edict_t *ent)
+{
+	char *map;
+	size_t size;
+
+	if (ent->map && ent->map[0] && !strchr(ent->map, '$'))
+	{
+		size = strlen(ent->map) + strlen(level.mapname) + 2;
+		map = gi.TagMalloc((int)size, TAG_LEVEL);
+		Com_sprintf(map, (int)size, "%s$%s", ent->map, level.mapname);
+		ent->map = map;
+	}
+
+	SP_target_changelevel(ent);
+}
+
+/* -------------------------------------------------------------- spawns */
+
+typedef struct
+{
+	const char *name;
+	void (*spawn)(edict_t *ent);
+} h2_spawn_t;
+
+static const h2_spawn_t h2_spawns[] = {
+	{ "breakable_brush", H2_breakable_brush },
+	{ "func_button", H2_func_button },
+	{ "func_door", H2_func_door },
+	{ "func_door_rotating", H2_func_door_rotating },
+	{ "func_door_secret", H2_func_door_secret },
+	{ "func_plat", H2_func_plat },
+	{ "func_rotating", H2_func_rotating },
+	{ "func_train", H2_func_train },
+	{ "func_water", H2_func_water },
+	{ "misc_teleporter", H2_misc_teleporter },
+	{ "misc_teleporter_dest", SP_info_notnull },
+	{ "obj_lever1", H2_obj_lever },
+	{ "obj_lever2", H2_obj_lever },
+	{ "obj_lever3", H2_obj_lever },
+	{ "target_changelevel", H2_target_changelevel },
+	{ "trigger_Activate", H2_trigger_multiple },
+	{ "trigger_Damage", SP_trigger_hurt },
+	{ "trigger_Deactivate", H2_trigger_multiple },
+	{ "trigger_MonsterJump", SP_trigger_monsterjump },
+	{ "trigger_multiple", H2_trigger_multiple },
+	{ "trigger_once", H2_trigger_once },
+	{ "trigger_playerpushbutton", H2_trigger_push_thing },
+	{ "trigger_playerpushlever", H2_trigger_push_thing },
+	{ "trigger_push", H2_trigger_push },
+	{ "trigger_quake", H2_trigger_quake },
+	{ NULL, NULL }
+};
+
+/*
+ * Spawns ent if its class is one of Heretic II's own, or one it has its
+ * own way with: false if it is not. (Its message is made text either
+ * way.)
+ */
+qboolean
+H2_Spawn(edict_t *ent)
+{
+	const h2_spawn_t *s;
+
+	H2_Message(ent);
+
+	for (s = h2_spawns; s->name; s++)
+	{
+		if (!strcmp(s->name, ent->classname))
+		{
+			s->spawn(ent);
+			return true;
+		}
+	}
+
+	return H2_SpawnProp(ent);
+}

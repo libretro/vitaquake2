@@ -552,6 +552,17 @@ linux() {
       return 0
    }
    check "core in software: Heretic II's own layout (base/Htic2-0.pak, no palette) has its level up" h2_base
+   # (the pad's A pushes what the player stands before: a lever, which
+   # breaks the panel, which says so - and nothing does until it is pushed)
+   h2_lever() {
+      RHITEST_VERBOSE=1 "$WORK/host_soft" "$CORE" "$WORK/h2base/base/Htic2-0.pak" 200 960x544 960 544 > "$WORK/log.txt" 2>&1 || { tail -5 "$WORK/log.txt"; return 1; }
+      tr '\r' '\n' < "$WORK/log.txt" | grep -a -q "is broken" && { echo "the lever was thrown with nobody pushing it"; return 1; }
+      RHITEST_VERBOSE=1 RHITEST_PAD=100:8 "$WORK/host_soft" "$CORE" "$WORK/h2base/base/Htic2-0.pak" 200 960x544 960 544 > "$WORK/log.txt" 2>&1 || { tail -5 "$WORK/log.txt"; return 1; }
+      tr '\r' '\n' < "$WORK/log.txt" | grep -a -q "The panel" || { echo "the lever was pushed and nothing came of it"; return 1; }
+      tr '\r' '\n' < "$WORK/log.txt" | grep -a -q "panel@is" && { echo "the message is shown as it is in the file"; return 1; }
+      return 0
+   }
+   check "core in software: Heretic II's lever is pushed with the pad's A, and breaks what it is to" h2_lever
    h2_soft() {
       want=$("$WORK/host_soft" "$CORE" "$WORK/data/baseq2/pak0.pak" 120 960x544 960 544 2>&1 | grep "^picture hash") || return 1
       got=$("$WORK/host_soft" "$CORE" "$WORK/h2/baseq2/pak0.pak" 120 960x544 960 544 2>&1 | grep "^picture hash") || return 1

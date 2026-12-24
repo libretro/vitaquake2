@@ -1348,7 +1348,9 @@ SelectSpawnPoint(edict_t *ent, vec3_t origin, vec3_t angles)
 
 		if (!spot)
 		{
-			if (!game.spawnpoint[0])
+			/* (a few of Heretic II's ways out name a start that the level
+			   they lead to does not have) */
+			if (!game.spawnpoint[0] || h2_active)
 			{
 				/* there wasn't a spawnpoint without a target, so use any */
 				spot = G_Find(spot, FOFS(classname), "info_player_start");
