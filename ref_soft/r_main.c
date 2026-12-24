@@ -260,6 +260,7 @@ void R_UninitTurb(void)
 		free(intsintable);
 		free(blanktable);
 	}
+	sintable = intsintable = blanktable = NULL;
 }
 
 void R_ImageList_f( void );

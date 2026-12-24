@@ -1926,4 +1926,16 @@ void CL_Shutdown(void)
 	S_Shutdown();
 	IN_Shutdown ();
 	VID_Shutdown();
+	isdown = false;
+}
+
+/* The client as it is before any game is loaded. */
+void CL_Forget (void)
+{
+	memset (&cl, 0, sizeof(cl));
+	memset (&cls, 0, sizeof(cls));
+	memset (cl_entities, 0, sizeof(cl_entities));
+	memset (&con, 0, sizeof(con));
+	SCR_Forget ();
+	M_Forget ();
 }

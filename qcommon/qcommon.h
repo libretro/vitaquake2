@@ -768,6 +768,12 @@ void Qcommon_Init (int argc, char **argv);
 void Qcommon_Frame (int msec);
 void Qcommon_LinkTurn (void);
 void Qcommon_Shutdown (void);
+void FS_Shutdown (void);
+void CM_Shutdown (void);
+void Cmd_Shutdown (void);
+void Cvar_Shutdown (void);
+void Key_Shutdown (void);
+void CL_Forget (void);
 
 #define NUMVERTEXNORMALS	162
 extern	vec3_t	bytedirs[NUMVERTEXNORMALS];

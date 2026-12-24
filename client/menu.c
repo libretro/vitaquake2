@@ -4411,3 +4411,12 @@ void M_Keydown (int key)
 		if ( ( s = m_keyfunc( key ) ) != 0 )
 			S_StartLocalSound( ( char * ) s );
 }
+
+/* No menu is up, nor under another. */
+void M_Forget (void)
+{
+	m_drawfunc = 0;
+	m_keyfunc = 0;
+	m_menudepth = 0;
+	m_entersound = false;
+}

@@ -974,3 +974,13 @@ int Key_GetKey (void)
 	return key_waiting;
 }
 
+
+/* (their memory is the zone's) */
+void Key_Shutdown (void)
+{
+	memset (keybindings, 0, sizeof(keybindings));
+	memset (keydown, 0, sizeof(keydown));
+	memset (key_repeats, 0, sizeof(key_repeats));
+	key_waiting = 0;
+	anykeydown = 0;
+}

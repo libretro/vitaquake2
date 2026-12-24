@@ -1457,3 +1457,15 @@ void SCR_UpdateScreen (void)
 	}
 	re.EndFrame();
 }
+
+/* The screen as it is before any game is loaded. */
+void SCR_Forget (void)
+{
+	scr_con_current = scr_conlines = 0;
+	scr_initialized = false;
+	scr_draw_loading = 0;
+	scr_centertime_off = 0;
+	crosshair_pic[0] = 0;
+	memset (&scr_dirty, 0, sizeof(scr_dirty));
+	memset (scr_old_dirty, 0, sizeof(scr_old_dirty));
+}

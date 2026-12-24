@@ -291,13 +291,17 @@ extern unsigned	d_refsoft_8to24table[256];
  * took a tenth of a second of the core's start. */
 void SWR_BuildPalmap (void)
 {
-	static int	built = 0;
+	static unsigned	built_for;
+	unsigned	sum = 1;
 	byte		near[255];
 	int			br, bg, bb, r, g, b, i, count;
 
-	if (built)
+	/* (the map is the palette's, and the next game may have another) */
+	for (i=0 ; i<256 ; i++)
+		sum = sum*31 + d_refsoft_8to24table[i];
+	if (sum == built_for)
 		return;
-	built = 1;
+	built_for = sum;
 
 	for (br=0 ; br<64 ; br+=8)
 		for (bg=0 ; bg<64 ; bg+=8)

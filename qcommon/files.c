@@ -1011,3 +1011,18 @@ void FS_InitFilesystem (void)
 
 
 
+
+/* The packs are closed, and everything found in them forgotten. */
+void FS_Shutdown (void)
+{
+	searchpath_t	*s;
+
+	for (s=fs_searchpaths ; s ; s=s->next)
+		if (s->pack)
+			rfclose (s->pack->handle);
+	FS_MissClear ();
+	fs_searchpaths = fs_base_searchpaths = NULL;
+	fs_links = NULL;
+	fs_basedir = fs_cddir = fs_gamedirvar = NULL;
+	fs_gamedir[0] = 0;
+}

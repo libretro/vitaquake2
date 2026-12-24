@@ -1429,7 +1429,8 @@ modules have a generator of their own, randk: what the client draws must
 not move the game's sequence on.) An xorshift of 32 bits; 0 to 2^31 - 1.
 =================
 */
-static unsigned	com_rand_state = 2463534242u;
+#define	COM_RAND_START	2463534242u
+static unsigned	com_rand_state = COM_RAND_START;
 
 int Com_Rand (void)
 {
@@ -1659,4 +1660,19 @@ Qcommon_Shutdown
 */
 void Qcommon_Shutdown (void)
 {
+	FS_Shutdown ();
+	CM_Shutdown ();
+	Cmd_Shutdown ();
+	Cvar_Shutdown ();
+	Key_Shutdown ();
+	CL_Forget ();
+
+	developer = timescale = fixedtime = logfile_active = showtrace = dedicated = NULL;
+	server_state = 0;
+	com_argc = 0;
+	com_rand_state = COM_RAND_START;
+
+	/* (whatever is still held was held for good) */
+	while (z_chain.next && z_chain.next != &z_chain)
+		Z_Free ((void *)((zhead_t *)z_chain.next + 1));
 }

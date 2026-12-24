@@ -471,6 +471,19 @@ Windows 64- and 32-bit (mingw-w64), a build without OpenGL
 (`make HAVE_OPENGL=0`), one without the new renderers
 (`make HAVE_VULKAN=0`) and one with neither.
 
+## One core, every game
+
+Quake II, its mission packs and Heretic II are in the one core, always:
+which it is is known from the directory of the file it is given
+(`game_modules` in `libretro/libretro.c`), and there is no define for any
+of them. The frontend may have the core loaded for good and give it one
+after the other, so nothing of a game may outlive `retro_deinit`: what
+starts at something other than nothing, or points into the zone, is put
+back in the subsystem's `_Shutdown` or `_Forget`
+(`Qcommon_Shutdown`), and a table made from a palette is made again for
+another. `RHITEST_BEFORE` has the test hosts play a game before the one
+they look at.
+
 ## Heretic II's files
 
 The renderers read Heretic II's own formats where a Quake II file is

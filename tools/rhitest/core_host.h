@@ -169,8 +169,32 @@ static int core_run(const char *who, const char *core, const char *game, int fra
    set_audio_batch(core_audio_batch);
    set_poll(core_poll);
    set_input(core_input);
-   init();
    memset(&info, 0, sizeof(info));
+   /* (another game first, played a while and put away: the core is loaded
+    * once, as a frontend it is linked into has it) */
+   if (getenv("RHITEST_BEFORE"))
+   {
+      void (RETRO_CALLCONV *unload)(void);
+      void (RETRO_CALLCONV *deinit)(void);
+      *(void **)&unload = CORE_SYM(lib, "retro_unload_game");
+      *(void **)&deinit = CORE_SYM(lib, "retro_deinit");
+      init();
+      info.path = getenv("RHITEST_BEFORE");
+      if (!unload || !deinit || !load(&info) || !core_hw.context_reset)
+      {
+         fprintf(stderr, "%s: the core did not load %s\n", who, info.path);
+         return 1;
+      }
+      core_hw.context_reset();
+      for (i = 0; i < 100; i++)
+         run();
+      idle();
+      core_hw.context_destroy();
+      unload();
+      deinit();
+      core_runs = core_frames = 0;
+   }
+   init();
    info.path = game;
    if (!load(&info))
    {

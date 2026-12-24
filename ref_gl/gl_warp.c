@@ -203,7 +203,7 @@ void GL_SubdivideSurface (msurface_t *fa)
 
 
 /* speed up sin calculations - Ed */
-float	r_turbsin[] =
+static const float	r_turbsin[] =
 {
 	#include "warpsin.h"
 };
@@ -239,11 +239,11 @@ void EmitWaterPolys (msurface_t *fa)
 			os = v[3];
 			ot = v[4];
 
-			s = os + r_turbsin[(int)((ot*0.125+r_newrefdef.time) * TURBSCALE) & 255];
+			s = os + r_turbsin[(int)((ot*0.125+r_newrefdef.time) * TURBSCALE) & 255] * 0.5f;
 			s += scroll;
 			s *= (1.0/64);
 
-			t = ot + r_turbsin[(int)((os*0.125+rdt) * TURBSCALE) & 255];
+			t = ot + r_turbsin[(int)((os*0.125+rdt) * TURBSCALE) & 255] * 0.5f;
 			t *= (1.0/64);
 
 			*gTexCoordBuffer++ = s;

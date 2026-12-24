@@ -348,6 +348,11 @@ linux() {
       same "$WORK/core_gl.rgba" "$WORK/core_h2bgl.rgba" 960 544 3.0 0.03 > /dev/null 2>&1 && { echo "the picture is the room with nobody in it"; return 1; }
       return 0
    }
+   # (...and the one core that is loaded plays both, one after the other)
+   check "core on OpenGL: Quake II after Heretic II" env RHITEST_BEFORE="$WORK/h2base/base/Htic2-0.pak" RHITEST_RENDERER=opengl "$WORK/host_gl" "$WORK/core_aftergl.rgba" 120 "$CORE" "$WORK/data/baseq2/pak0.pak"
+   check "core on OpenGL: ...is what it is by itself" cmp "$WORK/core_gl.rgba" "$WORK/core_aftergl.rgba"
+   check "core on Vulkan: Quake II after Heretic II" env RHITEST_BEFORE="$WORK/h2base/base/Htic2-0.pak" "$WORK/host_vulkan" "$WORK/core_aftervk.rgba" 120 plain "$CORE" "$WORK/data/baseq2/pak0.pak"
+   check "core on Vulkan: ...is what it is by itself" cmp "$WORK/core_vk.rgba" "$WORK/core_aftervk.rgba"
    RHITEST_VERBOSE=1 RHITEST_RENDERER=opengl "$WORK/host_gl" "$WORK/core_h2bgl.rgba" 120 "$CORE" "$WORK/h2base/base/Htic2-0.pak" > "$WORK/h2third.txt" 2>&1
    check "core on OpenGL: ...and its player is seen from behind" h2_third
    check "core on Vulkan: drawn for an upscaler" "$WORK/host_vulkan" "$WORK/core_vku.rgba" 120 upscaler "$CORE" "$WORK/data/baseq2/pak0.pak"
@@ -631,6 +636,24 @@ linux() {
       return 0
    }
    check "core in software: Heretic II's effects: a fire is seen, burns the player, and does neither when it is out" h2_fire
+   # (the one core has every game in it: Quake II, Heretic II, a mission
+   # pack and a film with no level behind it, one after the other, the core
+   # loaded once, are each what they are when they come first)
+   python3 $T/make_pak.py "$WORK/one_q2" soft && python3 $T/make_pak.py "$WORK/one_h2" h2base && python3 $T/make_pak.py "$WORK/one_film" cin || fails=$((fails + 1))
+   mkdir -p "$WORK/one_rogue/rogue" && cp "$WORK/one_q2/baseq2/pak0.pak" "$WORK/one_rogue/rogue/" && cp -r "$WORK/one_q2/baseq2" "$WORK/one_rogue/"
+   one_core() {
+      q2="$WORK/one_q2/baseq2/pak0.pak"; h2="$WORK/one_h2/base/Htic2-0.pak"; rogue="$WORK/one_rogue/rogue/pak0.pak"; film="$WORK/one_film/baseq2/pak0.pak"
+      for game in "$q2" "$h2" "$rogue" "$film"; do
+         "$WORK/host_soft" "$CORE" "$game" 60 960x544 960 544 > "$WORK/log.txt" 2>&1 || { tail -5 "$WORK/log.txt"; return 1; }
+         alone=$(grep -a "last picture" "$WORK/log.txt")
+         for before in "$q2" "$h2" "$rogue" "$film"; do
+            RHITEST_BEFORE="$before" "$WORK/host_soft" "$CORE" "$game" 60 960x544 960 544 > "$WORK/log.txt" 2>&1 || { tail -5 "$WORK/log.txt"; return 1; }
+            [ -n "$alone" ] && [ "$(grep -a "last picture" "$WORK/log.txt")" = "$alone" ] || { echo "$game is not the same after $before"; return 1; }
+         done
+      done
+      return 0
+   }
+   check "core in software: Quake II, Heretic II and a mission pack, one after the other in the one core" one_core
    # (a script moves the panel and has someone act, each waited for, and
    # is saved and loaded as it does; one beside it never ends, and one is
    # cut short)
@@ -780,6 +803,10 @@ deko3d() {
    done
    check "core on deko3d: frames it is told are skipped are not drawn" dk hint data 120 RHITEST_SKIP=3 RHITEST_HINT=1
    check "core on deko3d: ...and the room is drawn all the same" same "$DK/room.rgba" "$DK/hint.rgba" 960 544 0.5 0.005
+   # (the Switch's frontend has the core in it for good: one game after another)
+   python3 $T/make_pak.py "$DK/h2base" h2base || fails=$((fails + 1))
+   check "core on deko3d: Quake II after Heretic II" dk after data 120 RHITEST_BEFORE="$DK/h2base/base/Htic2-0.pak"
+   check "core on deko3d: ...is what it is by itself" cmp "$DK/room.rgba" "$DK/after.rgba"
    check "core with the deko3d renderer: a frontend with no such context gets OpenGL's" dkgl data 120
    if [ -z "${LD_PRELOAD:-}" ] && cc -O1 -shared -fPIC $T/alloc_count.c -o "$DK/alloc_count.so" -ldl; then
       check "core on deko3d: the core allocates nothing in a frame of play" dk alloc data 240 LD_PRELOAD="$DK/alloc_count.so"
@@ -849,6 +876,13 @@ windows() {
    whint() { RHITEST_SKIP=3 RHITEST_HINT=1 w "$@"; }
    check "core on d3d11: frames it is told are skipped are not drawn" whint host_d3d11.exe "$WORK/core_d3d11hint.rgba" 120 v2 "Z:$WORK/core.dll" "Z:$WORK/data/baseq2/pak0.pak"
    check "core on d3d11: ...and the room is drawn all the same" same "$WORK/core_d3d11v2.rgba" "$WORK/core_d3d11hint.rgba" 960 544 0.5 0.005
+   # (the one core that is loaded plays Heretic II and then Quake II)
+   python3 $T/make_pak.py "$WORK/h2base_win" h2base || fails=$((fails + 1))
+   wafter() { RHITEST_BEFORE="Z:$WORK/h2base_win/base/Htic2-0.pak" w "$@"; }
+   for api in d3d11 d3d12; do
+      check "core on $api: Quake II after Heretic II" wafter host_$api.exe "$WORK/core_after_$api.rgba" 120 v2 "Z:$WORK/core.dll" "Z:$WORK/data/baseq2/pak0.pak"
+      check "core on $api: ...is what it is by itself" cmp "$WORK/core_${api}v2.rgba" "$WORK/core_after_$api.rgba"
+   done
    check "core on d3d12: drawn for an upscaler" w host_d3d12.exe "$WORK/core_d3d12u.rgba" 120 upscaler "Z:$WORK/core.dll" "Z:$WORK/data/baseq2/pak0.pak"
    check "core on d3d11: a level of hundreds of textures and sounds" w host_d3d11.exe "$WORK/core_heavy11.rgba" 60 v2 "Z:$WORK/core.dll" "Z:$WORK/heavy/baseq2/pak0.pak"
    # (...on Direct3D 12 with its textures placed in heaps, through a context

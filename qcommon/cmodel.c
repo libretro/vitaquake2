@@ -1915,3 +1915,20 @@ qboolean CM_HeadnodeVisible (int nodenum, byte *visbits)
 	return CM_HeadnodeVisible(node->children[1], visbits);
 }
 
+
+/* No level is loaded: what there is to be before the first one. */
+void CM_Shutdown (void)
+{
+	map_name[0] = map_entitystring[0] = 0;
+	numplanes = numnodes = numcmodels = numvisibility = numentitychars = 0;
+	numleafs = numareas = numclusters = 1;
+	emptyleaf = solidleaf = 0;
+	/* (what is asked of no level is read from here all the same: a film
+	 * is a server with none) */
+	memset (map_cmodels, 0, sizeof(map_cmodels));
+	memset (map_nodes, 0, sizeof(map_nodes));
+	memset (map_leafs, 0, sizeof(map_leafs));
+	memset (map_areas, 0, sizeof(map_areas));
+	memset (portalopen, 0, sizeof(portalopen));
+	map_noareas = NULL;
+}

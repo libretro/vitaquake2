@@ -35,7 +35,7 @@ extern unsigned long rhitest_alloc_count(const char *module) __attribute__((weak
 static const char *resolution;
 static unsigned frames, runs, width, height, distinct;
 /* (of every pixel of every frame) */
-static unsigned picture_hash = 2166136261u;
+static unsigned picture_hash = 2166136261u, last_hash;	/* (of all the pictures, and of the last) */
 
 static void RETRO_CALLCONV logger(enum retro_log_level level, const char *fmt, ...)
 {
@@ -144,6 +144,7 @@ static void RETRO_CALLCONV video(const void *data, unsigned w, unsigned h, size_
    width    = w;
    height   = h;
    distinct = 0;
+   last_hash = 2166136261u;
    /* (RGB565) */
    for (y = 0; y < h; y++)
    {
@@ -152,6 +153,7 @@ static void RETRO_CALLCONV video(const void *data, unsigned w, unsigned h, size_
       {
          distinct += row[x] != ((const unsigned short *)data)[0];
          picture_hash = (picture_hash ^ row[x]) * 16777619u;
+         last_hash = (last_hash ^ row[x]) * 16777619u;
       }
    }
 }
@@ -274,9 +276,35 @@ int main(int argc, char **argv)
    *(void **)&load = CORE_SYM(lib, "retro_load_game");
    if (!run || !load)
       return 1;
+   memset(&info, 0, sizeof(info));
+   /* (another game first, played a while and put away: the core is loaded
+    * once, as a frontend it is linked into has it) */
+   if (getenv("RHITEST_BEFORE"))
+   {
+      static const char *const ends[] = { "retro_unload_game", "retro_deinit" };
+      void (RETRO_CALLCONV *step)(void);
+      run();
+      *(void **)&step = CORE_SYM(lib, "retro_run");
+      info.path = getenv("RHITEST_BEFORE");
+      if (!step || !load(&info))
+      {
+         fprintf(stderr, "host_soft: the core did not load %s\n", info.path);
+         return 1;
+      }
+      for (i = 0; i < 100; i++)
+         step();
+      for (i = 0; i < 2; i++)
+      {
+         *(void **)&step = CORE_SYM(lib, ends[i]);
+         if (!step)
+            return 1;
+         step();
+      }
+      frames = runs = 0;
+      picture_hash = 2166136261u;
+   }
    run();
    *(void **)&run = CORE_SYM(lib, "retro_run");
-   memset(&info, 0, sizeof(info));
    info.path = argv[2];
    if (!run || !load(&info))
    {
@@ -307,6 +335,7 @@ int main(int argc, char **argv)
       }
    }
    printf("software: %u frames of %ux%u, %u pixels drawn over\n", frames, width, height, distinct);
+   printf("last picture: %08x\n", last_hash);
    printf("picture hash: %08x\n", picture_hash);
    {
       struct retro_system_av_info av;

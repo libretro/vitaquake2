@@ -914,3 +914,14 @@ void Cmd_Init (void)
 	Cmd_AddCommand ("wait", Cmd_Wait_f);
 }
 
+
+/* The commands and aliases are forgotten: their memory is the zone's. */
+void Cmd_Shutdown (void)
+{
+	cmd_functions = NULL;
+	cmd_alias = NULL;
+	cmd_wait = cmd_held = false;
+	alias_count = 0;
+	cmd_argc = 0;
+	SZ_Clear (&cmd_text);
+}

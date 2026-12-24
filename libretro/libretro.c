@@ -2579,6 +2579,13 @@ void retro_deinit(void)
 
    CDAudio_Shutdown();
 
+   /* (the frontend may be one that has the core for good: the next game,
+    * another of those in here perhaps, starts from nothing) */
+   Qcommon_Shutdown();
+   /* (...and its renderer has no textures of this one's to bring back) */
+   first_reset          = true;
+   context_needs_reinit = true;
+
    libretro_supports_bitmasks = false;
 
    RHMAP_FREE(input_kb_keys_hash_map);

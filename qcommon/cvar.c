@@ -527,3 +527,10 @@ void Cvar_Init (void)
 	Cmd_AddCommand ("cvarlist", Cvar_List_f);
 
 }
+
+/* (their memory is the zone's) */
+void Cvar_Shutdown (void)
+{
+	cvar_vars = NULL;
+	userinfo_modified = false;
+}
