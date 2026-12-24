@@ -63,10 +63,13 @@ static void	(*surfmiptableRGB[4])(void) = {
 };
 
 void SWR_BuildLightMap (void);
-extern	unsigned		blocklights[2048*3];	// RGB-wide
+extern	unsigned		blocklights[MAX_BLOCKLIGHTS*3];	// RGB-wide
 
 float           surfscale;
 qboolean        r_cache_thrash;         // set if surface cache is thrashing
+
+/* the colours r_source is an approximation of, or NULL */
+static const unsigned	*r_sourcergb;
 
 int         sc_size;
 surfcache_t	*sc_rover, *sc_base;
@@ -125,6 +128,7 @@ void R_DrawSurface (void)
 	          && r_refsoft_worldmodel->lightdata && !r_fullbright->value;
 	
 	r_source = mt->pixels[r_drawsurf.surfmip];
+	r_sourcergb = mt->rgb ? mt->rgb + (mt->pixels[r_drawsurf.surfmip] - mt->pixels[0]) : NULL;
 	
 // the fractional light values should range from 0 to (VID_GRADES - 1) << 16
 // from a source range of 0 - 255
@@ -405,7 +409,9 @@ extern unsigned	d_refsoft_8to24table[256];
 static void R_DrawSurfaceBlockRGB (int shift)
 {
 	int				v, i, b, bw;
-	unsigned char	pix, *psource, *prowdest, *pix24;
+	unsigned char	*psource, *prowdest;
+	const unsigned char	*pix24;
+	const unsigned	*prgb;
 	unsigned short	*prowdest565;
 	int				lleft[3], lright[3], lleftstep[3], lrightstep[3];
 	int				light[3], lstep[3];
@@ -415,6 +421,7 @@ static void R_DrawSurfaceBlockRGB (int shift)
 	psource = pbasesource;
 	prowdest = prowdestbase;
 	prowdest565 = prowdest565base;	/* NULL unless this surface is colored */
+	prgb = r_sourcergb ? r_sourcergb + (psource - r_source) : NULL;
 
 	for (v=0 ; v<r_numvblocks ; v++)
 	{
@@ -441,12 +448,11 @@ static void R_DrawSurfaceBlockRGB (int shift)
 				 * palmap index so the same multiply feeds both the palette
 				 * snap (>>2) and the RGB565 pack, and the 8bit cache stays
 				 * byte-identical to the palette-only colored path. */
-				pix = psource[b];
-				pix24 = (unsigned char *)&d_refsoft_8to24table[pix];
+				pix24 = (const unsigned char *)(prgb ? &prgb[b] : &d_refsoft_8to24table[psource[b]]);
 				tr = (pix24[0] * light[0]) >> 15; if (tr < 0) tr = 0; else if (tr > 255) tr = 255;
 				tg = (pix24[1] * light[1]) >> 15; if (tg < 0) tg = 0; else if (tg > 255) tg = 255;
 				tb = (pix24[2] * light[2]) >> 15; if (tb < 0) tb = 0; else if (tb > 255) tb = 255;
-				prowdest[b] = palmap2[tr >> 2][tg >> 2][tb >> 2];
+				prowdest[b] = psource[b] == 255 && prgb ? 255 : palmap2[tr >> 2][tg >> 2][tb >> 2];
 				if (prowdest565)
 					prowdest565[b] = (unsigned short)
 						(((tb >> 3) & 0x1f) | (((tg >> 2) & 0x3f) << 5) | (((tr >> 3) & 0x1f) << 11));
@@ -456,6 +462,8 @@ static void R_DrawSurfaceBlockRGB (int shift)
 			}
 
 			psource += sourcetstep;
+			if (prgb)
+				prgb += sourcetstep;
 			lright[0] += lrightstep[0]; lleft[0] += lleftstep[0];
 			lright[1] += lrightstep[1]; lleft[1] += lleftstep[1];
 			lright[2] += lrightstep[2]; lleft[2] += lleftstep[2];
@@ -465,7 +473,11 @@ static void R_DrawSurfaceBlockRGB (int shift)
 		}
 
 		if (psource >= r_sourcemax)
+		{
 			psource -= r_stepback;
+			if (prgb)
+				prgb -= r_stepback;
+		}
 	}
 }
 
@@ -551,10 +563,10 @@ surfcache_t     *D_SCAlloc (int width, int size)
 	surfcache_t             *new;
 	qboolean                wrapped_this_time;
 
-	if ((width < 0) || (width > 256))
+	if ((width < 0) || (width > 2048))
 		ri.Sys_Error (ERR_FATAL,"D_SCAlloc: bad cache width %d\n", width);
 
-	if ((size <= 0) || (size > 0x30000))
+	if ((size <= 0) || (size > 0x30000 && size > sc_size/4))
 		ri.Sys_Error (ERR_FATAL,"D_SCAlloc: bad cache size %d\n", size);
 	
 	size = (int)(size_t)&((surfcache_t *)0)->data[size];
@@ -674,6 +686,24 @@ int D_log2 (int num)
 }
 
 //=============================================================================
+
+/*
+================
+D_FitMipLevel
+
+The level at which a face is drawn: the one asked for, or the first whose
+picture leaves the cache room for others (a face is 256 texels a side in
+Quake II, and up to 2048 in the levels of other games).
+================
+*/
+int D_FitMipLevel (msurface_t *surface, int miplevel)
+{
+	while (miplevel < 3
+		&& (surface->extents[0] >> miplevel) * (surface->extents[1] >> miplevel) * 3 > 0x30000
+		&& (surface->extents[0] >> miplevel) * (surface->extents[1] >> miplevel) * 3 > sc_size/4)
+		miplevel++;
+	return miplevel;
+}
 
 /*
 ================

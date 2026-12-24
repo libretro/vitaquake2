@@ -38,7 +38,7 @@ void CL_RegisterH2Effects (void)
 	int		i;
 
 	memset (h2fx_sprites, 0, sizeof(h2fx_sprites));
-	if (Q_stricmp (Cvar_VariableString ("game"), "base"))
+	if (Q_stricmp (Cvar_VariableString ("game"), "base") || Cvar_VariableValue ("sof"))
 		return;
 
 	for (i=0 ; i<NUM_SPRITES ; i++)

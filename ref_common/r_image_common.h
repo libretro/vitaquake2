@@ -14,6 +14,19 @@ void LoadM8RGBA (char *name, byte **pic, int *width, int *height);
 void LoadM32 (char *name, byte **pic, int *width, int *height);
 qboolean R_IsFlexModel (const void *buf, int len);
 
+/* half the size, in place */
+void R_HalveRGBA (byte *pic, int *width, int *height);
+
+/* is there such a list */
+qboolean R_SkyListed (const char *sky);
+
+/* a sky's six sides as Soldier of Fortune lists them (pics/sky/NAME.txt): the
+ * side's picture; false: it has none */
+qboolean R_SkySideName (const char *sky, int side, char *path, int size);
+
+/* where else a picture of that name may be, the n'th place; false: no more */
+qboolean R_OtherPicName (const char *name, int n, char *path, int size);
+
 /* a palette (768 bytes) and the software renderer's colour map for a
  * game that has no pics/colormap.pcx */
 void R_SynthPalette (byte *pal);

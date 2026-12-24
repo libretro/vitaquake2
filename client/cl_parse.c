@@ -22,6 +22,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include <libretro_file.h>
 
 #include "client.h"
+#include "../game/soldier/sf_models.h"
 
 char *svc_strings[256] =
 {
@@ -307,6 +308,7 @@ void CL_ParseServerData (void)
 // wipe the client_state_t struct
 //
 	CL_ClearState ();
+	cl.sof = Cvar_VariableValue ("sof") != 0;
 	cls.state = ca_connected;
 
 // parse protocol version number
@@ -538,6 +540,11 @@ void CL_ParseConfigString (void)
 	{
 		if (cl.refresh_prepped)
 			CDAudio_Play (atoi(cl.configstrings[CS_CDTRACK]), true);
+	}
+	else if (cl.sof && i > CS_GENERAL && i < CS_GENERAL+SF_MODELS)
+	{
+		if (cl.refresh_prepped)
+			cl.ghoul_draw[i-CS_GENERAL] = re.RegisterModel (cl.configstrings[i]);
 	}
 	else if (i >= CS_MODELS && i < CS_MODELS+MAX_MODELS)
 	{

@@ -20,6 +20,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 // cl_view.c -- player rendering positioning
 
 #include "client.h"
+#include "../game/soldier/sf_models.h"
 
 //=============
 //
@@ -309,6 +310,9 @@ void CL_PrepRefresh (void)
 			Com_Printf ("                                     \r");
 	}
 
+	for (i=1 ; cl.sof && i<SF_MODELS && cl.configstrings[CS_GENERAL+i][0] ; i++)
+		cl.ghoul_draw[i] = re.RegisterModel (cl.configstrings[CS_GENERAL+i]);
+
 	Com_Printf ("images\r", i); 
 	for (i=1 ; i<MAX_IMAGES && cl.configstrings[CS_IMAGES+i][0] ; i++)
 	{
@@ -337,6 +341,7 @@ void CL_PrepRefresh (void)
 
 	// the renderer can now free unneeded stuff
 	re.EndRegistration ();
+	Ghoul_EndLevel ();
 
 	// clear any lines of console text
 	Con_ClearNotify ();

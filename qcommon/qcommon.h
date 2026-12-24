@@ -706,6 +706,15 @@ int		FS_FOpenFile (char *filename, RFILE **file);
 void	FS_FCloseFile (RFILE *f);
 // note: this can't be called from another DLL, due to MS libc issues
 
+/* ghoul.c: Soldier of Fortune's models that are not asked for between the
+ * two are freed */
+void	Ghoul_BeginLevel (void);
+void	Ghoul_EndLevel (void);
+void	Ghoul_Shutdown (void);
+
+/* bsp46.c: a level of Soldier of Fortune's as one of Quake II's */
+byte	*BSP46_Convert (const byte *data, int len, int *outlen);
+
 int		FS_LoadFile (char *path, void **buffer);
 // a null buffer will just return the file length without loading
 // a -1 length is not present

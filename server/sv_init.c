@@ -130,6 +130,12 @@ int SV_ModelIndex (char *name)
 	return SV_FindIndex (name, CS_MODELS, MAX_MODELS, true);
 }
 
+/* a model of Soldier of Fortune's, by the numbers of game/soldier/sf_models.h */
+int SV_GhoulIndex (char *name)
+{
+	return SV_FindIndex (name, CS_GENERAL, 256, true);
+}
+
 int SV_SoundIndex (char *name)
 {
 	return SV_FindIndex (name, CS_SOUNDS, MAX_SOUNDS, true);
@@ -337,6 +343,7 @@ void SV_SpawnServer (char *server, char *spawnpoint, server_state_t serverstate,
 	strcpy (sv.name, server);
 	strcpy (sv.configstrings[CS_NAME], server);
 
+	Ghoul_BeginLevel ();
 	if (serverstate != ss_game)
 	{
 		sv.models[1] = CM_LoadMap ("", false, &checksum);	// no real map

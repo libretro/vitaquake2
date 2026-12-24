@@ -24,6 +24,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 
 #include "r_local.h"
 #include "../ref_common/r_image_common.h"
+#include "../ref_common/r_ghoul.h"
 #include "../qcommon/qcheck.h"
 
 model_t	*loadmodel;
@@ -136,6 +137,21 @@ static model_t *SWR_Mod_ForName (char *name, qboolean crash)
 	}
 	strcpy (mod->name, name);
 	
+	if (GhoulKit_IsName (mod->name))
+	{
+		mod->extradata = Hunk_Begin (sizeof(rghoul_t) + 64);
+		if (!R_GhoulOpen (Hunk_Alloc (sizeof(rghoul_t)), mod->name))
+		{
+			Hunk_End ();
+			Hunk_Free (mod->extradata);
+			memset (mod, 0, sizeof(*mod));
+			return NULL;
+		}
+		mod->extradatasize = Hunk_End ();
+		mod->type = mod_ghoul;
+		return mod;
+	}
+
 	//
 	// load the file
 	//
@@ -648,14 +664,14 @@ void CalcSurfaceExtents (msurface_t *s)
 		s->extents[i] = (bmaxs[i] - bmins[i]) * 16;
 		if (s->extents[i] < 16)
 			s->extents[i] = 16;	// take at least one cache block
-		if ( !(tex->flags & (SURF_WARP|SURF_SKY)) && s->extents[i] > 1024)
+		if ( !(tex->flags & (SURF_WARP|SURF_SKY)) && s->extents[i] > 2048)
 			ri.Sys_Error (ERR_DROP,"Bad surface extents");
 	}
-	/* (a face is lit through blocklights, 2048 samples: 256 texels a side
-	 * as the game's own levels have, and whatever Heretic II's tall walls
-	 * come to) */
+	/* (a face is lit through blocklights: 256 texels a side as the game's
+	 * own levels have, and whatever Heretic II's tall walls and Soldier of
+	 * Fortune's floors come to) */
 	if ( !(tex->flags & (SURF_WARP|SURF_SKY))
-		&& ((s->extents[0] >> 4) + 1) * ((s->extents[1] >> 4) + 1) > 2048)
+		&& ((s->extents[0] >> 4) + 1) * ((s->extents[1] >> 4) + 1) > MAX_BLOCKLIGHTS)
 		ri.Sys_Error (ERR_DROP,"Bad surface extents");
 }
 
@@ -1380,6 +1396,15 @@ struct model_s *SWR_RegisterModel (char *name)
 //PGM
 			mod->numframes = pheader->num_frames;
 //PGM
+		}
+		else if (mod->type == mod_ghoul)
+		{
+			rghoul_t	*r = (rghoul_t *)mod->extradata;
+
+			R_GhoulKeep (r);
+			for (i=0 ; i<r->numimages ; i++)
+				r->images[i] = R_FindImage (r->names[i], it_skin);
+			mod->numframes = r->kit.pieces[0].g->numframes;
 		}
 		else if (mod->type == mod_brush)
 		{

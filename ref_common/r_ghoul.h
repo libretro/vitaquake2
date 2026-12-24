@@ -1,0 +1,43 @@
+#ifndef R_GHOUL_H
+#define R_GHOUL_H
+
+#include "../qcommon/ghoulkit.h"
+
+/* Soldier of Fortune's models, as both renderers hold them: what a model_t's
+ * extradata is when its type is mod_ghoul. */
+
+#define RGHOUL_MATERIALS	96		/* in all of its pieces */
+#define RGHOUL_IMAGES	96
+#define RGHOUL_LIST		16		/* of one material: its skins */
+
+typedef struct
+{
+	ghoulkit_t		kit;
+	float			mins[3], maxs[3];
+	int				firstmat[GHOUL_PIECES], numimages;
+	short			first[RGHOUL_MATERIALS], count[RGHOUL_MATERIALS];	/* a material's */
+	struct image_s	*images[RGHOUL_IMAGES];
+	char			names[RGHOUL_IMAGES][MAX_QPATH];
+} rghoul_t;
+
+/* the model and what its pictures are called; false: there is no such one */
+qboolean R_GhoulOpen (rghoul_t *r, const char *name);
+
+/* it is still used */
+void R_GhoulKeep (const rghoul_t *r);
+
+/* the picture a piece's material wears in a frame, with a skin number;
+ * NULL: none, it has a colour */
+struct image_s *R_GhoulImage (const rghoul_t *r, int piece, int material, int frame, int skin);
+
+/* a piece's corners between two frames, in the model's space, seen from
+ * viewer (there too): the frame it is in itself is returned, and they are
+ * there until the next one is asked for */
+int R_GhoulPose (const rghoul_t *r, int piece, int frame, int oldframe, float backlerp, const float *viewer);
+extern float	r_ghoulxyz[GHOUL_MAX_CORNERS][3];
+extern float	r_ghoulnormal[GHOUL_MAX_CORNERS][3];
+
+/* is a mesh of it to be drawn */
+qboolean R_GhoulSeen (const rghoul_t *r, int piece, int mesh, int frame);
+
+#endif

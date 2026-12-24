@@ -1662,6 +1662,7 @@ void Qcommon_Shutdown (void)
 {
 	FS_Shutdown ();
 	CM_Shutdown ();
+	Ghoul_Shutdown ();
 	Cmd_Shutdown ();
 	Cvar_Shutdown ();
 	Key_Shutdown ();

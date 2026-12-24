@@ -1017,6 +1017,7 @@ void D_SolidSurf (surf_t *s)
 #endif
 
 // FIXME: make this passed in to D_CacheSurface
+	miplevel = D_FitMipLevel (pface, miplevel);
 	pcurrentcache = D_CacheSurface (pface, miplevel);
 
 	cacheblock = (pixel_t *)pcurrentcache->data;

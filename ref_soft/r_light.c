@@ -272,7 +272,7 @@ void SWR_LightPoint (vec3_t p, vec3_t color)
 /*=================================================================== */
 
 
-unsigned		blocklights[2048*3];	/* RGB-wide: mono path uses the first size entries, colored uses size*3 */
+unsigned		blocklights[MAX_BLOCKLIGHTS*3];	/* RGB-wide: mono path uses the first size entries, colored uses size*3 */
 
 /* Inverse-palette colour cube: maps a 6-6-6 (RGB>>2) lit colour back to the
  * nearest palette index, so the colored-lighting path can fold an RGB

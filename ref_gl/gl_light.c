@@ -368,7 +368,8 @@ void R_LightPoint (vec3_t p, vec3_t color)
 
 /*=================================================================== */
 
-static float s_blocklights[34*34*3];
+/* (a page of light samples: no face has more) */
+static float s_blocklights[128*128*3];
 /*
 ===============
 R_AddDynamicLights
@@ -487,7 +488,7 @@ void R_BuildLightMap (msurface_t *surf, byte *dest, int stride)
    smax = (surf->extents[0]>>4)+1;
    tmax = (surf->extents[1]>>4)+1;
    size = smax*tmax;
-   if (size > (sizeof(s_blocklights)>>4) )
+   if (size > (int)(sizeof(s_blocklights) / sizeof(s_blocklights[0]) / 3))
       ri.Sys_Error (ERR_DROP, "Bad s_blocklights size");
 
    /* set to full bright if no light data */

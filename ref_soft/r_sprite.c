@@ -67,6 +67,7 @@ void R_DrawSprite (void)
 	 * been found) */
 	skin = refsoft_currentmodel->skins[refsoft_currententity->frame];
 	r_polydesc.pixels       = skin->pixels[0];
+	r_polydesc.pixels565    = NULL;
 	r_polydesc.pixel_width  = skin->width;
 	r_polydesc.pixel_height = skin->height;
 	r_polydesc.dist         = 0;

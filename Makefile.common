@@ -69,6 +69,9 @@ CLIENT = \
 
 QCOMMON = \
 	$(CORE_DIR)/qcommon/cmd.c \
+	$(CORE_DIR)/qcommon/bsp46.c \
+	$(CORE_DIR)/qcommon/ghoul.c \
+	$(CORE_DIR)/qcommon/ghoulkit.c \
 	$(CORE_DIR)/qcommon/cmodel.c \
 	$(CORE_DIR)/qcommon/common.c \
 	$(CORE_DIR)/qcommon/crc.c \
@@ -121,6 +124,7 @@ REFGL = \
 
 REFCOMMON = \
 	$(CORE_DIR)/ref_common/r_alias_common.c \
+	$(CORE_DIR)/ref_common/r_ghoul.c \
 	$(CORE_DIR)/ref_common/r_image_common.c
 
 # ref_gl on Vulkan, Direct3D 9, 11 and 12, and deko3d (ref_gl/rhi): each file is
@@ -171,7 +175,7 @@ ifeq ($(HAVE_REF_GL),1)
 endif
 
 BASEQ2_DIRS = \
-	game game/heretic2 game/savegame game/player game/monster/berserker game/monster/boss2 game/monster/boss3 game/monster/brain \
+	game game/heretic2 game/soldier game/savegame game/player game/monster/berserker game/monster/boss2 game/monster/boss3 game/monster/brain \
 	game/monster/chick game/monster/flipper game/monster/float game/monster/flyer game/monster/gladiator game/monster/gunner \
 	game/monster/hover game/monster/infantry game/monster/insane game/monster/medic game/monster/misc game/monster/mutant \
 	game/monster/parasite game/monster/soldier game/monster/supertank game/monster/tank game/shared

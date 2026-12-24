@@ -534,8 +534,9 @@ void R_RenderFace (msurface_t *fa, int clipflags)
 	clipplane_t	*pclip;
 
 	// translucent surfaces are not drawn by the edge renderer
-	if (fa->texinfo->flags & (SURF_TRANS33|SURF_TRANS66))
+	if (fa->texinfo->flags & SURF_SEEN_THROUGH)
 	{
+		fa->alphaentity = insubmodel ? refsoft_currententity : NULL;
 		fa->nextalphasurface = r_alpha_surfaces;
 		r_alpha_surfaces = fa;
 		return;
@@ -744,8 +745,9 @@ void R_RenderBmodelFace (bedge_t *pedges, msurface_t *psurf)
 	static medge_t		tedge;
 	clipplane_t	*pclip;
 
-	if (psurf->texinfo->flags & (SURF_TRANS33|SURF_TRANS66))
+	if (psurf->texinfo->flags & SURF_SEEN_THROUGH)
 	{
+		psurf->alphaentity = insubmodel ? refsoft_currententity : NULL;
 		psurf->nextalphasurface = r_alpha_surfaces;
 		r_alpha_surfaces = psurf;
 		return;

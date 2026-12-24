@@ -1068,15 +1068,19 @@ int Draw_GetPalette (void)
 	int		r, g, b;
 	unsigned	v;
 	byte	*pic, *pal;
-	int		width, height;
+	int		width = 0, height = 0;
 
 	/* get the palette */
 
 	pic = pal = NULL;
 	if (ri.FS_LoadFile ("pics/colormap.pcx", NULL) >= 0)
 		LoadPCX ("pics/colormap.pcx", &pic, &pal, &width, &height);
-	else if ((pal = (byte *)malloc (768)) != NULL)
-		R_SynthPalette (pal);	/* (Heretic II has none: one is made) */
+	/* (Heretic II has none and Soldier of Fortune another kind: one is
+	 * made) */
+	if (width < 256 && !pal)
+		pal = (byte *)malloc (768);
+	if (width < 256 && pal)
+		R_SynthPalette (pal);
 	if (!pal)
 		ri.Sys_Error (ERR_FATAL, "Couldn't load pics/colormap.pcx");
 

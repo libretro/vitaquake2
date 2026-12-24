@@ -23,6 +23,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 ** use a real variable to control lerping
 */
 #include "r_local.h"
+#include "../ref_common/r_ghoul.h"
 
 #define LIGHT_MIN	5		/* lowest light value we'll allow, to avoid the
 							    *  need for inner-loop light clamping */
@@ -717,6 +718,175 @@ void R_AliasSetUpLerpData( dmdl_t *pmdl, float backlerp )
 
 /*
 ================
+R_AliasDrawGhoul
+
+A piece of a Soldier of Fortune model between two frames: each mesh that
+is there in this one, in each of the pictures it wears. What has no picture
+has the palette's colour nearest its own.
+================
+*/
+static void R_AliasDrawGhoulPiece (const rghoul_t *r, int piece)
+{
+	extern void	(*d_pdrawspans)(void *);
+	extern void R_PolysetDrawSpans8_Opaque( void * );
+	extern void R_PolysetDrawSpans8_33( void * );
+	extern void R_PolysetDrawSpans8_66( void * );
+	static finalvert_t	verts[GHOUL_MAX_CORNERS];
+	static byte		plain[64*64];
+	const ghoul_t	*g = r->kit.pieces[piece].g;
+	finalvert_t		*fv, *p[3];
+	vec3_t			delta, move, viewer;
+	int				frame, i, j, n;
+	qboolean		left = (refsoft_currententity->flags & RF_WEAPONMODEL) && r_refsoft_lefthand->value == 1.0F;
+	float			alpha = (refsoft_currententity->flags & RF_TRANSLUCENT) ? refsoft_currententity->alpha : 1.0f;
+
+	VectorSubtract (r_refsoft_origin, refsoft_currententity->origin, delta);
+	viewer[0] = DotProduct (delta, s_alias_forward);
+	viewer[1] = -DotProduct (delta, s_alias_right);
+	viewer[2] = DotProduct (delta, s_alias_up);
+	frame = R_GhoulPose (r, piece, refsoft_currententity->frame, refsoft_currententity->oldframe,
+		refsoft_currententity->backlerp, viewer);
+	VectorSubtract (refsoft_currententity->oldorigin, refsoft_currententity->origin, delta);
+	move[0] = DotProduct (delta, s_alias_forward) * refsoft_currententity->backlerp;
+	move[1] = -DotProduct (delta, s_alias_right) * refsoft_currententity->backlerp;
+	move[2] = DotProduct (delta, s_alias_up) * refsoft_currententity->backlerp;
+	for (i=0, fv=verts ; i<g->numcorners ; i++, fv++)
+	{
+		vec3_t	v;
+		float	lightcos = DotProduct (r_ghoulnormal[i], r_plightvec);
+
+		VectorAdd (r_ghoulxyz[i], move, v);
+		for (j=0 ; j<3 ; j++)
+			fv->xyz[j] = DotProduct (v, aliastransform[j]) + aliastransform[j][3];
+		fv->flags = 0;
+		fv->l = r_ambientlight;
+		if (lightcos < 0)
+		{
+			fv->l += (int)(r_shadelight * lightcos);
+			if (fv->l < 0)
+				fv->l = 0;
+		}
+		if (fv->xyz[2] < ALIAS_Z_CLIP_PLANE)
+			fv->flags |= ALIAS_Z_CLIP;
+		else
+			R_AliasProjectAndClipTestFinalVert (fv);
+	}
+
+	for (i=0 ; i<g->numsurfs ; i++)
+	{
+		const ghoulsurf_t		*s = &g->surfs[i];
+		const ghoulmat_t		*m = &g->mats[s->material];
+		const unsigned short	*index = g->indexes + s->firstindex;
+		image_t					*image;
+		float					a = alpha * m->opacity;
+
+		if (!R_GhoulSeen (r, piece, s->mesh, frame) || a < 0.05f)
+			continue;
+		image = R_GhoulImage (r, piece, s->material, frame, refsoft_currententity->skinnum);
+		if (image)
+		{
+			r_affinetridesc.pskin = image->pixels[0];
+			r_affinetridesc.skinwidth = image->width;
+			r_affinetridesc.skinheight = image->height;
+		}
+		else
+		{
+			byte	color[3];
+
+			for (j=0 ; j<3 ; j++)
+				color[j] = (byte)(m->color[j] < 0 ? 0 : m->color[j] > 1 ? 255 : m->color[j]*255);
+			memset (plain, R_ColorFor (color), sizeof(plain));
+			r_affinetridesc.pskin = plain;
+			r_affinetridesc.skinwidth = r_affinetridesc.skinheight = 64;
+		}
+		R_PolysetUpdateTables ();
+		if (m->additive && a > 0.5f)
+			a = 0.5f;
+		d_pdrawspans = a > 0.66f ? R_PolysetDrawSpans8_Opaque : a > 0.33f ? R_PolysetDrawSpans8_66 : R_PolysetDrawSpans8_33;
+
+		for (n=0 ; n<s->numindexes ; n+=3, index+=3)
+		{
+			float	uv[3][2], low;
+
+			for (j=0 ; j<3 ; j++)
+			{
+				p[j] = &verts[index[j]];
+				Ghoul_CornerUV (g, index[j], uv[j]);
+			}
+			if (p[0]->flags & p[1]->flags & p[2]->flags)
+				continue;
+			/* (a picture that is laid out more than once is drawn from
+			 * where the triangle begins on it) */
+			for (j=0 ; j<2 ; j++)
+			{
+				float	size = (float)(j ? r_affinetridesc.skinheight : r_affinetridesc.skinwidth);
+				int		k;
+
+				low = uv[0][j];
+				if (uv[1][j] < low)
+					low = uv[1][j];
+				if (uv[2][j] < low)
+					low = uv[2][j];
+				low = (float)floor (low + 0.001f);
+				for (k=0 ; k<3 ; k++)
+				{
+					float	at = (uv[k][j] - low)*size;
+
+					if (!(at > 0))
+						at = 0;
+					if (at > size - 1)
+						at = size - 1;
+					if (j)
+						p[k]->t = (int)(at*65536);
+					else
+						p[k]->s = (int)(at*65536);
+				}
+			}
+			for (j=0 ; j<=(m->twosided ? 1 : 0) ; j++)
+			{
+				finalvert_t	*a0 = p[(left ^ j) ? 2 : 0], *a2 = p[(left ^ j) ? 0 : 2];
+
+				if (!(p[0]->flags | p[1]->flags | p[2]->flags))
+				{
+					aliastriangleparms.a = a0;
+					aliastriangleparms.b = p[1];
+					aliastriangleparms.c = a2;
+					R_DrawTriangle ();
+				}
+				else
+					R_AliasClipTriangle (a0, p[1], a2);
+			}
+		}
+	}
+}
+
+static void R_AliasDrawGhoul (const rghoul_t *r)
+{
+	static daliasframe_t	box;
+	int		i;
+
+	for (i=0 ; i<3 ; i++)
+	{
+		box.translate[i] = r->mins[i];
+		box.scale[i] = (r->maxs[i] - r->mins[i]) / 255;
+	}
+	r_thisframe = r_lastframe = &box;
+	R_AliasSetUpTransform ();
+	if (R_AliasCheckBBox () == BBOX_TRIVIAL_REJECT)
+		return;
+	r_amodels_drawn++;
+	R_AliasSetupLighting ();
+	iractive = (r_refsoft_newrefdef.rdflags & RDF_IRGOGGLES && refsoft_currententity->flags & RF_IR_VISIBLE);
+	if (refsoft_currententity->flags & RF_DEPTHHACK)
+		s_ziscale = (float)0x8000 * (float)0x10000 * 3.0;
+	else
+		s_ziscale = (float)0x8000 * (float)0x10000;
+	for (i=0 ; i<r->kit.numpieces ; i++)
+		R_AliasDrawGhoulPiece (r, i);
+}
+
+/*
+================
 R_AliasDrawModel
 ================
 */
@@ -740,6 +910,14 @@ void R_AliasDrawModel (void)
 			aliasxscale = -aliasxscale;
 		else if ( r_refsoft_lefthand->value == 2.0F )
 			return;
+	}
+
+	if (refsoft_currentmodel->type == mod_ghoul)
+	{
+		R_AliasDrawGhoul ((rghoul_t *)refsoft_currentmodel->extradata);
+		if ((refsoft_currententity->flags & RF_WEAPONMODEL) && r_refsoft_lefthand->value == 1.0F)
+			aliasxscale = -aliasxscale;
+		return;
 	}
 
 	/*

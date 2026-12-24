@@ -117,6 +117,7 @@ typedef struct msurface_s
 	byte		*samples_rgb;	// 24bit RGB lightmap, for colored lighting
 
 	struct msurface_s *nextalphasurface;
+	struct entity_s	*alphaentity;	/* whose it is, in that chain */
 } msurface_t;
 
 
@@ -167,7 +168,7 @@ typedef struct mleaf_s
 // Whole model
 //
 
-typedef enum {mod_bad, mod_brush, mod_sprite, mod_alias } modtype_t;
+typedef enum {mod_bad, mod_brush, mod_sprite, mod_alias, mod_ghoul } modtype_t;
 
 typedef struct model_s
 {

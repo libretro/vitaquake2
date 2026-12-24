@@ -27,6 +27,7 @@ typedef struct
 #define RF_NOSHADOW 8192 /* don't draw a shadow */
 
 #include "gl_local.h"
+#include "../ref_common/r_ghoul.h"
 
 /*
 =============================================================
@@ -335,6 +336,15 @@ static qboolean R_CullAliasModel( vec3_t bbox[8], entity_t *e )
 	vec3_t angles;
 	dmdl_t      *paliashdr = (dmdl_t *)currentmodel->extradata;
 
+	if (currentmodel->type == mod_ghoul)
+	{
+		const rghoul_t	*r = (rghoul_t *)currentmodel->extradata;
+
+		VectorCopy (r->mins, mins);
+		VectorCopy (r->maxs, maxs);
+		goto boxed;
+	}
+
 	if ( ( e->frame >= paliashdr->num_frames ) || ( e->frame < 0 ) )
 	{
 		ri.Con_Printf (PRINT_ALL, "R_CullAliasModel %s: no such frame %d\n", 
@@ -389,6 +399,7 @@ static qboolean R_CullAliasModel( vec3_t bbox[8], entity_t *e )
 		}
 	}
 
+boxed:
 	/*
 	** compute a full bounding box
 	*/
@@ -459,6 +470,118 @@ static qboolean R_CullAliasModel( vec3_t bbox[8], entity_t *e )
 
 		return false;
 	}
+}
+
+/*
+=================
+GL_DrawGhoul
+
+A piece of a Soldier of Fortune model between two frames: each mesh that
+is there in this one, in each of the pictures it wears.
+=================
+*/
+static void GL_DrawGhoul (const rghoul_t *r, int piece, float backlerp)
+{
+	const ghoul_t		*g = r->kit.pieces[piece].g;
+	vec3_t				move, delta, viewer, vectors[3];
+	int					frame, i, j, n, bound = -1;
+	float				alpha = (currententity->flags & RF_TRANSLUCENT) ? currententity->alpha : 1.0f;
+
+	AngleVectors (currententity->angles, vectors[0], vectors[1], vectors[2]);
+	VectorSubtract (r_newrefdef.vieworg, currententity->origin, delta);
+	viewer[0] = DotProduct (delta, vectors[0]);
+	viewer[1] = -DotProduct (delta, vectors[1]);
+	viewer[2] = DotProduct (delta, vectors[2]);
+	frame = R_GhoulPose (r, piece, currententity->frame, currententity->oldframe, backlerp, viewer);
+	VectorSubtract (currententity->oldorigin, currententity->origin, delta);
+	move[0] = DotProduct (delta, vectors[0]) * backlerp;
+	move[1] = -DotProduct (delta, vectors[1]) * backlerp;
+	move[2] = DotProduct (delta, vectors[2]) * backlerp;
+
+	qglEnableClientState (GL_COLOR_ARRAY);
+	for (i=0 ; i<g->numsurfs ; i++)
+	{
+		const ghoulsurf_t		*s = &g->surfs[i];
+		const ghoulmat_t		*m = &g->mats[s->material];
+		const unsigned short	*index = g->indexes + s->firstindex;
+		image_t					*image;
+		vec3_t					light;
+		float					a = alpha * m->opacity;
+		qboolean				blend;
+
+		if (!R_GhoulSeen (r, piece, s->mesh, frame) || a <= 0)
+			continue;
+		image = R_GhoulImage (r, piece, s->material, frame, currententity->skinnum);
+		for (j=0 ; j<3 ; j++)
+		{
+			light[j] = shadelight[j] + m->glow;
+			if (!image)
+				light[j] *= m->color[j];
+		}
+		if (!image)
+			qglDisableClientState (GL_TEXTURE_COORD_ARRAY);
+		else if (image->texnum != bound)
+		{
+			bound = image->texnum;
+			GL_Bind (bound);
+		}
+		blend = m->additive || a < 1 || (m->alpha && image);
+		if (blend)
+			qglEnable (GL_BLEND);
+		if (m->additive)
+		{
+			qglBlendFunc (GL_ONE, GL_ONE);
+			qglDepthMask (GL_FALSE);
+		}
+		if (m->twosided)
+			qglDisable (GL_CULL_FACE);
+
+		for (n=s->numindexes ; n>0 ; )
+		{
+			/* (as many as GL_DrawPolygon has indexes for) */
+			int		count = n > 4095 ? 4095 : n;
+			float	*pos = gVertexBuffer, *color = gColorBuffer, *tex = gTexCoordBuffer;
+
+			n -= count;
+			for (j=0 ; j<count ; j++)
+			{
+				int		c = *index++;
+				float	l = DotProduct (r_ghoulnormal[c], shadevector);
+
+				l = l < 0 ? 1 + l*0.3f : 1 + l;
+				*gVertexBuffer++ = r_ghoulxyz[c][0] + move[0];
+				*gVertexBuffer++ = r_ghoulxyz[c][1] + move[1];
+				*gVertexBuffer++ = r_ghoulxyz[c][2] + move[2];
+				*gColorBuffer++ = l*light[0];
+				*gColorBuffer++ = l*light[1];
+				*gColorBuffer++ = l*light[2];
+				*gColorBuffer++ = a;
+				if (image)
+				{
+					Ghoul_CornerUV (g, c, gTexCoordBuffer);
+					gTexCoordBuffer += 2;
+				}
+			}
+			glVertexAttribPointerMapped (0, pos);
+			if (image)
+				glVertexAttribPointerMapped (1, tex);
+			glVertexAttribPointerMapped (2, color);
+			GL_DrawPolygon (GL_TRIANGLES, count);
+		}
+
+		if (m->twosided)
+			qglEnable (GL_CULL_FACE);
+		if (m->additive)
+		{
+			qglBlendFunc (GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+			qglDepthMask (GL_TRUE);
+		}
+		if (blend && !(currententity->flags & RF_TRANSLUCENT))
+			qglDisable (GL_BLEND);
+		if (!image)
+			qglEnableClientState (GL_TEXTURE_COORD_ARRAY);
+	}
+	qglDisableClientState (GL_COLOR_ARRAY);
 }
 
 /*
@@ -683,7 +806,9 @@ void R_DrawAliasModel (entity_t *e)
 	e->angles[PITCH] = -e->angles[PITCH];	/* sigh. */
 
 	/* select skin */
-	if (currententity->skin)
+	if (currentmodel->type == mod_ghoul)
+		skin = NULL;	/* (each of its meshes has its own) */
+	else if (currententity->skin)
 		skin = currententity->skin;	/* custom player skin */
 	else
 	{
@@ -698,7 +823,8 @@ void R_DrawAliasModel (entity_t *e)
 	}
 	if (!skin)
 		skin = r_notexture;	/* fallback... */
-	GL_Bind(skin->texnum);
+	if (currentmodel->type != mod_ghoul)
+		GL_Bind(skin->texnum);
 
 	/* draw it */
 
@@ -710,6 +836,17 @@ void R_DrawAliasModel (entity_t *e)
 		qglEnable (GL_BLEND);
 	}
 
+
+	if ( !r_refgl_lerpmodels->value )
+		currententity->backlerp = 0;
+	if (currentmodel->type == mod_ghoul)
+	{
+		const rghoul_t	*r = (rghoul_t *)currentmodel->extradata;
+
+		for (i=0 ; i<r->kit.numpieces ; i++)
+			GL_DrawGhoul (r, i, currententity->backlerp);
+		goto drawn;
+	}
 
 	if ( (currententity->frame >= paliashdr->num_frames) 
 		|| (currententity->frame < 0) )
@@ -729,10 +866,9 @@ void R_DrawAliasModel (entity_t *e)
 		currententity->oldframe = 0;
 	}
 
-	if ( !r_refgl_lerpmodels->value )
-		currententity->backlerp = 0;
 	GL_DrawAliasFrameLerp (paliashdr, currententity->backlerp);
 
+drawn:
 	GL_TexEnv( GL_REPLACE );
 	/*->glShadeModel (GL_FLAT); */
 
@@ -754,7 +890,7 @@ void R_DrawAliasModel (entity_t *e)
 	if (currententity->flags & RF_DEPTHHACK)
 		qglDepthRange (gldepthmin, gldepthmax);
 
-	if (gl_shadows->value && !(currententity->flags & (RF_TRANSLUCENT | RF_WEAPONMODEL | RF_NOSHADOW)))
+	if (gl_shadows->value && currentmodel->type != mod_ghoul && !(currententity->flags & (RF_TRANSLUCENT | RF_WEAPONMODEL | RF_NOSHADOW)))
 	{
 		qglPushMatrix ();
 

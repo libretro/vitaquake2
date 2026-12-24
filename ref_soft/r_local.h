@@ -68,6 +68,8 @@ typedef struct image_s
 	qboolean        transparent;    // true if any 255 pixels in image
 	int             registration_sequence;  // 0 = free
 	byte		*pixels[4];				// mip levels
+	unsigned	*rgb;					/* a wall that has colours of its own: they,
+										 * as pixels[0] and on is laid out */
 } image_t;
 
 
@@ -171,7 +173,7 @@ extern oldrefdef_t      r_refdef;
 #define WARP_WIDTH              320
 #define WARP_HEIGHT             240
 
-#define MAX_LBM_HEIGHT  480
+#define MAX_LBM_HEIGHT  512	/* (Soldier of Fortune has skins as tall) */
 
 
 #define PARTICLE_Z_CLIP 8.0
@@ -205,6 +207,9 @@ extern oldrefdef_t      r_refdef;
 #define ALIAS_XY_CLIP_MASK                      0x000F
 
 #define SURFCACHE_SIZE_AT_320X240    1024*768
+
+/* light samples a face may have (Soldier of Fortune's largest: 11025) */
+#define MAX_BLOCKLIGHTS		16384
 
 #define BMODEL_FULLY_CLIPPED    0x10 // value returned by R_BmodelCheckBBox ()
 									 //  if bbox is trivially rejected
@@ -384,6 +389,7 @@ typedef struct
 	int                     nump;
 	emitpoint_t     *pverts;
 	byte            *pixels;                        // image
+	unsigned short			*pixels565;		/* (a wall's true colours, as pixels are, or NULL) */
 	int                     pixel_width;            // image width
 	int         pixel_height;       // image height
 	vec3_t          vup, vright, vpn;       // in worldspace, for plane eq
@@ -490,6 +496,8 @@ void D_DrawZSpans (espan_t *pspans);
 void Turbulent8 (espan_t *pspan);
 void NonTurbulent8 (espan_t *pspan);	//PGM
 
+byte            R_ColorFor (const byte *rgb);	/* the palette's nearest */
+int             D_FitMipLevel (msurface_t *surface, int miplevel);
 surfcache_t     *D_CacheSurface (msurface_t *surface, int miplevel);
 
 extern int      d_vrectx, d_vrecty, d_vrectright_particle, d_vrectbottom_particle;

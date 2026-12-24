@@ -1124,6 +1124,25 @@ void SCR_ExecuteLayoutString (char *s)
 			continue;
 		}
 
+		if (!strcmp(token, "gauge"))
+		{	/* Soldier of Fortune's health: a stat's hundredth parts of a
+			 * bar as wide and as high as is said */
+			int		high;
+
+			token = COM_Parse (&s);
+			value = cl.frame.playerstate.stats[atoi(token) & (MAX_STATS - 1)];
+			value = (value < 0) ? 0 : (value > 100) ? 100 : value;
+			token = COM_Parse (&s);
+			width = atoi(token);
+			token = COM_Parse (&s);
+			high = atoi(token);
+			SCR_AddDirtyPoint (x, y);
+			SCR_AddDirtyPoint (x+(width-1)*scale, y+(high-1)*scale);
+			if (value)
+				re.DrawFill (x, y, width*value/100*scale, high*scale, 0x90);
+			continue;
+		}
+
 		if (!strcmp(token, "num"))
 		{	// draw a number
 			token = COM_Parse (&s);

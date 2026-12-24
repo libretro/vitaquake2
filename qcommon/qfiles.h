@@ -374,6 +374,8 @@ typedef struct
 #define	SURF_TRANS66	0x20
 #define	SURF_FLOWING	0x40	// scroll towards angle
 #define	SURF_NODRAW		0x80	// don't bother referencing the texture
+#define	SURF_CUTOUT		0x40000000	/* (bsp46.c gives it) what its picture leaves out is seen through */
+#define	SURF_SEEN_THROUGH	(SURF_TRANS33|SURF_TRANS66|SURF_CUTOUT)
 #define	SURF_TALL_WALL	0x400	/* Heretic II: a face of any size, with no light samples of its own */
 
 

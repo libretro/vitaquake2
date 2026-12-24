@@ -28,6 +28,14 @@
 
 /* What the two files under test take from the rest of the core */
 refimport_t ri;
+void Com_sprintf (char *dest, int size, char *fmt, ...)
+{
+   va_list args;
+
+   va_start(args, fmt);
+   vsnprintf(dest, size, fmt, args);
+   va_end(args);
+}
 char        g_music_dir[1024];
 bool        cdaudio_enabled   = true;
 int         audio_sample_rate = 44100;

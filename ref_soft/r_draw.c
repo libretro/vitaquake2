@@ -21,6 +21,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 /* draw.c */
 
 #include "r_local.h"
+#include "../ref_common/r_image_common.h"
 
 
 static image_t		*rsoft_draw_chars;				// 8*8 graphic characters
@@ -43,18 +44,10 @@ image_t *SWR_Draw_FindPic (char *name)
 		image = R_FindImage (fullname, it_pic);
 		if (!image)
 		{
-			/* (Heretic II's pictures: an .m32 or .m8, in pics or one of
-			 * its three directories) */
-			static const char	*dirs[] = { "", "misc/", "menu/", "icons/" };
-			static const char	*exts[] = { "m32", "m8" };
-			int		d, e;
+			int		n;
 
-			for (d = 0; d < 4 && !image; d++)
-				for (e = 0; e < 2 && !image; e++)
-				{
-					Com_sprintf (fullname, sizeof(fullname), "pics/%s%s.%s", dirs[d], name, exts[e]);
-					image = R_FindImage (fullname, it_pic);
-				}
+			for (n = 0 ; !image && R_OtherPicName (name, n, fullname, sizeof(fullname)) ; n++)
+				image = R_FindImage (fullname, it_pic);
 		}
 	}
 	else

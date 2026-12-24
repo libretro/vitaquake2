@@ -1098,6 +1098,15 @@ struct edict_s
 };
 
 /* heretic2/: Heretic II's own, when the game's directory is its "base" */
+/* (Soldier of Fortune's: game/soldier) */
+extern qboolean sof_active;
+extern const char *sf_statusbar;
+void SF_Init(void);
+void SF_StartKit(gclient_t *client);
+qboolean SF_Spawn(edict_t *ent);
+qboolean SF_SpawnProp(edict_t *ent);
+void SF_SetModel(edict_t *ent, const char *name);
+
 extern qboolean h2_active;
 void H2_Init(void);
 void H2_SetClientFrame(edict_t *ent);

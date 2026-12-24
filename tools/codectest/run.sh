@@ -26,6 +26,9 @@ ${CC:-cc} -O2 -g $CFLAGS -D__LIBRETRO__ $INC tools/codectest/polytest.c -o "$T/p
 # (...and what its models are drawn with: skintest.c)
 ${CC:-cc} -O2 -g $CFLAGS -D__LIBRETRO__ $INC tools/codectest/skintest.c -o "$T/skintest" -lm
 "$T/skintest"
+# (...and Soldier of Fortune's models and levels: ghoultest.c)
+${CC:-cc} -O2 -g $CFLAGS -D__LIBRETRO__ $INC tools/codectest/ghoultest.c qcommon/ghoul.c qcommon/bsp46.c -o "$T/ghoultest" -lm
+"$T/ghoultest"
 
 MINGW=${MINGW:-x86_64-w64-mingw32-gcc}
 WINE=${WINE:-}

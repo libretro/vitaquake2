@@ -1,0 +1,223 @@
+/* What the renderers share of Soldier of Fortune's models: which pictures
+ * one wears. */
+
+#include "r_image_common.h"
+#include "r_ghoul.h"
+
+extern refimport_t ri;
+
+float	r_ghoulxyz[GHOUL_MAX_CORNERS][3];
+float	r_ghoulnormal[GHOUL_MAX_CORNERS][3];
+
+/*
+=================
+R_GhoulList
+
+A material's pictures: the lines of the .ifl of its name, beside the model
+or in ghoul/comskin, or the .tga of that name.
+=================
+*/
+static int R_GhoulList (const char *dir, const char *texture, char (*names)[MAX_QPATH], int max)
+{
+	const char	*dirs[2];
+	char		path[MAX_QPATH], line[MAX_QPATH];
+	byte		*text;
+	int			d, len, i, n, count = 0;
+
+	dirs[0] = dir;
+	dirs[1] = "ghoul/comskin/";
+	for (d=0 ; d<2 && max>0 ; d++)
+	{
+		Com_sprintf (path, sizeof(path), "%s%s.ifl", dirs[d], texture);
+		len = ri.FS_LoadFile (path, (void **)&text);
+		if (text)
+		{
+			for (i=n=0 ; i<=len && count<max && count<RGHOUL_LIST ; i++)
+			{
+				if (i<len && text[i] > ' ')
+				{
+					if (n < (int)sizeof(line) - 1)
+						line[n++] = text[i];
+					continue;
+				}
+				line[n] = 0;
+				if (n)
+					Com_sprintf (names[count++], MAX_QPATH, "%s%s", dirs[d], line);
+				n = 0;
+			}
+			ri.FS_FreeFile (text);
+			if (count)
+				return count;
+		}
+		Com_sprintf (path, sizeof(path), "%s%s.tga", dirs[d], texture);
+		if (ri.FS_LoadFile (path, NULL) >= 0)
+		{
+			strcpy (names[0], path);
+			return 1;
+		}
+	}
+	return 0;
+}
+
+qboolean R_GhoulOpen (rghoul_t *r, const char *name)
+{
+	char		dir[MAX_QPATH], *slash;
+	const char	*texture;
+	int			i, j, k, m = 0;
+
+	memset (r, 0, sizeof(*r));
+	if (!GhoulKit_Open (&r->kit, name))
+		return false;
+	VectorSet (r->mins, 99999, 99999, 99999);
+	VectorSet (r->maxs, -99999, -99999, -99999);
+	for (i=0 ; i<r->kit.numpieces ; i++)
+	{
+		const ghoul_t	*g = r->kit.pieces[i].g;
+
+		Com_sprintf (dir, sizeof(dir), "%s", g->name);
+		slash = strrchr (dir, '/');
+		slash[1] = 0;
+		r->firstmat[i] = m;
+		for (j=0 ; j<g->nummats && m<RGHOUL_MATERIALS ; j++, m++)
+		{
+			r->first[m] = r->numimages;
+			texture = g->mats[j].texture;
+			for (k=0 ; k<r->kit.numskins ; k++)
+				if (!i && !Q_stricmp (r->kit.skins[k][0], (char *)g->mats[j].name))
+					texture = r->kit.skins[k][1];
+			if (texture[0])
+				r->count[m] = R_GhoulList (dir, texture, r->names + r->numimages, RGHOUL_IMAGES - r->numimages);
+			r->numimages += r->count[m];
+		}
+
+		GhoulKit_AddBox (&r->kit, i, r->mins, r->maxs);
+	}
+	return true;
+}
+
+void R_GhoulKeep (const rghoul_t *r)
+{
+	int		i;
+
+	for (i=0 ; i<r->kit.numpieces ; i++)
+		Ghoul_Load (r->kit.pieces[i].g->name);
+}
+
+struct image_s *R_GhoulImage (const rghoul_t *r, int piece, int material, int frame, int skin)
+{
+	const ghoulmat_t	*m = &r->kit.pieces[piece].g->mats[material];
+	int					i;
+
+	material += r->firstmat[piece];
+	if (material >= RGHOUL_MATERIALS || !r->count[material])
+		return NULL;
+	i = m->images ? m->images[frame] : m->image;
+	i += skin;
+	if (i < 0 || i >= r->count[material])
+		i = 0;
+	return r->images[r->first[material] + i];
+}
+
+qboolean R_GhoulSeen (const rghoul_t *r, int piece, int mesh, int frame)
+{
+	const ghoul_t	*g = r->kit.pieces[piece].g;
+
+	if (!piece && mesh < (int)sizeof(r->kit.off)*8 && (r->kit.off[mesh >> 3] & (1 << (mesh & 7))))
+		return false;
+	return Ghoul_Seen (g, &g->meshes[mesh], frame);
+}
+
+/*
+=================
+R_GhoulSprite
+
+A mesh that is a picture of light turns to who looks at it: about its
+upright, or leaning as well.
+=================
+*/
+static void R_GhoulSprite (const ghoul_t *g, const ghoulsurf_t *s, int frame, const float *viewer)
+{
+	static byte			done[GHOUL_MAX_CORNERS];
+	const ghoulnode_t	*node = &g->meshes[s->mesh];
+	float				m[4][3], to[3], across[3], up[3], p[3];
+	int					i, j, c;
+
+	Ghoul_NodeMatrix (g, node, frame, m);
+	VectorSubtract (viewer, m[3], to);
+	if (node->sprite < 2)
+	{
+		VectorCopy (m[1], up);
+		p[0] = DotProduct (to, up);
+		VectorMA (to, -p[0], up, to);
+	}
+	if (VectorNormalize (to) < 0.01f)
+		return;
+	if (node->sprite >= 2)
+	{
+		VectorSet (up, 0, 0, 1);
+		if (to[2] > 0.98f || to[2] < -0.98f)
+			VectorSet (up, 1, 0, 0);
+	}
+	CrossProduct (up, to, across);
+	VectorNormalize (across);
+	CrossProduct (to, across, up);
+	for (i=0 ; i<s->numindexes ; i++)
+		done[g->indexes[s->firstindex + i]] = 0;
+	for (i=0 ; i<s->numindexes ; i++)
+	{
+		c = g->indexes[s->firstindex + i];
+		if (done[c])
+			continue;
+		done[c] = 1;
+		VectorSubtract (r_ghoulxyz[c], m[3], p);
+		for (j=0 ; j<3 ; j++)
+			r_ghoulxyz[c][j] = m[3][j] + DotProduct (p, m[0])*across[j] + DotProduct (p, m[1])*up[j] + DotProduct (p, m[2])*to[j];
+	}
+}
+
+int R_GhoulPose (const rghoul_t *r, int piece, int frame, int oldframe, float backlerp, const float *viewer)
+{
+	const ghoul_t	*g = r->kit.pieces[piece].g;
+	const ghoul_t	*first = r->kit.pieces[0].g;
+	float			now[4][3], old[4][3], v[3], eye[3];
+	int				i, j, own = frame, ownold = oldframe;
+	qboolean		moved;
+
+	if (frame < 0 || frame >= first->numframes)
+		frame = 0;
+	if (oldframe < 0 || oldframe >= first->numframes)
+		oldframe = frame;
+	own = frame % g->numframes;
+	ownold = oldframe % g->numframes;
+	moved = GhoulKit_Place (&r->kit, piece, frame, now);
+	if (moved && piece && backlerp > 0 && oldframe != frame)
+	{
+		GhoulKit_Place (&r->kit, piece, oldframe, old);
+		for (i=0 ; i<4 ; i++)
+			for (j=0 ; j<3 ; j++)
+				now[i][j] += (old[i][j] - now[i][j])*backlerp;
+	}
+
+	Ghoul_Corners (g, own, ownold, backlerp, r_ghoulxyz, r_ghoulnormal);
+	VectorCopy (viewer, eye);
+	if (moved)
+	{
+		VectorSubtract (viewer, now[3], v);
+		for (i=0 ; i<3 ; i++)
+			eye[i] = DotProduct (v, now[i]);
+	}
+	for (i=0 ; i<g->numsurfs ; i++)
+		if (g->meshes[g->surfs[i].mesh].sprite)
+			R_GhoulSprite (g, &g->surfs[i], own, eye);
+	if (moved)
+		for (i=0 ; i<g->numcorners ; i++)
+		{
+			VectorCopy (r_ghoulxyz[i], v);
+			for (j=0 ; j<3 ; j++)
+				r_ghoulxyz[i][j] = now[3][j] + v[0]*now[0][j] + v[1]*now[1][j] + v[2]*now[2][j];
+			VectorCopy (r_ghoulnormal[i], v);
+			for (j=0 ; j<3 ; j++)
+				r_ghoulnormal[i][j] = v[0]*now[0][j] + v[1]*now[1][j] + v[2]*now[2][j];
+		}
+	return own;
+}

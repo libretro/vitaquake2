@@ -26,6 +26,7 @@ typedef struct
 
 #include "gl_local.h"
 #include "../ref_common/r_image_common.h"
+#include "../ref_common/r_ghoul.h"
 #include "../qcommon/qcheck.h"
 
 model_t	*refgl_loadmodel;
@@ -235,6 +236,21 @@ model_t *Mod_ForName (char *name, qboolean crash)
 	}
 	strcpy (mod->name, name);
 	
+	if (GhoulKit_IsName (mod->name))
+	{
+		mod->extradata = Hunk_Begin (sizeof(rghoul_t) + 64);
+		if (!R_GhoulOpen (Hunk_Alloc (sizeof(rghoul_t)), mod->name))
+		{
+			Hunk_End ();
+			Hunk_Free (mod->extradata);
+			memset (mod, 0, sizeof(*mod));
+			return NULL;
+		}
+		mod->extradatasize = Hunk_End ();
+		mod->type = mod_ghoul;
+		return mod;
+	}
+
 	/*
 	 * load the file
 	 */
@@ -1440,6 +1456,15 @@ struct model_s *R_RegisterModel (char *name)
          mod->numframes = pheader->num_frames;
          /*PGM */
       }
+		else if (mod->type == mod_ghoul)
+		{
+			rghoul_t	*r = (rghoul_t *)mod->extradata;
+
+			R_GhoulKeep (r);
+			for (i=0 ; i<r->numimages ; i++)
+				r->images[i] = GL_FindImage (r->names[i], it_skin, false);
+			mod->numframes = r->kit.pieces[0].g->numframes;
+		}
 		else if (mod->type == mod_brush)
 		{
 			for (i=0 ; i<mod->numtexinfo ; i++)

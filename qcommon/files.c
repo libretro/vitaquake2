@@ -422,15 +422,8 @@ void FS_Read (void *buffer, int len, RFILE *f)
 	}
 }
 
-/*
-============
-FS_LoadFile
-
-Filename are reletive to the quake search path
-a null buffer will just return the file length without loading
-============
-*/
-int FS_LoadFile (char *path, void **buffer)
+/* What FS_LoadFile gives, but for what is done to it. */
+static int FS_LoadFileAsIs (char *path, void **buffer)
 {
 	RFILE	*h;
 	pack_t	*pak;
@@ -479,6 +472,35 @@ int FS_LoadFile (char *path, void **buffer)
 
 	rfclose (h);
 
+	return len;
+}
+
+/*
+============
+FS_LoadFile
+
+Filename are reletive to the quake search path
+a null buffer will just return the file length without loading
+============
+*/
+int FS_LoadFile (char *path, void **buffer)
+{
+	int		len = FS_LoadFileAsIs (path, buffer);
+	byte	*buf, *level;
+
+	/* (a level of Soldier of Fortune's is handed over as one of Quake
+	 * II's) */
+	if (buffer && *buffer && len > 8 && ((byte *)*buffer)[4] == 46
+		&& !memcmp (*buffer, "IBSP", 4))
+	{
+		buf = *buffer;
+		level = BSP46_Convert (buf, len, &len);
+		if (level)
+		{
+			Z_Free (buf);
+			*buffer = level;
+		}
+	}
 	return len;
 }
 

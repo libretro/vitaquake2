@@ -163,6 +163,8 @@ typedef struct
 	// locally derived information from server state
 	//
 	struct model_s	*model_draw[MAX_MODELS];
+	qboolean		sof;		/* Soldier of Fortune (game/soldier/sf_models.h) */
+	struct model_s	*ghoul_draw[256];
 	struct cmodel_s	*model_clip[MAX_MODELS];
 
 	struct sfx_s	*sound_precache[MAX_SOUNDS];

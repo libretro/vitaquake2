@@ -341,6 +341,7 @@ void R_DrawEntitiesOnList (void)
 			switch (currentmodel->type)
 			{
 			case mod_alias:
+			case mod_ghoul:
 				R_DrawAliasModel (currententity);
 				break;
 			case mod_brush:
@@ -388,6 +389,7 @@ void R_DrawEntitiesOnList (void)
 			switch (currentmodel->type)
 			{
 			case mod_alias:
+			case mod_ghoul:
 				R_DrawAliasModel (currententity);
 				break;
 			case mod_brush:

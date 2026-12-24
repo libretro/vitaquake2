@@ -1248,3 +1248,84 @@ byte *R_SynthColormap (const byte *pal)
 				(pal[c*3+2] + pal[d*3+2]) >> 1);
 	return map;
 }
+
+/*
+==============
+R_OtherPicName
+
+Pictures that are no .pcx: Heretic II's are .m32 or .m8, in pics or one
+of three directories there, and Soldier of Fortune's .m32, in others.
+==============
+*/
+qboolean R_OtherPicName (const char *name, int n, char *path, int size)
+{
+	static const char	*dirs[] = { "", "misc/", "menu/", "icons/", "console/", "interface2/", "menus/status/" };
+
+	if (n < 0 || n >= 2 * (int)(sizeof(dirs) / sizeof(dirs[0])))
+		return false;
+	Com_sprintf (path, size, "pics/%s%s.%s", dirs[n >> 1], name, (n & 1) ? "m8" : "m32");
+	return true;
+}
+
+qboolean R_SkyListed (const char *sky)
+{
+	char	name[MAX_QPATH];
+
+	Com_sprintf (name, sizeof(name), "pics/sky/%s.txt", sky);
+	return ri.FS_LoadFile (name, NULL) >= 0;
+}
+
+/*
+==============
+R_SkySideName
+
+Soldier of Fortune's skies: a line for each side - right, back, left,
+front, up, down - with a picture's name, or "none".
+==============
+*/
+qboolean R_SkySideName (const char *sky, int side, char *path, int size)
+{
+	char	name[MAX_QPATH];
+	byte	*text;
+	int		len, i, n = 0;
+
+	Com_sprintf (name, sizeof(name), "pics/sky/%s.txt", sky);
+	len = ri.FS_LoadFile (name, (void **)&text);
+	if (!text)
+		return false;
+	for (i=0 ; i<len && side ; i++)
+		if (text[i] == '\n')
+			side--;
+	for ( ; i<len && text[i] > ' ' && n < (int)sizeof(name) - 1 ; i++)
+		name[n++] = text[i];
+	name[n] = 0;
+	ri.FS_FreeFile (text);
+	if (side || !n || !strcmp (name, "none"))
+		return false;
+	Com_sprintf (path, size, "%s.m32", name);
+	return true;
+}
+
+/*
+==============
+R_HalveRGBA
+
+A picture of half the size, each texel of it four made one, in place.
+==============
+*/
+void R_HalveRGBA (byte *pic, int *width, int *height)
+{
+	int			w = *width, h = *height, x, y, c;
+	const byte	*a;
+	byte		*out = pic;
+
+	for (y=0 ; y<h/2 ; y++)
+		for (x=0 ; x<w/2 ; x++)
+		{
+			a = pic + (y*2*w + x*2)*4;
+			for (c=0 ; c<4 ; c++)
+				*out++ = (byte)((a[c] + a[c+4] + a[w*4+c] + a[w*4+c+4] + 2) >> 2);
+		}
+	*width = w/2;
+	*height = h/2;
+}

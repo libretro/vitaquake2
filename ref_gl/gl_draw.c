@@ -26,6 +26,7 @@ typedef struct
 } viddef_t;
 
 #include "gl_local.h"
+#include "../ref_common/r_image_common.h"
 
 image_t		*refgl_draw_chars;
 
@@ -131,18 +132,10 @@ image_t	*Draw_FindPic (char *name)
 		gl = GL_FindImage (fullname, it_pic, false);
 		if (!gl)
 		{
-			/* (Heretic II's pictures: an .m32 or .m8, in pics or one of
-			 * its three directories) */
-			static const char	*dirs[] = { "", "misc/", "menu/", "icons/" };
-			static const char	*exts[] = { "m32", "m8" };
-			int		d, e;
+			int		n;
 
-			for (d = 0; d < 4 && !gl; d++)
-				for (e = 0; e < 2 && !gl; e++)
-				{
-					Com_sprintf (fullname, sizeof(fullname), "pics/%s%s.%s", dirs[d], name, exts[e]);
-					gl = GL_FindImage (fullname, it_pic, false);
-				}
+			for (n = 0 ; !gl && R_OtherPicName (name, n, fullname, sizeof(fullname)) ; n++)
+				gl = GL_FindImage (fullname, it_pic, false);
 		}
 	}
 	else

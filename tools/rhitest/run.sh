@@ -339,6 +339,16 @@ linux() {
    check "core on OpenGL: ...is the room" same "$WORK/core_gl.rgba" "$WORK/core_h2gl.rgba" 960 544 0.5 0.005
    check "core on Vulkan: the room of Heretic II's files (.m8, .fm)" "$WORK/host_vulkan" "$WORK/core_h2vk.rgba" 120 plain "$CORE" "$WORK/h2/baseq2/pak0.pak"
    check "core on Vulkan: ...is the room" same "$WORK/core_vk.rgba" "$WORK/core_h2vk.rgba" 960 544 0.5 0.005
+   # (Soldier of Fortune's: the level in its version of the format, with half
+   # the light samples, and 32-bit walls)
+   python3 $T/make_pak.py "$WORK/sof46" sof46 && python3 $T/make_pak.py "$WORK/sof" sof && python3 $T/make_pak.py "$WORK/sofbare" sofbare || fails=$((fails + 1))
+   check "core on OpenGL: the room of Soldier of Fortune's files (version 46, .m32)" env RHITEST_RENDERER=opengl "$WORK/host_gl" "$WORK/core_sofgl.rgba" 120 "$CORE" "$WORK/sof46/baseq2/pak0.pak"
+   check "core on OpenGL: ...is the room" same "$WORK/core_gl.rgba" "$WORK/core_sofgl.rgba" 960 544 0.5 0.005
+   check "core on Vulkan: the room of Soldier of Fortune's files (version 46, .m32)" "$WORK/host_vulkan" "$WORK/core_sofvk.rgba" 120 plain "$CORE" "$WORK/sof46/baseq2/pak0.pak"
+   check "core on Vulkan: ...is the room" same "$WORK/core_vk.rgba" "$WORK/core_sofvk.rgba" 960 544 0.5 0.005
+   check "core on OpenGL: Soldier of Fortune's own layout and models (.ghb)" env RHITEST_RENDERER=opengl "$WORK/host_gl" "$WORK/sof_gl.rgba" 120 "$CORE" "$WORK/sof/base/pak0.pak"
+   check "core on Vulkan: Soldier of Fortune's own layout and models (.ghb)" "$WORK/host_vulkan" "$WORK/sof_vk.rgba" 120 plain "$CORE" "$WORK/sof/base/pak0.pak"
+   check "core on Vulkan: ...is OpenGL's picture" same "$WORK/sof_gl.rgba" "$WORK/sof_vk.rgba" 960 544 1.0 0.01
    python3 $T/make_pak.py "$WORK/h2base" h2base || fails=$((fails + 1))
    check "core on OpenGL: Heretic II's own layout (base/Htic2-0.pak, no palette)" env RHITEST_RENDERER=opengl "$WORK/host_gl" "$WORK/core_h2bgl.rgba" 120 "$CORE" "$WORK/h2base/base/Htic2-0.pak"
    # (Heretic II is seen from behind its player: the player's model is in
@@ -552,6 +562,25 @@ linux() {
    soft_in() { dir=$1; shift; "$WORK/host_soft" "$CORE" "$WORK/$dir/baseq2/pak0.pak" "$@"; }
    # (and laid out as the game itself is - base/Htic2-0.pak, no palette or
    # colour map, the console's letters in pics/misc: the level is up)
+   # (Soldier of Fortune's own layout: base/pak0.pak, a pottery whose model
+   # has a frame to each chunk, and a chair of two pieces, which are in the
+   # picture; without their files the level is up all the same)
+   python3 $T/make_pak.py "$WORK/sof46" sof46 && python3 $T/make_pak.py "$WORK/sof" sof && python3 $T/make_pak.py "$WORK/sofbare" sofbare || fails=$((fails + 1))
+   check "core in software: the room of Soldier of Fortune's files (version 46, .m32) is the room" plays_same "$WORK/host_soft" sof46
+   sof_base() {
+      for d in sof sofbare; do
+         RHITEST_VERBOSE=1 "$WORK/host_soft" "$CORE" "$WORK/$d/base/pak0.pak" 120 960x544 960 544 > "$WORK/log.txt" 2>&1 || { tail -5 "$WORK/log.txt"; return 1; }
+         tr '\r' '\n' < "$WORK/log.txt" > "$WORK/$d.txt"
+         grep -a -q "game module base (Soldier of Fortune)" "$WORK/$d.txt" || { echo "the game was not taken for Soldier of Fortune"; return 1; }
+         grep -a "doesn't have a spawn function" "$WORK/$d.txt" && return 1
+         grep -a "ERROR\|is not a model\|is not a texture" "$WORK/$d.txt" && return 1
+      done
+      grep -a "no ghoul" "$WORK/sof.txt" && return 1
+      [ "$(grep -a -c "no ghoul" "$WORK/sofbare.txt")" = 2 ] || { echo "what has no model is not told of"; return 1; }
+      [ "$(grep -a "picture hash" "$WORK/sof.txt")" != "$(grep -a "picture hash" "$WORK/sofbare.txt")" ] || { echo "the models are not in the picture"; return 1; }
+      return 0
+   }
+   check "core in software: Soldier of Fortune's own layout has its level up, and its models in it" sof_base
    python3 $T/make_pak.py "$WORK/h2base" h2base || fails=$((fails + 1))
    h2_base() {
       RHITEST_VERBOSE=1 "$WORK/host_soft" "$CORE" "$WORK/h2base/base/Htic2-0.pak" 120 960x544 960 544 > "$WORK/log.txt" 2>&1 || { tail -5 "$WORK/log.txt"; return 1; }
@@ -667,21 +696,21 @@ linux() {
    # (the one core has every game in it: Quake II, Heretic II, a mission
    # pack and a film with no level behind it, one after the other, the core
    # loaded once, are each what they are when they come first)
-   python3 $T/make_pak.py "$WORK/one_q2" soft && python3 $T/make_pak.py "$WORK/one_h2" h2base && python3 $T/make_pak.py "$WORK/one_film" cin || fails=$((fails + 1))
+   python3 $T/make_pak.py "$WORK/one_q2" soft && python3 $T/make_pak.py "$WORK/one_h2" h2base && python3 $T/make_pak.py "$WORK/one_film" cin && python3 $T/make_pak.py "$WORK/one_sof" sof || fails=$((fails + 1))
    mkdir -p "$WORK/one_rogue/rogue" && cp "$WORK/one_q2/baseq2/pak0.pak" "$WORK/one_rogue/rogue/" && cp -r "$WORK/one_q2/baseq2" "$WORK/one_rogue/"
    one_core() {
-      q2="$WORK/one_q2/baseq2/pak0.pak"; h2="$WORK/one_h2/base/Htic2-0.pak"; rogue="$WORK/one_rogue/rogue/pak0.pak"; film="$WORK/one_film/baseq2/pak0.pak"
-      for game in "$q2" "$h2" "$rogue" "$film"; do
+      q2="$WORK/one_q2/baseq2/pak0.pak"; h2="$WORK/one_h2/base/Htic2-0.pak"; rogue="$WORK/one_rogue/rogue/pak0.pak"; film="$WORK/one_film/baseq2/pak0.pak"; sof="$WORK/one_sof/base/pak0.pak"
+      for game in "$q2" "$h2" "$rogue" "$film" "$sof"; do
          "$WORK/host_soft" "$CORE" "$game" 60 960x544 960 544 > "$WORK/log.txt" 2>&1 || { tail -5 "$WORK/log.txt"; return 1; }
          alone=$(grep -a "last picture" "$WORK/log.txt")
-         for before in "$q2" "$h2" "$rogue" "$film"; do
+         for before in "$q2" "$h2" "$rogue" "$film" "$sof"; do
             RHITEST_BEFORE="$before" "$WORK/host_soft" "$CORE" "$game" 60 960x544 960 544 > "$WORK/log.txt" 2>&1 || { tail -5 "$WORK/log.txt"; return 1; }
             [ -n "$alone" ] && [ "$(grep -a "last picture" "$WORK/log.txt")" = "$alone" ] || { echo "$game is not the same after $before"; return 1; }
          done
       done
       return 0
    }
-   check "core in software: Quake II, Heretic II and a mission pack, one after the other in the one core" one_core
+   check "core in software: Quake II, Heretic II, Soldier of Fortune and a mission pack, one after the other in the one core" one_core
    # (a script moves the panel and has someone act, each waited for, and
    # is saved and loaded as it does; one beside it never ends, and one is
    # cut short)

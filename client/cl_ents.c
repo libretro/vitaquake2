@@ -21,6 +21,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 
 #include "client.h"
 #include "../game/heretic2/h2_fx.h"
+#include "../game/soldier/sf_models.h"
 
 extern void vectoangles2 (vec3_t value1, vec3_t angles);
 extern void vectoangles (vec3_t value1, vec3_t angles);
@@ -935,7 +936,9 @@ void CL_AddPacketEntities (frame_t *frame)
 		}
 
 		/* (Heretic II: what is an effect, or has one about it) */
-		if (renderfx & RF_H2FX)
+		if (cl.sof)
+			renderfx &= ~SF_MODEL_MASK;
+		else if (renderfx & RF_H2FX)
 		{
 			CL_AddH2Effect (s1, cent, ent.origin);
 			renderfx &= ~RF_H2FX;
@@ -997,7 +1000,8 @@ void CL_AddPacketEntities (frame_t *frame)
 			{
 				ent.skinnum = s1->skinnum;
 				ent.skin = NULL;
-				ent.model = cl.model_draw[s1->modelindex];
+				ent.model = cl.sof && ((unsigned)s1->renderfx & SF_MODEL_MASK) ?
+					cl.ghoul_draw[(unsigned)s1->renderfx >> SF_MODEL_SHIFT] : cl.model_draw[s1->modelindex];
 			}
 		}
 

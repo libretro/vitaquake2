@@ -65,6 +65,15 @@ vec_t VectorNormalize(vec3_t v)
    return length;
 }
 
+int D_FitMipLevel(msurface_t *surface, int miplevel)
+{
+   return miplevel;
+}
+
+void AngleVectors(vec3_t angles, vec3_t forward, vec3_t right, vec3_t up)
+{
+}
+
 surfcache_t *D_CacheSurface(msurface_t *surface, int miplevel)
 {
    (void)surface;

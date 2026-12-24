@@ -307,6 +307,7 @@ def box_map(mode=''):
     rope = mode == 'h2rope'
     # (h2errand: a rat is sent to a place, and says so when it is there)
     errand = mode == 'h2errand'
+    props = mode in ('sof', 'sofbare')
     if shot or rat or played or fire or rope or errand:
         mode = 'h2base'
     lo, hi = (-128.0, -128.0, -64.0), (128.0, 128.0, 64.0)
@@ -521,6 +522,10 @@ def box_map(mode=''):
                                         b'"targetname" "lift"\n"lip" "-70"\n"speed" "20"\n"wait" "-1"\n"dmg" "20"\n}\n'
                                         b'{\n"classname" "trigger_always"\n"origin" "0 0 0"\n"target" "lift"\n"delay" "1"\n}\n')
             assert b'trigger_always' in entities
+    if props:
+        entities = entities.replace(b'"classname" "misc_explobox"', b'"classname" "misc_iraq_pottery"')
+        entities = entities.replace(b'"classname" "misc_teleporter"\n"origin" "70 -40 -40"\n"target" "dest"',
+                                    b'"classname" "misc_generic_chair_office"\n"origin" "40 -30 -50"')
     if mode == 'h2base':
         # (a thing of Heretic II's in the room: a barrel, by the game's
         # name for one and in its second skin)
@@ -623,9 +628,133 @@ def box_map(mode=''):
     return header + bytes(body)
 
 
+def m32(name, width, height, pixels):
+    """A 32-bit texture: Soldier of Fortune's and, as a picture, Heretic II's."""
+    return (struct.pack('<I', 4) + name.encode().ljust(128, b'\0') + bytes(384)
+            + struct.pack('<16I16I16I', *([width] + [0] * 15 + [height] + [0] * 15 + [968] + [0] * 15))
+            + bytes(968 - 4 - 512 - 192) + bytes(pixels))
+
+
+def bsp46(data):
+    """The level as Soldier of Fortune has it: version 46, faces that say how
+    their light samples lie and have one for every 32 texels where they can,
+    leafs with a volume of fog, and three lumps more."""
+    lumps = []
+    for i in range(19):
+        at, size = struct.unpack('<ii', data[8 + i * 8:16 + i * 8])
+        lumps.append(data[at:at + size])
+    points = [struct.unpack('<3f', lumps[2][i:i + 12]) for i in range(0, len(lumps[2]), 12)]
+    edges = [struct.unpack('<2H', lumps[11][i:i + 4]) for i in range(0, len(lumps[11]), 4)]
+    faces, lighting = bytearray(), bytearray()
+    for i in range(0, len(lumps[6]), 20):
+        plane, side, first, count, tex = struct.unpack('<Hhihh', lumps[6][i:i + 12])
+        styles, light_at = lumps[6][i + 12:i + 16], struct.unpack('<i', lumps[6][i + 16:i + 20])[0]
+        out = struct.pack('<HhihhhHiH', plane, side, first, count, tex, -1, 0, -1, 0)
+        if light_at < 0:
+            faces += out + bytes(22)
+            continue
+        axes = struct.unpack('<8f', lumps[5][tex * 76:tex * 76 + 32])
+        low, size = [], []
+        for j in range(2):
+            values = []
+            for e in struct.unpack('<%di' % count, lumps[12][first * 4:(first + count) * 4]):
+                p = points[edges[e][0]] if e >= 0 else points[edges[-e][1]]
+                values.append(sum(p[k] * axes[j * 4 + k] for k in range(3)) + axes[j * 4 + 3])
+            low.append(int(min(values) // 16) * 16)
+            size.append(-int(-max(values) // 16) * 16 - low[j])
+        samples = [v // 16 + 1 for v in size]
+        scale = [2 if n & 1 else 1 for n in samples]
+        out += styles + struct.pack('<Hi', 0, len(lighting))
+        out += bytes(((samples[0] - 1) // scale[0] + 1, (samples[1] - 1) // scale[1] + 1, scale[0], scale[1]))
+        out += struct.pack('<4h', low[0], low[1], size[0], size[1])
+        for style in styles:
+            if style == 255:
+                break
+            for y in range(0, samples[1], scale[1]):
+                for x in range(0, samples[0], scale[0]):
+                    at = light_at + (y * samples[0] + x) * 3
+                    lighting += lumps[7][at:at + 3]
+            light_at += samples[0] * samples[1] * 3
+        faces += out
+    lumps[6], lumps[7] = bytes(faces), bytes(lighting)
+    lumps[8] = b''.join(lumps[8][i:i + 8] + struct.pack('<h', -1) + lumps[8][i + 8:i + 28] + bytes(2)
+                        for i in range(0, len(lumps[8]), 28))
+    lumps += [b'', b'', b'']
+    header, body = b'IBSP' + struct.pack('<i', 46), bytearray()
+    for lump in lumps:
+        header += struct.pack('<ii', 8 + 22 * 8 + len(body), len(lump))
+        body += lump + bytes(-len(lump) % 4)
+    return header + bytes(body)
+
+
+def ghb(texture, size, bolts=()):
+    """A model of Soldier of Fortune's: a box that grows by half over its
+    second half, one frame to a chunk; with a node for each of the bolts."""
+    def string(text):
+        return struct.pack('<I', len(text)) + text.encode()
+
+    def const(value):
+        return b'\x01' + value
+
+    unit = struct.pack('<16f', *(1.0 if i % 5 == 0 else 0.0 for i in range(16))) + struct.pack('<I', 1)
+    frames, corners, points = 4, [], [(x, y, z) for z in (0, 1) for y in (0, 1) for x in (0, 1)]
+    indexes = []
+    for a, b, c, d in ((0, 2, 3, 1), (4, 5, 7, 6), (0, 1, 5, 4), (2, 6, 7, 3), (0, 4, 6, 2), (1, 3, 7, 5)):
+        first = len(corners)
+        corners += [(p, p, -1 - uv) for uv, p in enumerate((a, b, c, d))]
+        # (a fan of four, and no triangles by themselves)
+        indexes += [-4, first, first + 1, first + 2, first + 3]
+    indexes += [0, 0]
+    chunk_data, chunks = bytearray(), bytearray()
+    for frame in range(frames):
+        at = len(chunk_data)
+        bits, value = 0, 0
+        for p in points:
+            for axis in range(3):
+                value |= (p[axis] * 255) << bits
+                bits += 8
+        chunk_data += value.to_bytes(bits // 8, 'little') + bytes(4)
+        normals = len(chunk_data)
+        chunk_data += bytes(4 for _ in points) + bytes(4)
+        width = size * (1.5 if frame >= 2 else 1.0)
+        chunks += struct.pack('<II6f3B2I', frame, 1, *([width / 255] * 3 + [-width / 2] * 3 + [8] * 3 + [at, normals]))
+    sections = [struct.pack('<3I', 0, 0, 1), b'', struct.pack('<8f', 0, 0, 1, 0, 1, 1, 0, 1), b'',
+                struct.pack('<3h', 0, 0, len(indexes)), struct.pack('<%dh' % len(indexes), *indexes),
+                b''.join(struct.pack('<3h', *c) for c in corners), b'', b'', b'']
+    static, offsets = bytearray(), []
+    for section in sections:
+        static += bytes(-len(static) % 4)
+        offsets.append(len(static))
+        static += section
+    box = struct.pack('<6f', *([-size * 0.75] * 3 + [size * 0.75] * 3))
+    slot = string(texture) + string('') + bytes((1, 0, 1, 1)) + const(b'\0') + const(unit) + b'\x01'
+    a = string('rhitest') + struct.pack('<II', frames, 1)
+    a += struct.pack('<3ff', 0, 0, 0, 100.0) + string('BOX') + struct.pack('<III', 0, 0, frames)
+    a += struct.pack('<I', 1) + string('BOX') + bytes(6) + struct.pack('<I', 2) + slot + string('') + string('') + bytes(4)
+    a += const(b'\0') + const(unit) + b'\x01'
+    a += const(struct.pack('<3f', 1, 1, 1)) * 2 + b''.join(const(struct.pack('<f', v)) for v in (0, 0, 0, 1))
+    a += bytes(2) + box
+    a += struct.pack('<II', 0x05DC159C, len(bolts))
+    for name, place in bolts:
+        matrix = [1.0 if i % 5 == 0 else 0.0 for i in range(16)]
+        matrix[12:15] = place
+        a += string(name) + string('') + b'\x01\x01' + bytes(5) + struct.pack('<6f', *(tuple(place) * 2)) + bytes(4)
+        a += const(struct.pack('<16f', *matrix) + bytes(4))
+    a += struct.pack('<IIII', 0x05DC159D, 0, 0x05DC159E, 1)
+    a += string('BOX') + string('') + b'\x01\x01' + bytes(5) + bytes(24) + bytes(4) + const(unit) + bytes(2) + box
+    a += struct.pack('<i13I', -1, 1, 1, 1, 0, 4, 0, 1, len(indexes), len(corners), len(points), 0, len(points), offsets[0])
+    a += struct.pack('<9I', *offsets[1:]) + bytes(2) + box + struct.pack('<12f', *([1] * 6 + [0] * 3 + [1 / 256] * 3))
+    a += b'\x01' + struct.pack('<III', len(points), len(points), frames) + struct.pack('<%dI' % frames, *range(frames))
+    a += struct.pack('<III', len(chunk_data), 0, frames) + chunks
+    a += struct.pack('<II', len(static), len(chunk_data))
+    a += struct.pack('<II', 0x05DC159F, 0)
+    head = struct.pack('<6I', 0x198237FE, 24 + len(a), len(chunk_data) + len(static), 0x033FB1A3, 74, 0)
+    return head + a + bytes(chunk_data) + bytes(static)
+
+
 def main():
     # (Heretic II's own layout: base/Htic2-0.pak)
-    out = os.path.join(sys.argv[1], 'base' if (len(sys.argv) > 2 and sys.argv[2] in ('h2base', 'h2shot', 'h2rat', 'h2spell', 'h2lead', 'h2scene', 'h2fire', 'h2lit', 'h2out', 'h2rope', 'h2errand')) else 'baseq2')
+    out = os.path.join(sys.argv[1], 'base' if (len(sys.argv) > 2 and sys.argv[2] in ('h2base', 'h2shot', 'h2rat', 'h2spell', 'h2lead', 'h2scene', 'h2fire', 'h2lit', 'h2out', 'h2rope', 'h2errand', 'sof', 'sofbare')) else 'baseq2')
     os.makedirs(out, exist_ok=True)
     palette = []
     for i in range(256):
@@ -791,6 +920,35 @@ def main():
         files['big.cfg'] = b'echo yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\n' * 2350
         files['default.cfg'] = (b'exec big.cfg\n' + b'echo ' + b'x' * 3000 + b'\n' + words[:1023] + b'\n'
                                 + files['default.cfg'])
+    if mode in ('sof46', 'sof', 'sofbare'):
+        # (Soldier of Fortune's files for the room's own: the level in its
+        # version of the format, every wall an .m32 - the picture is the
+        # room's)
+        for name in ('maps/box.bsp', 'maps/box2.bsp'):
+            files[name] = bsp46(files[name])
+        for name in list(files):
+            if name.startswith('textures/') and name.endswith('.wal'):
+                wall = files.pop(name)
+                files[name[:-4] + '.m32'] = m32(name[9:-4], 64, 64, b''.join(
+                    bytes(palette[c * 3:c * 3 + 3]) + b'\xff' for c in wall[100:100 + 64 * 64]))
+    if mode in ('sof', 'sofbare'):
+        # (as the game is laid out: its directory and pack, its letters, a
+        # sky that is a list, and props - a crate, and a chair of a base
+        # and a top. sofbare: the same with none of the models)
+        del files['pics/colormap.pcx']
+        del files['pics/conchars.pcx']
+        files['pics/console/conchars.m32'] = m32('conchars', 128, 128, b''.join(
+            bytes((184, 184, 184, 255)) if c != 255 else bytes(4) for c in chars))
+        files['pics/sky/rhitest.txt'] = b'textures/sky/side\r\n' * 5 + b'none\r\n'
+        files['textures/sky/side.m32'] = m32('sky/side', 256, 256, bytes((60, 90, 150, 255)) * 65536)
+        if mode == 'sof':
+            crate = 'ghoul/objects/iraq/pottery/pottery'
+            files[crate + '.ghb'] = ghb('POTTERY', 24.0)
+            files['ghoul/objects/iraq/pottery/pottery.ifl'] = b'pot.tga\r\n'
+            files['ghoul/objects/iraq/pottery/pot.tga'] = tga(32, 32, lambda x, y: (230, 40, 200))
+            files['ghoul/objects/generic/chair_office/base.ghb'] = ghb('OFFICE', 10.0, [('DUMMY02', (0.0, 0.0, 20.0))])
+            files['ghoul/objects/generic/chair_office/top.ghb'] = ghb('OFFICE', 14.0, [('DUMMY01', (0.0, 0.0, 0.0))])
+            files['ghoul/objects/generic/chair_office/office.tga'] = tga(32, 32, lambda x, y: (40, 230, 60))
     if mode in ('h2', 'h2base'):
         # (Heretic II's files for the room's own: every wall an .m8, every
         # model an .fm's chunks with an .m8 for its skin - the picture is

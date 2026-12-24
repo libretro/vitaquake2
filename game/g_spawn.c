@@ -293,8 +293,8 @@ ED_CallSpawn(edict_t *ent)
 		return;
 	}
 
-	/* (Heretic II's own) */
-	if (h2_active && H2_Spawn(ent))
+	/* (Heretic II's own, or Soldier of Fortune's) */
+	if ((h2_active && H2_Spawn(ent)) || (sof_active && SF_Spawn(ent)))
 	{
 		return;
 	}
@@ -953,6 +953,11 @@ SP_worldspawn(edict_t *ent)
 		gi.configstring(CS_STATUSBAR, (char *)h2_statusbar);
 	}
 
+	if (sof_active)
+	{
+		gi.configstring(CS_STATUSBAR, (char *)sf_statusbar);
+	}
+
 	/* --------------- */
 
 	/* help icon for statusbar */
@@ -972,7 +977,10 @@ SP_worldspawn(edict_t *ent)
 
 	snd_fry = gi.soundindex("player/fry.wav"); /* standing in lava / slime */
 
-	PrecacheItem(FindItem("Blaster"));
+	if (!sof_active)
+	{
+		PrecacheItem(FindItem("Blaster"));
+	}
 
 	gi.soundindex("player/lava1.wav");
 	gi.soundindex("player/lava2.wav");
@@ -1051,13 +1059,16 @@ SP_worldspawn(edict_t *ent)
 
 	gi.soundindex("infantry/inflies1.wav");
 
-	sm_meat_index = gi.modelindex("models/objects/gibs/sm_meat/tris.md2");
-	gi.modelindex("models/objects/gibs/arm/tris.md2");
-	gi.modelindex("models/objects/gibs/bone/tris.md2");
-	gi.modelindex("models/objects/gibs/bone2/tris.md2");
-	gi.modelindex("models/objects/gibs/chest/tris.md2");
-	gi.modelindex("models/objects/gibs/skull/tris.md2");
-	gi.modelindex("models/objects/gibs/head2/tris.md2");
+	if (!sof_active)
+	{
+		sm_meat_index = gi.modelindex("models/objects/gibs/sm_meat/tris.md2");
+		gi.modelindex("models/objects/gibs/arm/tris.md2");
+		gi.modelindex("models/objects/gibs/bone/tris.md2");
+		gi.modelindex("models/objects/gibs/bone2/tris.md2");
+		gi.modelindex("models/objects/gibs/chest/tris.md2");
+		gi.modelindex("models/objects/gibs/skull/tris.md2");
+		gi.modelindex("models/objects/gibs/head2/tris.md2");
+	}
 
 	/* Setup light animation tables. 'a'
 	   is total darkness, 'z' is doublebright. */

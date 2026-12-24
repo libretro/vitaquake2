@@ -285,75 +285,154 @@ static image_t *R_LoadM8 (char *name, imagetype_t type)
 
 /*
 ================
-R_LoadM32
+R_NearestColor
 
-A 32-bit Heretic II picture in the game's palette: each colour the
-nearest there is (found once for each of 32768 and kept), and what is
-less than half there not drawn.
+The game palette's colour nearest one of 24 bits: found once for each of
+32768 and kept.
 ================
 */
-static image_t *R_LoadM32 (char *name, imagetype_t type)
-{
-	static short	nearest[32768];
-	static unsigned	nearest_for;
-	byte		*pic, *pic8;
-	image_t		*image;
-	int			width, height, i, j, count, key, best, bestdist, dist, dr, dg, db;
-	unsigned	c, sum;
+static short	nearest_color[32768];
 
-	LoadM32 (name, &pic, &width, &height);
-	if (!pic)
-		return NULL;
+static void R_NearestColorsFor (void)
+{
+	static unsigned	nearest_for;
+	unsigned	sum;
+	int			i;
 
 	/* (the table is the palette's: another palette, another table) */
 	for (i=0, sum=1 ; i<256 ; i++)
 		sum = sum*31 + d_refsoft_8to24table[i];
-	if (sum != nearest_for)
-	{
-		for (i=0 ; i<32768 ; i++)
-			nearest[i] = -1;
-		nearest_for = sum;
-	}
+	if (sum == nearest_for)
+		return;
+	for (i=0 ; i<32768 ; i++)
+		nearest_color[i] = -1;
+	nearest_for = sum;
+}
 
-	count = width*height;
-	pic8 = (byte *)malloc (count);
-	if (!pic8)
+static byte R_NearestColor (const byte *rgb)
+{
+	int			key = ((rgb[0] >> 3) << 10) | ((rgb[1] >> 3) << 5) | (rgb[2] >> 3);
+	int			j, best, bestdist, dist, dr, dg, db;
+	unsigned	c;
+
+	if (nearest_color[key] < 0)
 	{
-		free (pic);
-		return NULL;
-	}
-	for (i=0 ; i<count ; i++)
-	{
-		if (pic[i*4+3] < 128)
+		best = 0;
+		bestdist = 0x7fffffff;
+		for (j=0 ; j<255 ; j++)
 		{
-			pic8[i] = 255;
-			continue;
-		}
-		key = ((pic[i*4+0] >> 3) << 10) | ((pic[i*4+1] >> 3) << 5) | (pic[i*4+2] >> 3);
-		if (nearest[key] < 0)
-		{
-			best = 0;
-			bestdist = 0x7fffffff;
-			for (j=0 ; j<255 ; j++)
+			c = d_refsoft_8to24table[j];
+			dr = (int)rgb[0] - (int)(c & 255);
+			dg = (int)rgb[1] - (int)((c >> 8) & 255);
+			db = (int)rgb[2] - (int)((c >> 16) & 255);
+			dist = dr*dr + dg*dg + db*db;
+			if (dist < bestdist)
 			{
-				c = d_refsoft_8to24table[j];
-				dr = (int)pic[i*4+0] - (int)(c & 255);
-				dg = (int)pic[i*4+1] - (int)((c >> 8) & 255);
-				db = (int)pic[i*4+2] - (int)((c >> 16) & 255);
-				dist = dr*dr + dg*dg + db*db;
-				if (dist < bestdist)
-				{
-					bestdist = dist;
-					best = j;
-				}
+				bestdist = dist;
+				best = j;
 			}
-			nearest[key] = (short)best;
 		}
-		pic8[i] = (byte)nearest[key];
+		nearest_color[key] = (short)best;
+	}
+	return (byte)nearest_color[key];
+}
+
+byte R_ColorFor (const byte *rgb)
+{
+	R_NearestColorsFor ();
+	return R_NearestColor (rgb);
+}
+
+/*
+================
+R_LoadM32
+
+A 32-bit picture in the game's palette (Heretic II's, and all of Soldier
+of Fortune's): each colour the nearest there is, and what is less than
+half there not drawn. A wall gets its four mip levels, each the one
+before with four texels made one, and keeps its own colours for a renderer
+that draws in more than the palette's.
+================
+*/
+static image_t *R_LoadM32 (char *name, imagetype_t type)
+{
+	byte		*pic, *out;
+	image_t		*image;
+	int			width, height, w, h, i, x, y;
+
+	if (!strcmp (name + strlen (name) - 4, ".tga"))
+		LoadTGA (name, &pic, &width, &height);
+	else
+		LoadM32 (name, &pic, &width, &height);
+	if (!pic)
+		return NULL;
+	R_NearestColorsFor ();
+
+	/* (a sky's side is 256 across here) */
+	while (type == it_sky && width == height && width > 256)
+		R_HalveRGBA (pic, &width, &height);
+
+	/* (a wall is drawn by the 16 texels: a narrower one is laid out more
+	 * than once) */
+	while (type == it_wall && width && height && (width < 16 || height < 16))
+	{
+		int		across = width < 16 ? 2 : 1, down = height < 16 ? 2 : 1;
+		byte	*more = (byte *)malloc (width*across * height*down * 4);
+
+		if (!more)
+			break;
+		for (y=0 ; y<height*down ; y++)
+			for (x=0 ; x<across ; x++)
+				memcpy (more + (y*across + x)*width*4, pic + (y % height)*width*4, width*4);
+		free (pic);
+		pic = more;
+		width *= across;
+		height *= down;
 	}
 
-	image = SWR_LoadPic (name, pic8, width, height, type);
-	free (pic8);
+	if (type != it_wall || (width & 7) || (height & 7) || width < 16 || height < 16)
+	{
+		byte	*pic8 = (byte *)malloc (width*height);
+
+		if (!pic8)
+		{
+			free (pic);
+			return NULL;
+		}
+		for (i=0 ; i<width*height ; i++)
+			pic8[i] = pic[i*4+3] < 128 ? 255 : R_NearestColor (pic + i*4);
+		image = SWR_LoadPic (name, pic8, width, height, type);
+		free (pic8);
+		free (pic);
+		return image;
+	}
+
+	image = R_FindFreeImage ();
+	strncpy (image->name, name, sizeof(image->name) - 1);
+	image->name[sizeof(image->name) - 1] = 0;
+	image->width = width;
+	image->height = height;
+	image->type = type;
+	image->registration_sequence = refsoft_registration_sequence;
+	image->transparent = false;
+	image->pixels[0] = malloc (width*height * (256+64+16+4)/256);
+	image->rgb = malloc (width*height * (256+64+16+4)/256 * sizeof(unsigned));
+	for (i=0, w=width, h=height ; ; i++)
+	{
+		out = image->pixels[i];
+		if (image->rgb)
+			memcpy (image->rgb + (out - image->pixels[0]), pic, w*h*4);
+		for (x=0 ; x<w*h ; x++)
+		{
+			if (pic[x*4+3] < 128)
+				image->transparent = true;
+			out[x] = pic[x*4+3] < 128 ? 255 : R_NearestColor (pic + x*4);
+		}
+		if (i == 3)
+			break;
+		image->pixels[i+1] = out + w*h;
+		R_HalveRGBA (pic, &w, &h);
+	}
 	free (pic);
 	return image;
 }
@@ -425,7 +504,8 @@ static image_t	*R_FindImageLoad (char *name, imagetype_t type)
 		image = NULL;
 		if (ri.FS_LoadFile (name, NULL) < 0)
 		{
-			/* (Heretic II's walls: the name with .m8) */
+			/* (Heretic II's walls: the name with .m8, and Soldier of
+			 * Fortune's with .m32) */
 			char	s[128];
 
 			strncpy (s, name, sizeof(s) - 1);
@@ -434,6 +514,11 @@ static image_t	*R_FindImageLoad (char *name, imagetype_t type)
 			{
 				s[len-3] = 'm'; s[len-2] = '8'; s[len-1] = 0;
 				image = R_FindImageLoad (s, type);
+				if (!image && len < (int)sizeof(s) - 1)
+				{
+					strcpy (s + len - 3, "m32");
+					image = R_FindImageLoad (s, type);
+				}
 			}
 		}
 		if (!image)
@@ -448,7 +533,12 @@ static image_t	*R_FindImageLoad (char *name, imagetype_t type)
 		image = R_LoadM32 (name, type);
 	}
 	else if (!strcmp(name+len-4, ".tga"))
-		return NULL;	// ri.Sys_Error (ERR_DROP, "R_FindImage: can't load %s in software renderer", name);
+	{
+		/* (the skins of Soldier of Fortune's models) */
+		if (strncmp (name, "ghoul/", 6))
+			return NULL;	// ri.Sys_Error (ERR_DROP, "R_FindImage: can't load %s in software renderer", name);
+		image = R_LoadM32 (name, type);
+	}
 	else
 		return NULL;	// ri.Sys_Error (ERR_DROP, "R_FindImage: bad extension on: %s", name);
 
@@ -513,6 +603,7 @@ void R_FreeUnusedImages (void)
 			continue;		// don't free pics
 		// free it
 		free (image->pixels[0]);	// the other mip levels just follow
+		free (image->rgb);
 		memset (image, 0, sizeof(*image));
 	}
 }
@@ -547,6 +638,7 @@ void	R_ShutdownImages (void)
 			continue;		// free texture
 		// free it
 		free (image->pixels[0]);	// the other mip levels just follow
+		free (image->rgb);
 		memset (image, 0, sizeof(*image));
 	}
 }

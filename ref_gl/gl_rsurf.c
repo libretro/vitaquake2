@@ -482,7 +482,7 @@ dynamic:
 	{
 		if ( ( fa->styles[maps] >= 32 || fa->styles[maps] == 0 ) && ( fa->dlightframe != r_refgl_framecount ) )
 		{
-			unsigned	temp[34*34];
+			static unsigned	temp[BLOCK_WIDTH*BLOCK_HEIGHT];
 			int			smax, tmax;
 
 			smax = (fa->extents[0]>>4)+1;
@@ -513,6 +513,57 @@ dynamic:
 		fa->lightmapchain = gl_lms.lightmap_surfaces[fa->lightmaptexturenum];
 		gl_lms.lightmap_surfaces[fa->lightmaptexturenum] = fa;
 	}
+}
+
+/*
+================
+DrawGLCutout
+
+A wall whose picture has holes: it cannot be darkened by a second picture
+of light, as the holes would be too, so each corner has the light there.
+================
+*/
+static void DrawGLCutout (msurface_t *fa)
+{
+	glpoly_t	*p = fa->polys;
+	float		*pos = gVertexBuffer, *tex = gTexCoordBuffer, *color = gColorBuffer;
+	float		*v = p->verts[0], light[3], k;
+	int			width = (fa->extents[0] >> 4) + 1, height = (fa->extents[1] >> 4) + 1;
+	int			i, j, m, s, t;
+	const byte	*sample;
+
+	for (i=0 ; i<p->numverts ; i++, v+=VERTEXSIZE)
+	{
+		light[0] = light[1] = light[2] = fa->samples ? 0 : 1;
+		if (fa->samples)
+		{
+			s = (int)(v[5]*BLOCK_WIDTH) - fa->light_s;
+			t = (int)(v[6]*BLOCK_HEIGHT) - fa->light_t;
+			s = s < 0 ? 0 : s >= width ? width - 1 : s;
+			t = t < 0 ? 0 : t >= height ? height - 1 : t;
+			sample = fa->samples + (t*width + s)*3;
+			for (m=0 ; m<MAXLIGHTMAPS && fa->styles[m] != 255 ; m++, sample += width*height*3)
+			{
+				k = gl_modulate->value / 255;
+				for (j=0 ; j<3 ; j++)
+					light[j] += sample[j] * k * r_newrefdef.lightstyles[fa->styles[m]].rgb[j];
+			}
+		}
+		*gVertexBuffer++ = v[0];
+		*gVertexBuffer++ = v[1];
+		*gVertexBuffer++ = v[2];
+		*gTexCoordBuffer++ = v[3];
+		*gTexCoordBuffer++ = v[4];
+		for (j=0 ; j<3 ; j++)
+			*gColorBuffer++ = light[j] > 1 ? 1 : light[j];
+		*gColorBuffer++ = 1;
+	}
+	qglEnableClientState (GL_COLOR_ARRAY);
+	glVertexAttribPointerMapped (0, pos);
+	glVertexAttribPointerMapped (1, tex);
+	glVertexAttribPointerMapped (2, color);
+	GL_DrawPolygon (GL_TRIANGLE_FAN, p->numverts);
+	qglDisableClientState (GL_COLOR_ARRAY);
 }
 
 /*
@@ -551,10 +602,24 @@ void R_DrawAlphaSurfaces (void)
 			qglColor4f (intens,intens,intens,0.66);
 		else
 			qglColor4f (intens,intens,intens,1);
+		/* (what is a door's is where the door is) */
+		if (s->alphaentity)
+		{
+			qglPushMatrix ();
+			s->alphaentity->angles[0] = -s->alphaentity->angles[0];
+			s->alphaentity->angles[2] = -s->alphaentity->angles[2];
+			R_RotateForEntity (s->alphaentity);
+			s->alphaentity->angles[0] = -s->alphaentity->angles[0];
+			s->alphaentity->angles[2] = -s->alphaentity->angles[2];
+		}
 		if (s->flags & SURF_DRAWTURB)
 			EmitWaterPolys (s);
+		else if ((s->texinfo->flags & SURF_CUTOUT) && !(s->texinfo->flags & (SURF_TRANS33|SURF_TRANS66)))
+			DrawGLCutout (s);
 		else
 			DrawGLPoly (s->polys);
+		if (s->alphaentity)
+			qglPopMatrix ();
 	}
 
 	GL_TexEnv( GL_REPLACE );
@@ -660,9 +725,10 @@ static void R_DrawInlineBModel (void)
       if (((psurf->flags & SURF_PLANEBACK) && (dot < -BACKFACE_EPSILON)) ||
             (!(psurf->flags & SURF_PLANEBACK) && (dot > BACKFACE_EPSILON)))
       {
-         if (psurf->texinfo->flags & (SURF_TRANS33|SURF_TRANS66) )
+         if (psurf->texinfo->flags & SURF_SEEN_THROUGH)
          {
             /* add to the translucent chain */
+            psurf->alphaentity = currententity;
             psurf->texturechain = r_alpha_surfaces;
             r_alpha_surfaces = psurf;
          }
@@ -856,8 +922,9 @@ void R_RecursiveWorldNode (mnode_t *node)
 		{	/* just adds to visible sky bounds */
 			R_AddSkySurface (surf);
 		}
-		else if (surf->texinfo->flags & (SURF_TRANS33|SURF_TRANS66))
+		else if (surf->texinfo->flags & SURF_SEEN_THROUGH)
 		{	/* add to the translucent chain */
+			surf->alphaentity = NULL;
 			surf->texturechain = r_alpha_surfaces;
 			r_alpha_surfaces = surf;
 		}

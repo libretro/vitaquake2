@@ -18,7 +18,7 @@ H2_Init(void)
 {
 	cvar_t *dir = gi.cvar("game", "", 0);
 
-	h2_active = !Q_stricmp(dir->string, "base");
+	h2_active = !Q_stricmp(dir->string, "base") && !gi.cvar("sof", "0", 0)->value;
 	if (h2_active)
 	{
 		gi.dprintf("Heretic II: the base game's module with Heretic II's player.\n");

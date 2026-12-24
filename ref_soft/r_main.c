@@ -582,6 +582,7 @@ static void SWR_DrawEntitiesOnList (void)
 				break;
 
 			case mod_alias:
+			case mod_ghoul:
 				R_AliasDrawModel ();
 				break;
 
@@ -627,6 +628,7 @@ static void SWR_DrawEntitiesOnList (void)
 				break;
 
 			case mod_alias:
+			case mod_ghoul:
 				R_AliasDrawModel ();
 				break;
 
@@ -1305,6 +1307,20 @@ static void SWR_SetSky (char *name, float rotate, vec3_t axis)
 			Com_sprintf (pathname, sizeof(pathname), "pics/skies/%s%s.m8", skyname, suf[r_skysideimage[i]]);
 			r_skytexinfo[i].image = R_FindImage (pathname, it_sky);
 		}
+		if (!r_skytexinfo[i].image && R_SkySideName (skyname, r_skysideimage[i], pathname, sizeof(pathname)))
+			r_skytexinfo[i].image = R_FindImage (pathname, it_sky);
+		if (!r_skytexinfo[i].image && R_SkyListed (skyname))
+		{
+			/* (a side it does not have is black) */
+			static image_t	none;
+			static byte		black[256*256];
+			static const byte	color[3] = { 0, 0, 0 };
+
+			memset (black, R_ColorFor (color), sizeof(black));
+			none.width = none.height = 256;
+			none.pixels[0] = none.pixels[1] = none.pixels[2] = none.pixels[3] = black;
+			r_skytexinfo[i].image = &none;
+		}
 
 		/* Try a matching truecolor TGA for a high-colour overlay. A missing
 		 * or non-256x256 image simply leaves this face on the paletted path. */
@@ -1319,6 +1335,12 @@ static void SWR_SetSky (char *name, float rotate, vec3_t axis)
 				Com_sprintf (pathname, sizeof(pathname), "pics/skies/%s%s.m8", skyname, suf[r_skysideimage[i]]);
 				if (ri.FS_LoadFile (pathname, NULL) >= 0)
 					LoadM8RGBA (pathname, &pic, &w, &h);
+				else if (R_SkySideName (skyname, r_skysideimage[i], pathname, sizeof(pathname)))
+				{
+					LoadM32 (pathname, &pic, &w, &h);
+					while (pic && w == h && w > 256)
+						R_HalveRGBA (pic, &w, &h);
+				}
 			}
 			if (pic && w == 256 && h == 256)
 			{
@@ -1352,16 +1374,19 @@ static void Draw_GetPalette (void)
 	byte	*pal, *out;
 	int		i;
 	int		r, g, b;
-	int		width, height;
+	int		width = 0, height = 0;
 
 	// get the palette and colormap
 	vid.colormap = NULL;
 	pal = NULL;
 	if (ri.FS_LoadFile ("pics/colormap.pcx", NULL) >= 0)
 		LoadPCX ("pics/colormap.pcx", &vid.colormap, &pal, &width, &height);
-	else
+	if (!vid.colormap || !pal || width * height < 256*VID_GRADES + 256*256)
 	{
-		/* (Heretic II has none: a palette and colour map are made) */
+		/* (Heretic II has none and Soldier of Fortune another kind: a
+		 * palette and colour map are made) */
+		free (pal);
+		free (vid.colormap);
 		pal = (byte *)malloc (768);
 		if (pal)
 		{

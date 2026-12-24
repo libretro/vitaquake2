@@ -90,6 +90,35 @@ void R_DrawSpanletOpaque( void )
 }
 
 /*
+** R_DrawSpanletCutout
+**
+** ...of a wall that has its true colours: they go to the overlay, as those
+** of the walls drawn before it.
+*/
+static void R_DrawSpanletCutout( void )
+{
+	do
+	{
+		int		at = (s_spanletvars.s >> 16) + (s_spanletvars.t >> 16) * cachewidth;
+
+		if (s_spanletvars.pbase[at] != 255 && *s_spanletvars.pz <= (s_spanletvars.izi >> 16))
+		{
+			unsigned short	c = r_polydesc.pixels565[at];
+
+			*s_spanletvars.pz    = s_spanletvars.izi >> 16;
+			*s_spanletvars.pdest = SKY_SENTINEL_INDEX;
+			sw_sky_overlay[s_spanletvars.pdest - vid.buffer] = c ? c : 1;
+		}
+
+		SPAN_STEP(s_spanletvars.izi, s_spanletvars.izistep);
+		s_spanletvars.pdest++;
+		s_spanletvars.pz++;
+		SPAN_STEP(s_spanletvars.s, s_spanletvars.sstep);
+		SPAN_STEP(s_spanletvars.t, s_spanletvars.tstep);
+	} while (--s_spanletvars.spancount > 0);
+}
+
+/*
 ** SW_ResolveBlendDest
 **
 ** Translucent surfaces blend against whatever is already in vid.buffer. Colored
@@ -950,7 +979,8 @@ void R_ClipAndDrawPoly( float alpha, qboolean isturbulent, qboolean textured )
 		{
 			// isturbulent is ignored because we know that turbulent surfaces
 			// can't be opaque
-			r_polydesc.drawspanlet = R_DrawSpanletOpaque;
+			r_polydesc.drawspanlet = r_polydesc.pixels565 && sw_sky_overlay && d_viewbuffer == vid.buffer ?
+				R_DrawSpanletCutout : R_DrawSpanletOpaque;
 		}
 		else
 		{
@@ -1054,13 +1084,15 @@ void R_ClipAndDrawPoly( float alpha, qboolean isturbulent, qboolean textured )
 */
 void R_BuildPolygonFromSurface(msurface_t *fa)
 {
+	int		mip = 0;
 	int			i, lindex, lnumverts;
 	medge_t		*pedges, *r_pedge;
 	float		*vec;
 	vec5_t     *pverts;
-	float       tmins[2] = { 0, 0 };
+	float       tmins[2] = { 0, 0 }, moved[2] = { 0, 0 };
 
 	r_polydesc.nump = 0;
+	r_polydesc.pixels565 = NULL;
 
 	// reconstruct the polygon
 	pedges = refsoft_currentmodel->edges;
@@ -1106,9 +1138,11 @@ void R_BuildPolygonFromSurface(msurface_t *fa)
 	{
 		surfcache_t *scache;
 
-		scache = D_CacheSurface( fa, 0 );
+		mip = D_FitMipLevel( fa, 0 );
+		scache = D_CacheSurface( fa, mip );
 
 		r_polydesc.pixels       = scache->data;
+		r_polydesc.pixels565    = scache->colored ? (unsigned short *)(scache->data + scache->texels) : NULL;
 		r_polydesc.pixel_width  = scache->width;
 		r_polydesc.pixel_height = scache->height;
 
@@ -1116,10 +1150,49 @@ void R_BuildPolygonFromSurface(msurface_t *fa)
 		tmins[1] = fa->texturemins[1];
 	}
 
+	if (fa->alphaentity)
+	{
+		/* (what is a door's is where the door is) */
+		const entity_t	*e = fa->alphaentity;
+		vec3_t			axes[3], v, angles;
+		float			*turned[3];
+		int				j;
+
+		VectorCopy (e->angles, angles);
+		AngleVectors (angles, axes[0], axes[1], axes[2]);
+		VectorNegate (axes[1], axes[1]);
+		for (i=0 ; i<lnumverts ; i++)
+		{
+			VectorCopy (pverts[i], v);
+			for (j=0 ; j<3 ; j++)
+				pverts[i][j] = e->origin[j] + v[0]*axes[0][j] + v[1]*axes[1][j] + v[2]*axes[2][j];
+		}
+		turned[0] = r_polydesc.vright;
+		turned[1] = r_polydesc.vup;
+		turned[2] = r_polydesc.vpn;
+		for (i=0 ; i<3 ; i++)
+		{
+			VectorCopy (turned[i], v);
+			for (j=0 ; j<3 ; j++)
+				turned[i][j] = v[0]*axes[0][j] + v[1]*axes[1][j] + v[2]*axes[2][j];
+		}
+		moved[0] = -DotProduct (e->origin, r_polydesc.vright);
+		moved[1] = -DotProduct (e->origin, r_polydesc.vup);
+	}
+
 	r_polydesc.dist = DotProduct( r_polydesc.vpn, pverts[0] );
 
-	r_polydesc.s_offset = fa->texinfo->vecs[0][3] - tmins[0];
-	r_polydesc.t_offset = fa->texinfo->vecs[1][3] - tmins[1];
+	r_polydesc.s_offset = fa->texinfo->vecs[0][3] - tmins[0] + moved[0];
+	r_polydesc.t_offset = fa->texinfo->vecs[1][3] - tmins[1] + moved[1];
+	if (mip)
+	{
+		float	scale = 1.0f / (1 << mip);
+
+		VectorScale( r_polydesc.vright, scale, r_polydesc.vright );
+		VectorScale( r_polydesc.vup, scale, r_polydesc.vup );
+		r_polydesc.s_offset *= scale;
+		r_polydesc.t_offset *= scale;
+	}
 
 	// scrolling texture addition
 	if (fa->texinfo->flags & SURF_FLOWING)
@@ -1243,7 +1316,9 @@ void SWR_DrawAlphaSurfaces( void )
 	{
 		R_BuildPolygonFromSurface( s );
 
-		if (s->texinfo->flags & SURF_TRANS66)
+		if (!(s->texinfo->flags & (SURF_TRANS33|SURF_TRANS66)))
+			R_ClipAndDrawPoly( 1.0f, false, true );
+		else if (s->texinfo->flags & SURF_TRANS66)
 			R_ClipAndDrawPoly( 0.60f, ( s->texinfo->flags & SURF_WARP) != 0, true );
 		else
 			R_ClipAndDrawPoly( 0.30f, ( s->texinfo->flags & SURF_WARP) != 0, true );

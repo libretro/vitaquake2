@@ -577,7 +577,10 @@ static void update_kb_mapping(void)
 }
 
 static int kb_quake_key(unsigned id);
-static const char *game_dir_booted(void);
+/* (of game_modules, below) */
+#define GAME_MODULE_HERETIC2 5
+#define GAME_MODULE_SOF      6
+static bool game_is(unsigned module);
 
 static void set_input_binds(void)
 {
@@ -611,8 +614,9 @@ static void set_input_binds(void)
                Key_KeynumToString(key), input_binds_kb[i].command);
          Cbuf_AddText(buf);
       }
-      /* (Heretic II's buttons and levers are pushed) */
-      if (!strcmp(game_dir_booted(), "base"))
+      /* (Heretic II's buttons and levers are pushed, and Soldier of
+       * Fortune's) */
+      if (game_is(GAME_MODULE_HERETIC2) || game_is(GAME_MODULE_SOF))
          Cbuf_AddText("bind e \"+use\"\n");
       return;
    }
@@ -635,7 +639,7 @@ static void set_input_binds(void)
       Cbuf_AddText(buf);
    }
 
-   if (!strcmp(game_dir_booted(), "base"))
+   if (game_is(GAME_MODULE_HERETIC2) || game_is(GAME_MODULE_SOF))
       Cbuf_AddText("bind AUX1 \"+use\"\n");
 }
 
@@ -1395,14 +1399,11 @@ static const struct
    { "xatrix", "Quake II - The Reckoning", xatrix_GetGameAPI, xatrix_Swap_Init },
    { "zaero",  "Quake II - Zaero",         zaero_GetGameAPI,  zaero_Swap_Init  },
    { "ctf",    "Quake II - Capture the Flag", ctf_GetGameAPI,  ctf_Swap_Init    },
-   { "base",   "Heretic II",               GetGameAPI,        NULL             }
+   { "base",   "Heretic II",               GetGameAPI,        NULL             },
+   /* (Heretic II's directory has the same name: which of the two it is, the
+    * packs in it say - see game_module_for_content) */
+   { "base",   "Soldier of Fortune",       GetGameAPI,        NULL             }
 };
-
-/* The directory of the game that was loaded, by its module's name. */
-static const char *game_dir_booted(void)
-{
-   return game_modules[boot_game_module].dir;
-}
 
 #define GAME_MODULE_COUNT (sizeof(game_modules) / sizeof(game_modules[0]))
 
@@ -1417,9 +1418,27 @@ static unsigned game_module_for_dir(const char *dir)
    return 0;
 }
 
+/* The module for the pack that was opened. A "base" that Heretic II's
+ * pack was not opened from (Htic2-0.pak) is Soldier of Fortune's. */
+static unsigned game_module_for_content(const char *path, const char *dir)
+{
+   unsigned i       = game_module_for_dir(path_basename(dir));
+   const char *file = path_basename(path);
+   if (i == GAME_MODULE_HERETIC2 && strncasecmp(file, "htic2", 5))
+      i = GAME_MODULE_SOF;
+   return i;
+}
+
+static bool game_is(unsigned module)
+{
+   return boot_game_module == module;
+}
+
 void *Sys_GetGameAPI (void *parms)
 {
    unsigned i = game_module_for_dir(Cvar_VariableString("game"));
+   if (i == GAME_MODULE_HERETIC2 && Cvar_VariableValue("sof"))
+      i = GAME_MODULE_SOF;
    if (log_cb)
       log_cb(RETRO_LOG_INFO, "vitaQuakeII: game module %s (%s).\n",
             game_modules[i].dir, game_modules[i].title);
@@ -2811,6 +2830,7 @@ bool retro_load_game(const struct retro_game_info *info)
       path_lower[i] = tolower(path_lower[i]);
 
    extract_directory(g_rom_dir, info->path, sizeof(g_rom_dir));
+   boot_game_module = game_module_for_content(info->path, g_rom_dir);
 
    /* Get CD audio directory */
    fill_pathname_join(g_music_dir, g_rom_dir, "music", sizeof(g_music_dir));
@@ -2821,6 +2841,11 @@ bool retro_load_game(const struct retro_game_info *info)
       {
          /* Get game 'name' (i.e. subdirectory) */
          const char *game_name = path_basename(g_rom_dir);
+
+         /* (Heretic II's saves have the name of its directory, which is
+          * Soldier of Fortune's too) */
+         if (boot_game_module == GAME_MODULE_SOF)
+            game_name = "sof";
 
          /* > Build final save path */
          fill_pathname_join(g_save_dir, base_save_dir, game_name, sizeof(g_save_dir));
@@ -2845,21 +2870,21 @@ bool retro_load_game(const struct retro_game_info *info)
    /* The content's directory names the game: a mission pack's
     * directory takes that pack's module, and anything else has to be
     * the base game's. */
-   game_module      = game_module_for_dir(path_basename(g_rom_dir));
-   boot_game_module = game_module;
+   game_module      = boot_game_module;
 
-   /* (Heretic II pushes its buttons and levers with the pad's A) */
+   /* (Heretic II and Soldier of Fortune push their buttons and levers
+    * with the pad's A) */
    for (i = 0; input_desc[i].description; i++)
    {
       if (input_desc[i].device == RETRO_DEVICE_JOYPAD && input_desc[i].id == RETRO_DEVICE_ID_JOYPAD_A)
-         input_desc[i].description = !strcmp(game_dir_booted(), "base") ? "Push / Menu Select" : "Menu Select";
+         input_desc[i].description = (game_is(GAME_MODULE_HERETIC2) || game_is(GAME_MODULE_SOF)) ? "Push / Menu Select" : "Menu Select";
    }
    environ_cb(RETRO_ENVIRONMENT_SET_INPUT_DESCRIPTORS, input_desc);
    if (game_module == 0 && !strstr(path_lower, game_modules[0].dir))
    {
       static const char core_game_error_msg[] =
          "Error: Quake II game files required"
-         " (baseq2, rogue, xatrix, zaero, ctf or Heretic II's base)";
+         " (baseq2, rogue, xatrix, zaero, ctf, or the base of Heretic II or Soldier of Fortune)";
       unsigned msg_interface_version = 0;
       environ_cb(RETRO_ENVIRONMENT_GET_MESSAGE_INTERFACE_VERSION,
             &msg_interface_version);
@@ -3114,8 +3139,14 @@ void retro_run(void)
          argv[1] = "+set";
          argv[2] = "game";
          argv[3] = game_modules[boot_game_module].dir;
+         if (game_is(GAME_MODULE_SOF))
+         {
+            argv[argc++] = "+set";
+            argv[argc++] = "sof";
+            argv[argc++] = "1";
+         }
          /* (Heretic II is seen from behind its player, Corvus) */
-         if (!strcmp(game_modules[boot_game_module].dir, "base"))
+         if (game_is(GAME_MODULE_HERETIC2))
          {
             argv[argc++] = "+set";
             argv[argc++] = "cl_thirdperson";

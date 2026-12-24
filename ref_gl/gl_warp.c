@@ -26,6 +26,7 @@ typedef struct
 } viddef_t;
 
 #include "gl_local.h"
+#include "../ref_common/r_image_common.h"
 
 extern	model_t	*refgl_loadmodel;
 
@@ -596,6 +597,8 @@ void R_DrawSkyBox (void)
             || skymins[1][i] >= skymaxs[1][i])
          continue;
 
+      if (!sky_images[skytexorder[i]])
+         continue;
       GL_Bind (sky_images[skytexorder[i]]->texnum);
 
       float *SkyPos = gVertexBuffer;
@@ -625,6 +628,7 @@ extern char	*suf[6];
 void R_SetSky (char *name, float rotate, vec3_t axis)
 {
 	int		i;
+	qboolean	listed;
 	char	pathname[MAX_QPATH];
 
 	strncpy (skyname, name, sizeof(skyname)-1);
@@ -646,7 +650,11 @@ void R_SetSky (char *name, float rotate, vec3_t axis)
 			Com_sprintf (pathname, sizeof(pathname), "pics/skies/%s%s.m8", skyname, suf[i]);
 			sky_images[i] = GL_FindImage (pathname, it_sky, false);
 		}
-		if (!sky_images[i])
+		listed = !sky_images[i] && R_SkyListed (skyname);
+		if (listed && R_SkySideName (skyname, i, pathname, sizeof(pathname)))
+			sky_images[i] = GL_FindImage (pathname, it_sky, false);
+		/* (a side Soldier of Fortune's sky does not have is black) */
+		if (!sky_images[i] && !listed)
 			sky_images[i] = r_notexture;
 
 		if (gl_skymip->value || skyrotate)

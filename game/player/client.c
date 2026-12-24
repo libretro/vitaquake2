@@ -1002,7 +1002,11 @@ InitClientPersistant(gclient_t *client)
 	memset(&client->pers, 0, sizeof(client->pers));
 
 	/* (Corvus has none of the marine's weapons, but his own) */
-	if (!h2_active)
+	if (sof_active)
+	{
+		SF_StartKit(client);
+	}
+	else if (!h2_active)
 	{
 		item = FindItem("Blaster");
 		client->pers.selected_item = ITEM_INDEX(item);
