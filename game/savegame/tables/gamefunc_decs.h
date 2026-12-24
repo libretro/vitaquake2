@@ -1076,3 +1076,15 @@ extern void H2_ShotTouch ( edict_t * self , edict_t * other , cplane_t * plane ,
 extern void H2_BallTouch ( edict_t * self , edict_t * other , cplane_t * plane , csurface_t * surf ) ;
 extern void H2_BallThink ( edict_t * self ) ;
 extern void H2_FlameThink ( edict_t * self ) ;
+extern void H2_MonsterStand ( edict_t * self ) ;
+extern void H2_MonsterWalk ( edict_t * self ) ;
+extern void H2_MonsterRun ( edict_t * self ) ;
+extern void H2_MonsterMelee ( edict_t * self ) ;
+extern void H2_MonsterMissile ( edict_t * self ) ;
+extern void H2_MonsterSight ( edict_t * self , edict_t * other ) ;
+extern void H2_MonsterPain ( edict_t * self , edict_t * other , float kick , int damage ) ;
+extern void H2_MonsterDie ( edict_t * self , edict_t * inflictor , edict_t * attacker , int damage , vec3_t point ) ;
+extern void H2_SpawnerThink ( edict_t * self ) ;
+extern void H2_SpawnedAngry ( edict_t * self ) ;
+extern void H2_SpawnerUse ( edict_t * self , edict_t * other , edict_t * activator ) ;
+extern qboolean H2_MonsterCheckAttack ( edict_t * self ) ;

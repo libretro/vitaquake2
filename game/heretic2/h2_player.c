@@ -22,6 +22,7 @@ H2_Init(void)
 	if (h2_active)
 	{
 		gi.dprintf("Heretic II: the base game's module with Heretic II's player.\n");
+		H2_InitMonsters();
 	}
 }
 

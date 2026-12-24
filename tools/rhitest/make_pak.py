@@ -236,7 +236,9 @@ def box_map(mode=''):
     # (h2shot: Heretic II's room with a wall before the player, to be
     # broken by what he shoots)
     shot = mode == 'h2shot'
-    if shot:
+    # (h2rat: the room with a rat in it that bites, and says so as it dies)
+    rat = mode == 'h2rat'
+    if shot or rat:
         mode = 'h2base'
     lo, hi = (-128.0, -128.0, -64.0), (128.0, 128.0, 64.0)
     planes = []
@@ -476,6 +478,10 @@ def box_map(mode=''):
                                     b'{\n"classname" "trigger_puzzle"\n"origin" "0 0 0"\n"targetname" "lock"\n"item" "item_puzzle_townkey"\n"target" "opened"\n}\n'
                                     b'{\n"classname" "trigger_relay"\n"origin" "0 0 0"\n"targetname" "opened"\n"message" "3"\n}\n'
                                     b'{\n"classname" "shrine_mana"\n"model" "*1"\n"origin" "-164 0 0"\n}\n')
+        if rat:
+            entities = entities.replace(b'{\n"classname" "obj_barrel"\n"origin" "40 30 -40"\n"skinnum" "1"\n}\n',
+                                        b'{\n"classname" "monster_rat"\n"origin" "60 40 -40"\n"angle" "200"\n"target" "said"\n}\n')
+            assert b'monster_rat' in entities
         assert shot or b'obj_lever3' in entities
     if mode in ('door', 'walk', 'hubload'):
         # (the panel's colours are looked for as they are: nothing burns
@@ -516,7 +522,7 @@ def box_map(mode=''):
 
 def main():
     # (Heretic II's own layout: base/Htic2-0.pak)
-    out = os.path.join(sys.argv[1], 'base' if (len(sys.argv) > 2 and sys.argv[2] in ('h2base', 'h2shot')) else 'baseq2')
+    out = os.path.join(sys.argv[1], 'base' if (len(sys.argv) > 2 and sys.argv[2] in ('h2base', 'h2shot', 'h2rat')) else 'baseq2')
     os.makedirs(out, exist_ok=True)
     palette = []
     for i in range(256):
@@ -563,7 +569,7 @@ def main():
     # (the game runs "d1" once it is up: its attract loop. Here the room,
     # or with "console" as the second argument only the console)
     mode = sys.argv[2] if len(sys.argv) > 2 else ''
-    if mode == 'h2shot':
+    if mode in ('h2shot', 'h2rat'):
         mode = 'h2base'
     # (a "wait" puts the rest of the line off by a frame)
     later = b'w100;w100'
@@ -687,6 +693,7 @@ def main():
         # them: seen from behind, it is in the picture)
         files['players/male/tris.md2'] = files['models/objects/barrels/tris.md2']
         files['models/objects/barrel/normal/tris.fm'] = files['models/objects/barrels/tris.md2']
+        files['models/monsters/rat/tris.fm'] = files['models/objects/barrels/tris.md2']
         files['models/objects/levers/lever3/tris.fm'] = files['models/objects/barrels/tris.md2']
         files['levelmsg.txt'] = b'// # signifies a .wav file\r\nThe panel@is broken.#corvus\\locked.wav\r\n'
         files['levelmsg.txt'] += b'It is open.\r\n'

@@ -135,10 +135,25 @@ static const h2_shot_t h2_shots[] = {
 	{ "storm_arrow", "models/spells/redrainarrow/tris.fm", EF_GIB, RF_FULLBRIGHT,
 		1000, 6, 35, 10, 0, 0, NULL, 0, "weapons/redrainhit.wav" },
 	{ "phoenix_arrow", "models/spells/phoenixarrow/tris.fm", EF_ROCKET, RF_FULLBRIGHT,
-		640, 8, 175, 0, 175, 128, "sprites/fx/redexpl.sp2", 12, "weapons/phoenixhit.wav" }
+		640, 8, 175, 0, 175, 128, "sprites/fx/redexpl.sp2", 12, "weapons/phoenixhit.wav" },
+	/* (the monsters') */
+	{ "elf_spell", "sprites/fx/fire.sp2", EF_ANIM_ALLFAST, RF_TRANSLUCENT,
+		500, 4, 4, 4, 0, 0, "sprites/fx/redexpl.sp2", 4, "monsters/plagueelf/spellhit.wav" },
+	{ "guard_spell", "sprites/fx/haloblue.sp2", 0, RF_TRANSLUCENT,
+		600, 4, 5, 5, 0, 0, "sprites/fx/haloblue.sp2", 2, "monsters/plagueelf/spell2hit.wav" },
+	{ "arrow", "models/objects/projectiles/sitharrow/tris.fm", 0, RF_FULLBRIGHT,
+		750, 4, 6, 2, 0, 0, NULL, 0, "weapons/ssithraarrowimpact.wav" },
+	{ "spoo", "sprites/fx/halogreen.sp2", 0, RF_TRANSLUCENT,
+		450, 4, 4, 4, 0, 0, "sprites/fx/halogreen.sp2", 2, "monsters/beetle/spoo_hit.wav" },
+	{ "insect_spell", "sprites/fx/halo.sp2", EF_ANIM_ALLFAST, RF_TRANSLUCENT,
+		700, 4, 8, 6, 0, 0, "sprites/fx/halo.sp2", 3, "weapons/magicmissilehit.wav" },
+	{ "dagger", "models/objects/projectiles/assasinknife/tris.fm", 0, RF_FULLBRIGHT,
+		500, 4, 7, 6, 0, 0, NULL, 0, "monsters/assassin/daghitw.wav" },
+	{ "seraph_spell", "sprites/fx/haloblue.sp2", EF_BLUEHYPERBLASTER, RF_TRANSLUCENT,
+		600, 4, 10, 6, 0, 0, "sprites/fx/haloblue.sp2", 3, "monsters/seraph/guard/spellhit.wav" },
+	{ "gas_bomb", "models/monsters/spreader/bomb/tris.fm", 0, 0,
+		450, 4, 0, 0, 14, 110, "sprites/fx/puff.sp2", 5, "monsters/spreader/gasbomb.wav" }
 };
-
-enum { SHOT_FIST, SHOT_THUNDER, SHOT_HELLORB, SHOT_SPHERE, SHOT_STORM, SHOT_PHOENIX, SHOTS };
 
 /*
  * Storm arrows bring rain down where they land: for eight seconds, what
@@ -241,7 +256,9 @@ H2_ShotTouch(edict_t *self, edict_t *other, cplane_t *plane, csurface_t *surf)
 	vec3_t at;
 	int damage;
 
-	if (!self || !other || (other == self->owner) || (self->style < 0) || (self->style >= SHOTS))
+	/* (a table of kinds, and a saved game says which) */
+	if (!self || !other || (other == self->owner) || (self->style < 0) ||
+		(self->style >= (int)(sizeof(h2_shots) / sizeof(h2_shots[0]))))
 	{
 		return;
 	}
@@ -255,7 +272,7 @@ H2_ShotTouch(edict_t *self, edict_t *other, cplane_t *plane, csurface_t *surf)
 	shot = &h2_shots[self->style];
 	owner = self->owner ? self->owner : self;
 
-	if (other->takedamage)
+	if (other->takedamage && shot->damage)
 	{
 		damage = shot->damage + (shot->more ? (randk() & 0x7fff) % (shot->more + 1) : 0);
 		T_Damage(other, self, owner, self->velocity, self->s.origin,
@@ -292,7 +309,22 @@ H2_ShotTouch(edict_t *self, edict_t *other, cplane_t *plane, csurface_t *surf)
 	G_FreeEdict(self);
 }
 
-static void
+void
+H2_PrecacheShot(int kind)
+{
+	const h2_shot_t *shot = &h2_shots[kind];
+
+	gi.modelindex((char *)shot->model);
+
+	if (shot->burst)
+	{
+		gi.modelindex((char *)shot->burst);
+	}
+
+	gi.soundindex((char *)shot->noise);
+}
+
+void
 H2_Shoot(edict_t *ent, int kind, vec3_t start, vec3_t dir)
 {
 	const h2_shot_t *shot = &h2_shots[kind];
@@ -359,13 +391,23 @@ H2_FireStaff(edict_t *ent)
 	VectorCopy(ent->s.origin, start);
 	start[2] += ent->viewheight - 12;
 	VectorMA(start, 72, forward, end);
-	VectorSet(mins, -10, -10, -10);
-	VectorSet(maxs, 10, 10, 10);
-	tr = gi.trace(start, mins, maxs, end, ent, MASK_SHOT);
 
-	if (tr.fraction == 1.0)
+	/* (whoever is before him, from his feet to his head: a rat is no
+	   higher than his knee) */
+	VectorSet(mins, -12, -12, -22 - (ent->viewheight - 12));
+	VectorSet(maxs, 12, 12, 16);
+	tr = gi.trace(start, mins, maxs, end, ent, CONTENTS_MONSTER);
+
+	if ((tr.fraction == 1.0) || !tr.ent || !tr.ent->takedamage || !CanDamage(tr.ent, ent))
 	{
-		return;
+		VectorSet(mins, -10, -10, -10);
+		VectorSet(maxs, 10, 10, 10);
+		tr = gi.trace(start, mins, maxs, end, ent, MASK_SHOT);
+
+		if (tr.fraction == 1.0)
+		{
+			return;
+		}
 	}
 
 	if (tr.ent && tr.ent->takedamage)
@@ -666,16 +708,9 @@ H2_WeaponPrecache(void)
 
 	H2_WeaponModels();
 
-	for (i = 0; i < SHOTS; i++)
+	for (i = SHOT_FIST; i <= SHOT_PHOENIX; i++)
 	{
-		gi.modelindex((char *)h2_shots[i].model);
-
-		if (h2_shots[i].burst)
-		{
-			gi.modelindex((char *)h2_shots[i].burst);
-		}
-
-		gi.soundindex((char *)h2_shots[i].noise);
+		H2_PrecacheShot(i);
 	}
 
 	gi.modelindex("models/spells/maceball/tris.fm");

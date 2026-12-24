@@ -501,9 +501,11 @@ and any new think, touch or use function goes in
 `game/savegame/tables/gamefunc_*.h` or a saved game cannot name it. `base` is run by the base game's module
 for now: the levels load, furnished, can be walked as Corvus, and their
 doors, levers, triggers, pickups, locks and shrines work, and so do his
-weapons and offensive spells (`h2_weapon.c`); nothing else of Heretic
-II's own game (its monsters, defensive spells, effects, scripts) is there
-yet. What the player holds and wears is parts of his own model: names of
+weapons and offensive spells (`h2_weapon.c`) and seventeen kinds of
+monster (`h2_monster.c`: the base game's AI, and a table of what makes
+each its own; a new kind goes at the table's end, with its acts in
+`game/savegame/tables/gamemmove_list.h`); nothing else of Heretic II's
+own game (its leaders, defensive spells, effects, scripts) is there yet. What the player holds and wears is parts of his own model: names of
 files there are not (`w_h2staff.md2`, `a_h2armor.md2`), which
 `R_FlexFileName` and `R_FlexNodes` make of `players/<model>/tris.fm`. Its items are in `h2_items.c`, put after
 the base game's in the item list when Heretic II is played and only then:

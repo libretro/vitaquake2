@@ -574,6 +574,18 @@ linux() {
       return 0
    }
    check "core in software: Heretic II's weapons: a wall is broken by a spell, out of the staff's reach" h2_shot
+   # (a rat across the room sees the player, comes for him, and runs onto
+   # his staff; left alone with his hands at his sides, it lives)
+   python3 $T/make_pak.py "$WORK/h2rat" h2rat || fails=$((fails + 1))
+   h2_rat() {
+      RHITEST_VERBOSE=1 "$WORK/host_soft" "$CORE" "$WORK/h2rat/base/Htic2-0.pak" 400 960x544 960 544 > "$WORK/log.txt" 2>&1 || { tail -5 "$WORK/log.txt"; return 1; }
+      grep -a "monster_rat" "$WORK/log.txt" && return 1
+      tr '\r' '\n' < "$WORK/log.txt" | grep -a -q "is broken" && { echo "the rat died with nobody striking it"; return 1; }
+      RHITEST_VERBOSE=1 RHITEST_PAD=60:13:330 "$WORK/host_soft" "$CORE" "$WORK/h2rat/base/Htic2-0.pak" 400 960x544 960 544 > "$WORK/log.txt" 2>&1 || { tail -5 "$WORK/log.txt"; return 1; }
+      tr '\r' '\n' < "$WORK/log.txt" | grep -a -q "is broken" || { echo "the rat did not come, or did not die"; return 1; }
+      return 0
+   }
+   check "core in software: Heretic II's monsters: a rat comes for the player and dies on his staff" h2_rat
    # (what breaks throws out a key, and the lock the player stands at
    # asks for it, and opens for it - once)
    h2_key() {

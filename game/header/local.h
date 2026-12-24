@@ -1115,6 +1115,21 @@ void H2_WeaponThink(edict_t *ent);
 void H2_WeaponPrecache(void);
 void H2_SetHeld(edict_t *ent);
 void H2_StartKit(gclient_t *client);
+
+/* (what is shot: the player's, then the monsters') */
+enum { SHOT_FIST, SHOT_THUNDER, SHOT_HELLORB, SHOT_SPHERE, SHOT_STORM, SHOT_PHOENIX,
+	SHOT_SPELL, SHOT_PSPELL, SHOT_ARROW, SHOT_SPOO, SHOT_INSECT, SHOT_DAGGER, SHOT_SERAPH, SHOT_GAS,
+	SHOTS };
+void H2_Shoot(edict_t *ent, int kind, vec3_t start, vec3_t dir);
+void H2_PrecacheShot(int kind);
+
+#define H2_MONSTER_KINDS 17
+void H2_InitMonsters(void);
+qboolean H2_SpawnMonster(edict_t *ent);
+void H2_SpawnedAngry(edict_t *self);
+void H2_func_monsterspawner(edict_t *ent);
+void walkmonster_start_go(edict_t *self);
+void monster_start_go(edict_t *self);
 extern const char *h2_statusbar;
 qboolean H2_UseTarget(edict_t *target, edict_t *ent);
 void H2_BreakDie(edict_t *self, edict_t *inflictor, edict_t *attacker, int damage, vec3_t point);

@@ -19,6 +19,7 @@ extern void SP_func_plat(edict_t *ent);
 extern void SP_func_rotating(edict_t *ent);
 extern void SP_func_train(edict_t *ent);
 extern void SP_func_water(edict_t *ent);
+extern void SP_info_null(edict_t *ent);
 extern void SP_info_notnull(edict_t *ent);
 extern void SP_target_changelevel(edict_t *ent);
 extern void SP_trigger_hurt(edict_t *ent);
@@ -972,6 +973,8 @@ static const h2_spawn_t h2_spawns[] = {
 	{ "func_rotating", H2_func_rotating },
 	{ "func_train", H2_func_train },
 	{ "func_water", H2_func_water },
+	{ "func_monsterspawner", H2_func_monsterspawner },
+	{ "info_buoy", SP_info_null },
 	{ "item_spitter", H2_item_spitter },
 	{ "misc_teleporter", H2_misc_teleporter },
 	{ "misc_teleporter_dest", SP_info_notnull },
@@ -1021,5 +1024,5 @@ H2_Spawn(edict_t *ent)
 		}
 	}
 
-	return H2_SpawnItem(ent) || H2_SpawnShrine(ent) || H2_SpawnProp(ent);
+	return H2_SpawnItem(ent) || H2_SpawnMonster(ent) || H2_SpawnShrine(ent) || H2_SpawnProp(ent);
 }

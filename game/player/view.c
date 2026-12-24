@@ -173,7 +173,9 @@ P_DamageFeedback(edict_t *player)
 			l = 100;
 		}
 
-		gi.sound(player, CHAN_VOICE, gi.soundindex(va("*pain%i_%i.wav",
+		gi.sound(player, CHAN_VOICE, h2_active ?
+				gi.soundindex((r & 1) ? "player/corvuspain1.wav" : "player/corvuspain2.wav") :
+				gi.soundindex(va("*pain%i_%i.wav",
 								l, r)), 1, ATTN_NORM, 0);
 	}
 

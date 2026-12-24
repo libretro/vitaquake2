@@ -768,9 +768,29 @@ unsigned R_FlexNodes (const char *name)
 		{ "w_h2bow",   (1u << 2) | (1u << 6) | (1u << 12) },
 		{ "a_h2armor", (1u << 4) }
 	};
+	/* (a monster's model has each thing one may be armed with: the elf's
+	 * hammer, hoe and hook, the insects' spear and staff) */
+	static const struct { const char *end; unsigned nodes; } armed[] = {
+		{ "plaguelf/h2_hammer.md2", (1u << 1) | (1u << 4) | 0x7e0u },
+		{ "plaguelf/h2_hoe.md2",    (1u << 1) | (1u << 2) | 0x7e0u },
+		{ "plaguelf/h2_gaff.md2",   (1u << 1) | (1u << 3) | 0x7e0u },
+		{ "male/h2_spear.md2",      0xffffu & ~((1u << 9) | (1u << 10)) },
+		{ "female/h2_staff.md2",    0xffffu & ~((1u << 7) | (1u << 9)) }
+	};
 	const char	*file;
-	int			i;
+	int			i, len;
 
+	if (!strncmp (name, "models/monsters/", 16))
+	{
+		len = (int)strlen (name);
+		for (i = 0; i < (int)(sizeof(armed)/sizeof(armed[0])); i++)
+		{
+			int		endlen = (int)strlen (armed[i].end);
+
+			if (len > endlen && !strcmp (name + len - endlen, armed[i].end))
+				return armed[i].nodes;
+		}
+	}
 	if (strncmp (name, "players/", 8))
 		return ~0u;
 	file = strrchr (name, '/') + 1;
@@ -799,8 +819,9 @@ qboolean R_FlexFileName (const char *name, char *out)
 		return false;
 	strcpy (out, name);
 	file = strrchr (name, '/');
-	if (file && !strncmp (name, "players/", 8)
+	if (file && ((!strncmp (name, "players/", 8)
 		&& (!strncmp (file, "/w_h2", 5) || !strncmp (file, "/a_h2", 5)))
+		|| (!strncmp (name, "models/monsters/", 16) && !strncmp (file, "/h2_", 4))))
 	{
 		if ((file - name) + 9 >= MAX_QPATH)
 			return false;
@@ -955,12 +976,15 @@ flex_scale
 
 How large a model is drawn, of the size it is made. Heretic II's
 entities have a size of their own, which this engine's have not: the
-few that are made far larger than the game has them are made that size
-as they are read (their radius is 90 and 126, for 24 and 16).
+few that are made far from the size the game has them are made it as they
+are read (their radius is 90 and 126, for 24 and 16).
 ==============
 */
 static float flex_scale (const char *name)
 {
+	/* (the giant rat's is an ordinary one's with a skin of its own) */
+	if (!strncmp (name, "models/monsters/rat/superduperat/", 33))
+		return 2.0f;
 	if (!strncmp (name, "models/spells/sphere/", 21))
 		return 24.0f / 90.0f;
 	if (!strncmp (name, "models/spells/maceball/", 23))

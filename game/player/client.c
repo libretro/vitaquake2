@@ -970,7 +970,9 @@ player_die(edict_t *self, edict_t *inflictor, edict_t *attacker,
 				}
 			}
 
-			gi.sound(self, CHAN_VOICE, gi.soundindex(va("*death%i.wav",
+			gi.sound(self, CHAN_VOICE, h2_active ?
+					gi.soundindex((randk() & 1) ? "player/corvusdeth1.wav" : "player/corvusdeth2.wav") :
+					gi.soundindex(va("*death%i.wav",
 							(randk() % 4) + 1)), 1, ATTN_NORM, 0);
 		}
 	}
