@@ -229,6 +229,61 @@ def cin(seconds):
 HEAVY_TEXTURES, HEAVY_SOUNDS, HEAVY_FACES = 300, 120, 6000
 
 
+def script(*lines):
+    """One of Heretic II's scripts (ds/...os): a line is an operation's
+    number and what follows it - bytes as they are, ('to', name) where a
+    ('at', name) is - and 'push' of a value."""
+    out, places, holes = bytearray(struct.pack('<i', 3)), {}, []
+    for line in lines:
+        if line[0] == 'at':
+            places[line[1]] = len(out)
+            continue
+        if line[0] == 'push':
+            value = line[1]
+            line = (17, bytes([4]) + value.encode() + b'\0' if isinstance(value, str) else
+                    b'\x02' + struct.pack('<3f', *value) if isinstance(value, tuple) else
+                    b'\x01' + struct.pack('<f', value) if isinstance(value, float) else
+                    b'\x00' + struct.pack('<i', value))
+        elif line[0] == 'var':
+            line = (17, b'\x05' + struct.pack('<i', line[1]))
+        out.append(line[0])
+        for part in line[1:]:
+            if isinstance(part, tuple):
+                holes.append((len(out), part[1]))
+                part = bytes(4)
+            out += part
+    for at, name in holes:
+        out[at:at + 4] = struct.pack('<i', places[name])
+    return bytes(out)
+
+
+def scene():
+    """What h2scene's room is run by: seen through a camera, the panel
+    goes up and down twice, as someone acts; then line 2 of levelmsg.txt,
+    and with the scene over line 3."""
+    def name(kind, what, type_, index):
+        return (kind, what + b'\0' + bytes([type_]) + struct.pack('<i', index))
+    return script(
+        name(4, b'panel', 3, 0), name(2, b'who', 3, 1), name(2, b'cam', 3, 2),
+        name(2, b'moved', 0, 3), name(2, b'acted', 0, 4), name(2, b'times', 0, 5), name(2, b'by', 2, 6),
+        ('push', 'tome'), (17, b'\x07\x00'), ('var', 1), (7,),
+        ('push', 'cam'), (17, b'\x07\x00'), ('var', 2), (7,),
+        ('push', (0.0, 0.0, 16.0)), ('var', 6), (7,),
+        (31, b'\x02'), ('var', 2), (27,),
+        ('at', 'again'),
+        ('var', 0), ('var', 6), ('push', 1.0), ('var', 3), (25, b'\x05'),
+        ('var', 1), ('push', 30), ('push', 3), ('var', 4), (33, b'\x09'),
+        ('var', 3), ('var', 4), (23, b'\x82'),
+        ('push', -1), ('var', 6), (14,),
+        ('push', 1), ('var', 5), (12,),
+        # (four times: up and down, and again)
+        ('var', 5), ('push', 4), (19, b'\x01', ('to', 'over')), (16, ('to', 'again')),
+        ('at', 'over'),
+        ('push', 2), (29, b'\x08'), ('push', 1), (22,),
+        ('var', 2), (27,), (32, b'\x02'),
+        ('push', 3), (29, b'\x08'), (20,))
+
+
 def box_map(mode=''):
     """maps/box.bsp: a room of six walls, 256 units a side and 128 high,
     with a player start in it. One empty leaf, a solid one behind each wall
@@ -238,7 +293,10 @@ def box_map(mode=''):
     shot = mode == 'h2shot'
     # (h2rat: the room with a rat in it that bites, and says so as it dies)
     rat = mode == 'h2rat'
-    if shot or rat:
+    # (h2scene: the room with a script that plays a scene in it, and two
+    # that are damaged)
+    played = mode == 'h2scene'
+    if shot or rat or played:
         mode = 'h2base'
     lo, hi = (-128.0, -128.0, -64.0), (128.0, 128.0, 64.0)
     planes = []
@@ -482,6 +540,15 @@ def box_map(mode=''):
             entities = entities.replace(b'{\n"classname" "obj_barrel"\n"origin" "40 30 -40"\n"skinnum" "1"\n}\n',
                                         b'{\n"classname" "monster_rat"\n"origin" "60 40 -40"\n"angle" "200"\n"target" "said"\n}\n')
             assert b'monster_rat' in entities
+        if played:
+            entities = entities.replace(b'"target" "panel"\n}\n', b'"target" "nothing"\n}\n', 1)
+            # (nothing burns the player: it is a long scene)
+            entities = entities.replace(b'{\n"classname" "target_laser"\n"origin" "-64 -100 -30"\n"angle" "90"\n"spawnflags" "3"\n}\n', b'')
+            entities = entities.rstrip(b'\0') + (b'{\n"classname" "script_runner"\n"origin" "0 0 0"\n"script" "rhitest/scene"\n"parm1" "panel"\n}\n'
+                         b'{\n"classname" "script_runner"\n"origin" "0 0 0"\n"script" "rhitest/endless"\n}\n'
+                         b'{\n"classname" "script_runner"\n"origin" "0 0 0"\n"script" "rhitest/cut"\n}\n'
+                         b'{\n"classname" "misc_remote_camera"\n"origin" "100 100 40"\n"targetname" "cam"\n"target" "tome"\n"spawnflags" "2"\n}\n'
+                         b'{\n"classname" "character_tome"\n"origin" "0 60 0"\n"targetname" "tome"\n}\n\0')
         assert shot or b'obj_lever3' in entities
     if mode in ('door', 'walk', 'hubload'):
         # (the panel's colours are looked for as they are: nothing burns
@@ -522,7 +589,7 @@ def box_map(mode=''):
 
 def main():
     # (Heretic II's own layout: base/Htic2-0.pak)
-    out = os.path.join(sys.argv[1], 'base' if (len(sys.argv) > 2 and sys.argv[2] in ('h2base', 'h2shot', 'h2rat')) else 'baseq2')
+    out = os.path.join(sys.argv[1], 'base' if (len(sys.argv) > 2 and sys.argv[2] in ('h2base', 'h2shot', 'h2rat', 'h2scene')) else 'baseq2')
     os.makedirs(out, exist_ok=True)
     palette = []
     for i in range(256):
@@ -569,7 +636,8 @@ def main():
     # (the game runs "d1" once it is up: its attract loop. Here the room,
     # or with "console" as the second argument only the console)
     mode = sys.argv[2] if len(sys.argv) > 2 else ''
-    if mode in ('h2shot', 'h2rat'):
+    played = mode == 'h2scene'
+    if mode in ('h2shot', 'h2rat', 'h2scene'):
         mode = 'h2base'
     # (a "wait" puts the rest of the line off by a frame)
     later = b'w100;w100'
@@ -653,6 +721,9 @@ def main():
              'cinheader': b'map rhitest.cin+box',
              'save': b'map box;' + later + b';save rhitest;' + later + b';load rhitest',
              'load': b'map box;' + later + b';load rhitest'}.get(mode, b'map box')
+    # (a scene is saved and loaded in the middle of it)
+    if played:
+        start = b'map box;w100;w100;save scene;w10;load scene'
     files['default.cfg'] = (b'alias l1 "set name hostman;set hostname rhitest;set deathmatch 1;set maxclients 4"\n'
                             + b'alias w1000 "w100;w100;w100;w100;w100;w100;w100;w100;w100;w100"\n'
                             + b'alias l1c "set name hostman;set hostname rhitest;set deathmatch 0;set coop 1;set maxclients 4"\n'
@@ -697,6 +768,11 @@ def main():
         files['models/objects/levers/lever3/tris.fm'] = files['models/objects/barrels/tris.md2']
         files['levelmsg.txt'] = b'// # signifies a .wav file\r\nThe panel@is broken.#corvus\\locked.wav\r\n'
         files['levelmsg.txt'] += b'It is open.\r\n'
+        if played:
+            files['models/spells/book/tris.fm'] = files['models/objects/barrels/tris.md2']
+            files['ds/rhitest/scene.os'] = scene()
+            files['ds/rhitest/endless.os'] = script(('at', 'here'), (16, ('to', 'here')))
+            files['ds/rhitest/cut.os'] = scene()[:122]
         files['gamemsg.txt'] = b';\r\n' * 86 + b'You need the key.\r\n'
         files['models/items/puzzles/townkey/tris.fm'] = files['models/objects/barrels/tris.md2']
         files['players/male/Corvus.m8'] = files['models/objects/barrels/skin.m8']

@@ -947,6 +947,7 @@ typedef enum
 #define STAT_FLASHES 15                 /* cleared each frame, 1 = health, 2 = armor */
 #define STAT_CHASE 16
 #define STAT_SPECTATOR 17
+#define STAT_H2_CAMERA 31               /* (Heretic II) seen through a camera */
 
 #define MAX_STATS 32
 

@@ -1086,4 +1086,8 @@
 {"H2_SpawnedAngry", (byte *)H2_SpawnedAngry},
 {"H2_SpawnerUse", (byte *)H2_SpawnerUse},
 {"H2_MonsterCheckAttack", (byte *)H2_MonsterCheckAttack},
+{"H2_CameraUse", (byte *)H2_CameraUse},
+{"H2_ScriptUse", (byte *)H2_ScriptUse},
+{"H2_ScriptBegin", (byte *)H2_ScriptBegin},
+{"H2_ScriptBlocked", (byte *)H2_ScriptBlocked},
 {0, 0}

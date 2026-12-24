@@ -586,6 +586,26 @@ linux() {
       return 0
    }
    check "core in software: Heretic II's monsters: a rat comes for the player and dies on his staff" h2_rat
+   # (a script moves the panel and has someone act, each waited for, and
+   # is saved and loaded as it does; one beside it never ends, and one is
+   # cut short)
+   python3 $T/make_pak.py "$WORK/h2scene" h2scene || fails=$((fails + 1))
+   h2_scene() {
+      RHITEST_VERBOSE=1 "$WORK/host_soft" "$CORE" "$WORK/h2scene/base/Htic2-0.pak" 700 960x544 960 544 > "$WORK/log.txt" 2>&1 || { tail -5 "$WORK/log.txt"; return 1; }
+      tr '\r' '\n' < "$WORK/log.txt" > "$WORK/h2scene.txt"
+      grep -a -q "script rhitest/cut: stopped" "$WORK/h2scene.txt" || { echo "a script cut short was not found out"; return 1; }
+      played=$(grep -a -c "The panel" "$WORK/h2scene.txt"); over=$(grep -a -c "It is open" "$WORK/h2scene.txt")
+      [ "$played" = 1 ] || { echo "the scene was played to its end $played times, not once"; return 1; }
+      [ "$over" = 1 ] || { echo "the scene was over $over times, not once"; return 1; }
+      # (a button pressed: the rest of it at once, and unsaid)
+      rm -rf "$WORK/h2scene/base/save"
+      RHITEST_VERBOSE=1 RHITEST_PAD=260:13:6 "$WORK/host_soft" "$CORE" "$WORK/h2scene/base/Htic2-0.pak" 700 960x544 960 544 > "$WORK/log.txt" 2>&1 || { tail -5 "$WORK/log.txt"; return 1; }
+      tr '\r' '\n' < "$WORK/log.txt" > "$WORK/h2scene.txt"
+      grep -a -q "The panel" "$WORK/h2scene.txt" && { echo "the scene was not skipped"; return 1; }
+      grep -a -q "It is open" "$WORK/h2scene.txt" || { echo "the scene, skipped, was not ended"; return 1; }
+      return 0
+   }
+   check "core in software: Heretic II's scripts: a scene saved and loaded in the middle is played to its end" h2_scene
    # (what breaks throws out a key, and the lock the player stands at
    # asks for it, and opens for it - once)
    h2_key() {

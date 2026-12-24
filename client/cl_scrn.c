@@ -1414,7 +1414,9 @@ void SCR_UpdateScreen (void)
 
 			V_RenderView ( separation[i] );
 
-			SCR_DrawStats ();
+			/* (nor while a scene is looked at, in Heretic II) */
+			if (!cl.frame.playerstate.stats[STAT_H2_CAMERA])
+				SCR_DrawStats ();
 			if (cl.frame.playerstate.stats[STAT_LAYOUTS] & 1)
 				SCR_DrawLayout ();
 			if (cl.frame.playerstate.stats[STAT_LAYOUTS] & 2)

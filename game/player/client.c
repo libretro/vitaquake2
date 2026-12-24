@@ -2257,6 +2257,28 @@ ClientThink(edict_t *ent, usercmd_t *ucmd)
 		return;
 	}
 
+	/* (Heretic II: a camera shows something, or a scene is played) */
+	if (H2_Held(ent))
+	{
+		/* (it looks on afterwards where it did before) */
+		for (i = 0; i < 3; i++)
+		{
+			client->ps.pmove.delta_angles[i] += (short)(ANGLE2SHORT(client->resp.cmd_angles[i]) - ucmd->angles[i]);
+			client->resp.cmd_angles[i] = SHORT2ANGLE(ucmd->angles[i]);
+		}
+
+		if ((ucmd->buttons & ~client->oldbuttons) & (BUTTON_ATTACK | BUTTON_USE))
+		{
+			H2_SkipScene();
+		}
+
+		client->oldbuttons = ucmd->buttons;
+		client->ps.pmove.pm_type = PM_FREEZE;
+		client->buttons = client->latched_buttons = 0;
+		H2_HoldPlayer(ent);
+		return;
+	}
+
 	pm_passent = ent;
 
 	if (ent->client->chase_target)

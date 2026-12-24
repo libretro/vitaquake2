@@ -411,7 +411,7 @@ void SCR_DrawCrosshair (void)
 {
 	float scale;
 
-	if (!crosshair->value)
+	if (!crosshair->value || cl.frame.playerstate.stats[STAT_H2_CAMERA])
 		return;
 
 	if (crosshair->modified)

@@ -1088,3 +1088,7 @@ extern void H2_SpawnerThink ( edict_t * self ) ;
 extern void H2_SpawnedAngry ( edict_t * self ) ;
 extern void H2_SpawnerUse ( edict_t * self , edict_t * other , edict_t * activator ) ;
 extern qboolean H2_MonsterCheckAttack ( edict_t * self ) ;
+extern void H2_CameraUse ( edict_t * self , edict_t * other , edict_t * activator ) ;
+extern void H2_ScriptUse ( edict_t * self , edict_t * other , edict_t * activator ) ;
+extern void H2_ScriptBegin ( edict_t * self ) ;
+extern void H2_ScriptBlocked ( edict_t * self , edict_t * other ) ;

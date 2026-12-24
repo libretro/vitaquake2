@@ -549,6 +549,11 @@ G_RunFrame(void)
 		return;
 	}
 
+	if (h2_active)
+	{
+		H2_RunScripts();
+	}
+
 	/* treat each object in turn
 	   even the world gets a chance
 	   to think */
@@ -581,6 +586,12 @@ G_RunFrame(void)
 		if ((i > 0) && (i <= maxclients->value))
 		{
 			ClientBeginServerFrame(ent);
+			continue;
+		}
+
+		/* (Heretic II: not while a scene is played it is not in) */
+		if (h2_active && H2_Waits(ent))
+		{
 			continue;
 		}
 

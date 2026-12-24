@@ -505,7 +505,12 @@ weapons and offensive spells (`h2_weapon.c`) and seventeen kinds of
 monster (`h2_monster.c`: the base game's AI, and a table of what makes
 each its own; a new kind goes at the table's end, with its acts in
 `game/savegame/tables/gamemmove_list.h`); nothing else of Heretic II's
-own game (its leaders, defensive spells, effects, scripts) is there yet. What the player holds and wears is parts of his own model: names of
+own game (its leaders, defensive spells, effects) is there yet. The
+levels' scripts (`ds/*.os`, bytecode) and cameras are `h2_script.c`, with
+the actors of the scenes in `h2_actors.h`: a script comes from a file, so
+every read, jump and index in it is checked, and it runs so many
+instructions a frame at most. What they are at is written after a level's
+entities, as it is: no pointer goes into `h2_play`. What the player holds and wears is parts of his own model: names of
 files there are not (`w_h2staff.md2`, `a_h2armor.md2`), which
 `R_FlexFileName` and `R_FlexNodes` make of `players/<model>/tris.fm`. Its items are in `h2_items.c`, put after
 the base game's in the item list when Heretic II is played and only then:

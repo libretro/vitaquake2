@@ -1122,6 +1122,12 @@ WriteLevel(const char *filename)
 	i = -1;
 	rfwrite(&i, sizeof(i), 1, f);
 
+	/* (Heretic II: what the level's scripts are at) */
+	if (h2_active)
+	{
+		rfwrite((void *)H2_ScriptsState(), H2_ScriptsSize(), 1, f);
+	}
+
 	rfclose(f);
 }
 
@@ -1247,6 +1253,23 @@ ReadLevel(const char *filename)
 		/* let the server rebuild world links for this ent */
 		memset(&ent->area, 0, sizeof(ent->area));
 		gi.linkentity(ent);
+	}
+
+	if (h2_active)
+	{
+		void *state = gi.TagMalloc(H2_ScriptsSize(), TAG_LEVEL);
+
+		/* (one saved before there were scripts has none) */
+		if (rfread(state, H2_ScriptsSize(), 1, f) == 1)
+		{
+			H2_RestoreScripts(state);
+		}
+		else
+		{
+			H2_ClearScripts();
+		}
+
+		gi.TagFree(state);
 	}
 
 	rfclose(f);

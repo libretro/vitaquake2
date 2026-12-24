@@ -353,7 +353,7 @@ H2_trigger_once(edict_t *ent)
  * trigger_Deactivate puts what it targets out of action, and
  * trigger_Activate back in it.
  */
-static void
+void
 H2_Suspend(edict_t *ent, qboolean off)
 {
 	if (off)
@@ -976,11 +976,13 @@ static const h2_spawn_t h2_spawns[] = {
 	{ "func_monsterspawner", H2_func_monsterspawner },
 	{ "info_buoy", SP_info_null },
 	{ "item_spitter", H2_item_spitter },
+	{ "misc_remote_camera", H2_misc_remote_camera },
 	{ "misc_teleporter", H2_misc_teleporter },
 	{ "misc_teleporter_dest", SP_info_notnull },
 	{ "obj_lever1", H2_obj_lever },
 	{ "obj_lever2", H2_obj_lever },
 	{ "obj_lever3", H2_obj_lever },
+	{ "script_runner", H2_script_runner },
 	{ "target_changelevel", H2_target_changelevel },
 	{ "trigger_Activate", H2_trigger_multiple },
 	{ "trigger_Damage", SP_trigger_hurt },
@@ -1015,6 +1017,22 @@ H2_Spawn(edict_t *ent)
 		H2_Message(ent);
 	}
 
+	if (!strcmp(ent->classname, "worldspawn"))
+	{
+		H2_ClearScripts();
+
+		if (st.script)
+		{
+			H2_LevelScript(st.script);
+		}
+	}
+
+	/* (what the scripts call it, where nothing else is kept in it) */
+	if (st.scripttarget && !ent->combattarget && strncmp(ent->classname, "monster_", 8))
+	{
+		ent->combattarget = st.scripttarget;
+	}
+
 	for (s = h2_spawns; s->name; s++)
 	{
 		if (!strcmp(s->name, ent->classname))
@@ -1024,5 +1042,5 @@ H2_Spawn(edict_t *ent)
 		}
 	}
 
-	return H2_SpawnItem(ent) || H2_SpawnMonster(ent) || H2_SpawnShrine(ent) || H2_SpawnProp(ent);
+	return H2_SpawnItem(ent) || H2_SpawnMonster(ent) || H2_SpawnActor(ent) || H2_SpawnShrine(ent) || H2_SpawnProp(ent);
 }

@@ -832,7 +832,9 @@ static vec3_t	cl_player_origin;
 
 static qboolean CL_ThirdPerson (void)
 {
-	return cl_thirdperson->value && !cl.attractloop && cl.frame.valid;
+	/* (not through one of Heretic II's cameras: the server says from where) */
+	return cl_thirdperson->value && !cl.attractloop && cl.frame.valid
+		&& !cl.frame.playerstate.stats[STAT_H2_CAMERA];
 }
 
 /*
@@ -1038,7 +1040,8 @@ void CL_AddPacketEntities (frame_t *frame)
 			VectorCopy (cl_player_origin, ent.origin);
 			VectorCopy (cl_player_origin, ent.oldorigin);
 		}
-		else if (s1->number == cl.playernum+1)
+		else if (s1->number == cl.playernum+1
+			&& !cl.frame.playerstate.stats[STAT_H2_CAMERA])
 		{
 			ent.flags |= RF_VIEWERMODEL;	// only draw from mirrors
 			// FIXME: still pass to refresh
@@ -1491,7 +1494,8 @@ void CL_CalcViewValues (void)
 	}
 
 	// add the weapon
-	CL_AddViewWeapon (ps, ops);
+	if (!ps->stats[STAT_H2_CAMERA])
+		CL_AddViewWeapon (ps, ops);
 }
 
 /*

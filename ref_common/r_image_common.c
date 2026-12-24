@@ -791,6 +791,10 @@ unsigned R_FlexNodes (const char *name)
 				return armed[i].nodes;
 		}
 	}
+	/* (Corvus in a scene: what he had in his hands is put away) */
+	if (!strncmp (name, "models/player/", 14))
+		return (1u << 0) | (1u << 1) | (1u << 2) | (1u << 5) | (1u << 6) | (1u << 10)
+			| (1u << 11) | (1u << 13) | (1u << 14) | (1u << 15);
 	if (strncmp (name, "players/", 8))
 		return ~0u;
 	file = strrchr (name, '/') + 1;

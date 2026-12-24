@@ -350,6 +350,8 @@ typedef struct
 	char *materialtype; /* (Heretic II: what a breakable is made of) */
 	float zangle; /* (Heretic II: how far down from up a push is) */
 	float time; /* (Heretic II: how long a quake is) */
+	char *script, *scripttarget; /* (Heretic II: h2_script.c) */
+	char *parm[5];
 	int distance;
 	int height;
 	char *noise;
@@ -1124,6 +1126,24 @@ void H2_Shoot(edict_t *ent, int kind, vec3_t start, vec3_t dir);
 void H2_PrecacheShot(int kind);
 
 #define H2_MONSTER_KINDS 17
+
+void H2_ClearScripts(void);
+void H2_RunScripts(void);
+void H2_ScriptUse(edict_t *self, edict_t *other, edict_t *activator);
+void H2_script_runner(edict_t *ent);
+void H2_LevelScript(const char *name);
+void H2_misc_remote_camera(edict_t *ent);
+qboolean H2_Held(edict_t *ent);
+void H2_SkipScene(void);
+void H2_HoldPlayer(edict_t *ent);
+qboolean H2_Waits(edict_t *ent);
+qboolean H2_SpawnActor(edict_t *ent);
+qboolean H2_MonsterAct(edict_t *self, int act, int *first, int *last, float *step);
+void H2_CameraView(edict_t *ent);
+void H2_Suspend(edict_t *ent, qboolean off);
+int H2_ScriptsSize(void);
+const void *H2_ScriptsState(void);
+void H2_RestoreScripts(const void *state);
 void H2_InitMonsters(void);
 qboolean H2_SpawnMonster(edict_t *ent);
 void H2_SpawnedAngry(edict_t *self);

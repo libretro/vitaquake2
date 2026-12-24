@@ -864,3 +864,58 @@ H2_func_monsterspawner(edict_t *ent)
 		ent->nextthink = level.time + 1 + ent->delay;
 	}
 }
+
+/* What a monster does for an act a script asks of it (h2_script.c): the
+ * frames of its own that come nearest, and how far it goes in one. */
+qboolean
+H2_MonsterAct(edict_t *self, int act, int *first, int *last, float *step)
+{
+	const mmove_t *move;
+	int own, i;
+
+	if (((act >= 20) && (act <= 22)) || (act == 62) || (act == 63))
+	{
+		own = ACT_MELEE;
+	}
+	else if ((act >= 24) && (act <= 27))
+	{
+		own = ACT_DEATH;
+	}
+	else if ((act >= 29) && (act <= 34))
+	{
+		own = ACT_STAND;
+	}
+	else if ((act >= 36) && (act <= 38))
+	{
+		own = ACT_PAIN;
+	}
+	else if (act == 45)
+	{
+		own = ACT_RUN;
+	}
+	else if ((act >= 55) && (act <= 61))
+	{
+		own = ACT_WALK;
+	}
+	else
+	{
+		return false;
+	}
+
+	move = &h2_moves[H2_Kind(self) - h2_monsters][own];
+	*first = move->firstframe;
+	*last = move->lastframe;
+	*step = 0;
+
+	if (((own == ACT_WALK) || (own == ACT_RUN)) && move->frame)
+	{
+		for (i = 0; i <= move->lastframe - move->firstframe; i++)
+		{
+			*step += move->frame[i].dist;
+		}
+
+		*step /= move->lastframe - move->firstframe + 1;
+	}
+
+	return move->frame != NULL;
+}

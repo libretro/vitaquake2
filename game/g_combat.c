@@ -528,6 +528,12 @@ T_Damage(edict_t *targ, edict_t *inflictor, edict_t *attacker,
 		return;
 	}
 
+	/* (nobody is hurt who is not let move) */
+	if (h2_active && targ->client && H2_Held(targ))
+	{
+		return;
+	}
+
 	/* friendly fire avoidance if enabled you
 	   can't hurt teammates (but you can hurt
 	   yourself) knockback still occurs */

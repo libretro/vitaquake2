@@ -1397,4 +1397,9 @@ ClientEndServerFrame(edict_t *ent)
 		InventoryMessage(ent);
 		gi.unicast(ent, false);
 	}
+
+	if (h2_active)
+	{
+		H2_CameraView(ent);
+	}
 }
