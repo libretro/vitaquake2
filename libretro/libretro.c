@@ -78,7 +78,7 @@ float libretro_gl_modulate = 4.0f;
 /* The vitaquakeii_renderer option as read at startup */
 static char renderer_option[16] = "auto";
 #ifdef HAVE_RHI
-/* ref_gl on Vulkan or Direct3D (ref_gl/rhi); NULL while it draws with
+/* ref_gl on Vulkan, Direct3D or deko3d (ref_gl/rhi); NULL while it draws with
  * OpenGL itself, or the software renderer does */
 static const rhi_backend_t *hw_backend = NULL;
 static struct retro_hw_render_callback rhi_hw_render;
@@ -1011,7 +1011,13 @@ static bool initialize_rhi(const rhi_backend_t *backend)
 static bool initialize_hw_renderer(void)
 {
 #ifdef HAVE_RHI
-   static const char *const names[] = { "vulkan", "d3d11", "d3d12", "d3d9" };
+   static const char *const names[] =
+   {
+      "vulkan", "d3d11", "d3d12", "d3d9",
+#ifdef HAVE_DEKO3D
+      "deko3d",
+#endif
+   };
    const rhi_backend_t *wanted = rhi_backend_find(renderer_option);
    unsigned i;
    if (!strcmp(renderer_option, "auto"))
@@ -3384,6 +3390,9 @@ static const char *renderer_values[] =
 #endif
 #ifdef HAVE_D3D9
    "d3d9",
+#endif
+#ifdef HAVE_DEKO3D
+   "deko3d",
 #endif
    0
 };

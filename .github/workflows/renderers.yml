@@ -2,7 +2,8 @@ name: Renderers
 
 # The hardware renderers (ref_gl/rhi) against OpenGL's picture, off screen:
 # Vulkan on lavapipe under the validation layer, Direct3D 9, 11 and 12
-# under wine, and the committed shader bytecode against its generator.
+# under wine, deko3d on a stand-in, and the committed shader bytecode
+# against its generator.
 # tools/rhitest/run.sh is the test; this builds what it runs.
 
 on:
@@ -41,6 +42,7 @@ jobs:
           C89="-std=c89 -ansi -pedantic -Werror=pedantic -Werror=declaration-after-statement -Wno-long-long -Wno-variadic-macros -Wall -D__LIBRETRO__ -Ilibretro-common/include -Ideps/vulkan-headers/include"
           gcc $C89 -DHAVE_VULKAN -DHAVE_RHI -DHAVE_REF_GL -c ref_gl/rhi/rhi_qgl.c -o /dev/null
           gcc $C89 -DHAVE_VULKAN -c ref_gl/rhi/rhi_vulkan.c -o /dev/null
+          gcc $C89 -Dinline=__inline__ -isystem tools/rhitest/deko3d -DHAVE_DEKO3D -c ref_gl/rhi/rhi_deko3d.c -o /dev/null
           gcc $C89 -c libretro/libretro_link.c -o /dev/null
           for api in D3D9 D3D11 D3D12; do
             x86_64-w64-mingw32-gcc -std=c89 -ansi -Werror=declaration-after-statement -Wall -Werror -D__LIBRETRO__ \
@@ -64,4 +66,5 @@ jobs:
           make -j$(nproc) CC="gcc -fsanitize=address,undefined -fno-sanitize-recover=undefined -fno-omit-frame-pointer -g" \
             LD="gcc -fsanitize=address,undefined"
           LD_PRELOAD=$(gcc -print-file-name=libasan.so) ASAN_OPTIONS=detect_leaks=0 \
-            CORE_SO=$PWD/vitaquake2_libretro.so sh tools/rhitest/run.sh linux
+            CORE_SO=$PWD/vitaquake2_libretro.so CORE_CC="gcc -fsanitize=address,undefined -fno-sanitize-recover=undefined -fno-omit-frame-pointer -g" \
+            sh tools/rhitest/run.sh linux deko3d

@@ -2,11 +2,13 @@
 # The hardware renderers' tests (ref_gl/rhi): the shaders are what the
 # generator writes, and every renderer draws what OpenGL draws.
 #
-#   sh tools/rhitest/run.sh [shaders] [linux] [windows]     (all three by default)
+#   sh tools/rhitest/run.sh [shaders] [linux] [deko3d] [windows]     (all of them by default)
 #
 # shaders  tools/shadergen builds, its output is the committed one
 #          (ref_gl/rhi/shaders/*.inc), and the validators that are there
 #          take it: spirv-val, vkd3d-compiler (DXBC), dxv (DXIL; DXV=path).
+#          The deko3d renderer's are of the GLSL there is, and what uam
+#          makes of it where there is one (UAM=path).
 # linux    a scene drawn through the qgl table as ref_gl draws, by OpenGL
 #          itself (Mesa, off screen) and by the Vulkan renderer (any Vulkan
 #          driver; lavapipe will do), under the validation layer when it
@@ -17,6 +19,10 @@
 #          each game module in the core - the base game and the three
 #          mission packs - is started from a directory of its name, and
 #          saves a game and loads it.
+# deko3d   the same scene by the deko3d renderer over a stand-in for
+#          deko3d (deko3d/model.c), which draws and holds it to deko3d's
+#          rules, and the core on it: built here with HAVE_DEKO3D=1, by
+#          CORE_CC (cc).
 # windows  the same scene by Direct3D 9, 11 and 12 and the core's Windows
 #          build (CORE_DLL, ./vitaquake2_libretro.dll) on each, under wine
 #          (mingw-w64 builds the hosts).
@@ -30,7 +36,7 @@ ROOT=$(pwd)
 WORK=${TMPDIR:-/tmp}/rhitest.$$
 mkdir -p "$WORK"
 trap '[ -n "${XVFB_PID:-}" ] && kill $XVFB_PID 2>/dev/null; [ -n "${KEEP:-}" ] || rm -rf "$WORK"' EXIT
-[ $# -gt 0 ] || set -- shaders linux windows
+[ $# -gt 0 ] || set -- shaders linux deko3d windows
 fails=0
 T=tools/rhitest
 GAMES="baseq2 rogue xatrix zaero ctf"
@@ -237,6 +243,7 @@ shaders() {
    cc -std=c89 -pedantic -Wall -Wextra -Werror -Wno-long-long -Itools/shadergen tools/shadergen/shadergen.c \
       tools/shadergen/spirv_gen.c tools/shadergen/dxbc_gen.c tools/shadergen/dxil_gen.c -o "$WORK/shadergen" || { fails=$((fails + 1)); return; }
    check "shaders: the committed bytecode is the generator's" "$WORK/shadergen" check ref_gl/rhi/shaders
+   check "shaders: the committed DKSH is of the committed GLSL" sh tools/shadergen/deko3d.sh check
    mkdir -p "$WORK/blobs"
    "$WORK/shadergen" dump "$WORK/blobs"
    if command -v spirv-val > /dev/null; then
@@ -720,6 +727,65 @@ linux() {
    fi
 }
 
+deko3d() {
+   # (a build of the core of its own, linked with the stand-in, and of a
+   # copy: the objects of the one beside this are not its)
+   DK=$WORK/deko3d
+   mkdir -p "$DK/tree"
+   cc -O1 -Wall -Wextra -Wno-missing-field-initializers -shared -fPIC -I$T/deko3d $T/deko3d/model.c -o "$DK/libdeko3d.so" -lOSMesa \
+      || { echo "FAIL  deko3d: the stand-in did not build (libOSMesa?)"; fails=$((fails + 1)); return; }
+   cc -O1 -Wall -D__LIBRETRO__ -DHAVE_DEKO3D $INC -I$T/deko3d $T/host_deko3d.c $T/scene.c $T/qgl_defs.c ref_gl/rhi/rhi_qgl.c \
+      ref_gl/rhi/rhi_deko3d.c -o "$DK/host" -L"$DK" -ldeko3d -Wl,-rpath,"$DK" -lm -ldl || { fails=$((fails + 1)); return; }
+   references || { echo "FAIL  deko3d: OpenGL's pictures could not be made (libOSMesa?)"; fails=$((fails + 1)); return; }
+   check "deko3d: scene" "$DK/host" "$DK/scene0.rgba" 1
+   check "deko3d: scene is OpenGL's" same "$WORK/gl0.rgba" "$DK/scene0.rgba" 320 240 0.02 0.0002
+   check "deko3d: scene, 4 frames over the sync indices, resized on the way" "$DK/host" "$DK/scene3.rgba" 4
+   check "deko3d: ...is OpenGL's" same "$WORK/gl3.rgba" "$DK/scene3.rgba" 320 240
+   core_build() {
+      tar --exclude=./.git --exclude='*.o' --exclude='*.so' --exclude='*.dll' -cf - . | tar -xf - -C "$DK/tree" || return 1
+      ( unset LD_PRELOAD
+        make -C "$DK/tree" -j"$(nproc)" platform=unix HAVE_VULKAN=0 HAVE_DEKO3D=1 CC="${CORE_CC:-cc} -Werror=implicit-function-declaration -I$ROOT/$T/deko3d" \
+           GL_LIB="-L$DK -ldeko3d -Wl,-rpath,$DK" )
+   }
+   check "core with the deko3d renderer builds" core_build
+   CORE=$DK/tree/vitaquake2_libretro.so
+   [ -f "$CORE" ] || return
+   # (the picture it is held to: the same build's on OpenGL)
+   dkgl() { RHITEST_RENDERER=opengl "$WORK/host_gl" "$DK/gl_$1.rgba" $2 "$CORE" "$WORK/$1/baseq2/pak0.pak"; }
+   dk() { # dk NAME DATA FRAMES [VAR=VALUE...]: the core on deko3d, its picture $DK/NAME.rgba
+      pic=$1; data=$2; n=$3; shift 3
+      env "$@" "$DK/host" "$DK/$pic.rgba" $n plain "$CORE" "$WORK/$data/baseq2/pak0.pak"
+   }
+   python3 $T/make_pak.py "$WORK/fire" fire || return 1
+   for d in "data 120" "fire 120" "console 20"; do
+      set -- $d
+      check "core on OpenGL: $1" dkgl $1 $2
+   done
+   check "core on deko3d: the room, a context lost on the way" dk room data 120 RHITEST_AUDIO=900
+   check "core on deko3d: ...is the core's OpenGL picture" same "$DK/gl_data.rgba" "$DK/room.rgba" 960 544 0.5 0.005
+   check "core on deko3d: the blaster fired at the wall" dk fire fire 120
+   check "core on deko3d: ...is the core's OpenGL picture, spark for spark" same "$DK/gl_fire.rgba" "$DK/fire.rgba" 960 544 0.2 0.001
+   check "core on deko3d: the console, asked for by name" dk console console 20 RHITEST_RENDERER=deko3d
+   check "core on deko3d: ...is the core's OpenGL console" same "$DK/gl_console.rgba" "$DK/console.rgba" 960 544 0.5 0.005
+   check "core on deko3d: the room with nothing tinting the view" dk door door 120
+   door deko3d "$DK/door.rgba"
+   check "core on deko3d: a level of hundreds of textures and sounds is in play within a twentieth of a second, its textures in a few blocks of memory" \
+      dk heavy heavy 120 RHITEST_AUDIO=900 RHITEST_LOAD=50 RHITEST_MEMORY=120
+   check "core on deko3d: ...and is the same room" same "$DK/room.rgba" "$DK/heavy.rgba" 960 544 0.5 0.005
+   check "core on deko3d: a level's textures are uploaded once" dk once heavy 6 RHITEST_UPLOADS=3200
+   check "core on deko3d: the GPU stalled, no frame of play waits for it" dk stall data 240 RHITEST_STALL=150:170 RHITEST_AUDIO=900
+   for skip in 3 7; do
+      check "core on deko3d: $skip frames in $((skip + 1)) the frontend skips, the GPU behind" dk skip data 120 RHITEST_SKIP=$skip
+      check "core on deko3d: ...and the room is drawn all the same" same "$DK/room.rgba" "$DK/skip.rgba" 960 544 0.5 0.005
+   done
+   check "core on deko3d: frames it is told are skipped are not drawn" dk hint data 120 RHITEST_SKIP=3 RHITEST_HINT=1
+   check "core on deko3d: ...and the room is drawn all the same" same "$DK/room.rgba" "$DK/hint.rgba" 960 544 0.5 0.005
+   check "core with the deko3d renderer: a frontend with no such context gets OpenGL's" dkgl data 120
+   if [ -z "${LD_PRELOAD:-}" ] && cc -O1 -shared -fPIC $T/alloc_count.c -o "$DK/alloc_count.so" -ldl; then
+      check "core on deko3d: the core allocates nothing in a frame of play" dk alloc data 240 LD_PRELOAD="$DK/alloc_count.so"
+   fi
+}
+
 windows() {
    DLL=${CORE_DLL:-$ROOT/vitaquake2_libretro.dll}
    MINGW=${CC_WIN:-x86_64-w64-mingw32-gcc}
@@ -825,8 +891,9 @@ for part in "$@"; do
    case $part in
       shaders) shaders ;;
       linux) linux ;;
+      deko3d) deko3d ;;
       windows) windows ;;
-      *) echo "usage: run.sh [shaders] [linux] [windows]"; exit 2 ;;
+      *) echo "usage: run.sh [shaders] [linux] [deko3d] [windows]"; exit 2 ;;
    esac
 done
 if [ $fails -ne 0 ]; then

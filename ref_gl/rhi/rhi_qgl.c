@@ -1271,6 +1271,9 @@ const rhi_backend_t *rhi_backend_find(const char *name)
 #ifdef HAVE_D3D9
       &rhi_backend_d3d9,
 #endif
+#ifdef HAVE_DEKO3D
+      &rhi_backend_deko3d,
+#endif
       NULL
    };
    unsigned i;
@@ -1288,6 +1291,9 @@ const rhi_backend_t *rhi_backend_for_context(unsigned context_type)
       case RETRO_HW_CONTEXT_D3D11:  return rhi_backend_find("d3d11");
       case RETRO_HW_CONTEXT_D3D12:  return rhi_backend_find("d3d12");
       case RETRO_HW_CONTEXT_D3D9:   return rhi_backend_find("d3d9");
+#ifdef HAVE_DEKO3D
+      case RETRO_HW_CONTEXT_DEKO3D: return rhi_backend_find("deko3d");
+#endif
       default: break;
    }
    return NULL;

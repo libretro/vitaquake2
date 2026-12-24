@@ -52,19 +52,20 @@ original `.cin` full-motion cinematics play back with audio.
 - X-flip mode: mirrors each level horizontally for an alternative playthrough
   of familiar maps.
 
-### Vulkan, Direct3D 9, Direct3D 11, Direct3D 12 (hardware)
+### Vulkan, Direct3D 9, Direct3D 11, Direct3D 12, deko3d (hardware)
 
 - The same renderer and the same options as OpenGL: the picture is
-  OpenGL's, on the frontend's own Vulkan or Direct3D context. The
+  OpenGL's, on the frontend's own Vulkan, Direct3D or deko3d context. The
   **Renderer** option's default, `Auto`, uses whichever of these the
   frontend's video driver is, so the frontend does not have to switch
   drivers to run the core.
 - No shader is compiled, at build time or when the core runs: the Vulkan
   renderer's shaders are SPIR-V, Direct3D 11's are DXBC and Direct3D 12's
   are DXIL (DXBC where the device has no shader model 6.0), all written as
-  bytecode by `tools/shadergen` and embedded in the core. Direct3D 9 draws
-  with the fixed-function pipeline, as the game's own renderer did. Every
-  pipeline is made when the context is, never while a frame is drawn.
+  bytecode by `tools/shadergen` and embedded in the core. deko3d's are
+  embedded as uam compiled them (`tools/shadergen/deko3d.sh`). Direct3D 9
+  draws with the fixed-function pipeline, as the game's own renderer did.
+  Every pipeline is made when the context is, never while a frame is drawn.
 - **Temporal upscalers** (Vulkan and Direct3D 12): where the frontend has
   one for the core's frames (DLSS, FSR, XeSS through RetroArch), the core
   renders at the size it asks for with sub-pixel jitter and hands over
@@ -150,7 +151,8 @@ Builds for Windows, Linux, macOS, iOS/tvOS, Android, Emscripten (web),
 PlayStation Vita, Nintendo Switch, Wii U, 3DS, PS3, GCW-Zero, webOS, QNX,
 Rockchip boards and other libretro targets. The hardware renderers are
 enabled per-platform (Vulkan on Windows, Linux, macOS and Android; Direct3D
-9, 11 and 12 on Windows; OpenGL on Windows, Linux and Switch); software
+9, 11 and 12 on Windows; OpenGL on Windows, Linux and Switch; deko3d on
+Switch, where asked for: see below); software
 rendering is available everywhere.
 
 
@@ -161,7 +163,9 @@ make
 ```
 
 Cross builds follow the usual libretro conventions, e.g.
-`make platform=vita`, `make platform=libnx`.
+`make platform=vita`, `make platform=libnx`. `make platform=libnx
+HAVE_DEKO3D=1` adds the deko3d renderer, for a RetroArch built with
+`HAVE_DEKO3D=1` as well.
 
 The build needs no shader compiler, no OpenGL headers or library, and no
 Vulkan or Direct3D SDK beyond the platform's own headers (the Vulkan

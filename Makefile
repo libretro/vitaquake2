@@ -5,6 +5,7 @@ HAVE_VULKAN    := 0
 HAVE_D3D9      := 0
 HAVE_D3D11     := 0
 HAVE_D3D12     := 0
+HAVE_DEKO3D    := 0
 
 ifneq ($(V),1)
    Q := @
@@ -192,6 +193,9 @@ else ifeq ($(platform), libnx)
     CFLAGS += -std=gnu11
     STATIC_LINKING = 1
     HAVE_OPENGL =1
+    # HAVE_DEKO3D=1 on the command line adds the deko3d renderer. Off as in
+    # RetroArch's Makefile.libnx: the core is linked into the frontend, which
+    # has deko3d's library only when it was built with the same.
 
 # Nintendo Switch 2 (libounce)
 else ifeq ($(platform), libounce)

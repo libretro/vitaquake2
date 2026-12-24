@@ -123,7 +123,7 @@ REFCOMMON = \
 	$(CORE_DIR)/ref_common/r_alias_common.c \
 	$(CORE_DIR)/ref_common/r_image_common.c
 
-# ref_gl on Vulkan and Direct3D 9, 11 and 12 (ref_gl/rhi): each file is
+# ref_gl on Vulkan, Direct3D 9, 11 and 12, and deko3d (ref_gl/rhi): each file is
 # empty without its HAVE_ define
 REFRHI = \
 	$(CORE_DIR)/ref_gl/rhi/rhi_qgl.c \
@@ -151,6 +151,11 @@ ifeq ($(HAVE_D3D11),1)
 endif
 ifeq ($(HAVE_D3D12),1)
 	RENDERER_FLAGS += -DHAVE_D3D12
+	HAVE_RHI := 1
+endif
+ifeq ($(HAVE_DEKO3D),1)
+	RENDERER_FLAGS += -DHAVE_DEKO3D
+	REFRHI += $(CORE_DIR)/ref_gl/rhi/rhi_deko3d.c
 	HAVE_RHI := 1
 endif
 HAVE_REF_GL := $(HAVE_RHI)

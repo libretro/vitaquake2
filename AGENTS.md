@@ -8,9 +8,9 @@ section that covers the code you touch before touching it.
 `ref_gl` is the one hardware renderer. It draws through the `qgl` function
 table: OpenGL's own functions, or `ref_gl/rhi/rhi_qgl.c`'s, which keep the
 fixed-function state `ref_gl` sets and hand indexed triangle batches to a
-backend (`rhi_vulkan.c`, `rhi_d3d9.c`, `rhi_d3d11.c`, `rhi_d3d12.c`). A
-change to what is drawn goes in `ref_gl` and reaches all five; a backend
-only draws batches (`rhi.h`).
+backend (`rhi_vulkan.c`, `rhi_d3d9.c`, `rhi_d3d11.c`, `rhi_d3d12.c`,
+`rhi_deko3d.c`). A change to what is drawn goes in `ref_gl` and reaches all
+six; a backend only draws batches (`rhi.h`).
 
 ### Nothing compiles on the draw path
 
@@ -29,7 +29,10 @@ the SPIR-V, DXBC and DXIL themselves into `ref_gl/rhi/shaders/*.inc`. The
 includes are never edited: change the generator, run `shadergen update
 ref_gl/rhi/shaders`, and commit both. The three languages compute the same
 thing (the top of `tools/shadergen/shadergen.c` says what); a change to
-one is a change to all three.
+one is a change to all three. The deko3d renderer's are the exception, and
+are GLSL (`ref_gl/rhi/shaders/deko3d`) that uam, the console's own
+compiler, has made DKSH of ahead: change it with the others, run
+`tools/shadergen/deko3d.sh update`, and commit both.
 
 ### No allocations during play
 
@@ -57,6 +60,19 @@ still on the GPU is the oldest waited for. A frame of play the frontend says
 it will not show (`RETRO_ENVIRONMENT_GET_AUDIO_VIDEO_ENABLE`: fast-forward's
 frame skip, run-ahead) is run and not drawn. The Direct3D 11 renderer records its frame on a
 deferred context and holds the frontend's only to play it.
+
+### deko3d ends the process
+
+The deko3d renderer (`HAVE_DEKO3D=1`, `platform=libnx` only: the frontend it
+is linked into has to have deko3d) calls a library whose release build
+aborts on any error. So nothing is left for it to find: memory is the
+core's own allocation, handed over, and a step's room in the command memory
+is made sure of before it is recorded (`commands_room`). There is no
+console in CI: `tools/rhitest/deko3d/model.c` stands in for the library,
+draws, and fails a run for what the real one would abort on or the GPU
+would trip over. A call new to the renderer goes in there with its rules,
+read from deko3d's source. `deko3d.h` beside it is deko3d's own, for the
+test alone.
 
 ### What ref_gl means by its GL calls
 

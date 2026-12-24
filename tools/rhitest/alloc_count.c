@@ -71,6 +71,15 @@ void *realloc(void *p, size_t size)
    return real_realloc(p, size);
 }
 
+void *memalign(size_t align, size_t size)
+{
+   static void *(*real_memalign)(size_t, size_t);
+   if (!real_memalign)
+      *(void **)&real_memalign = dlsym(RTLD_NEXT, "memalign");
+   note(__builtin_return_address(0));
+   return real_memalign(align, size);
+}
+
 void rhitest_alloc_arm(int on)
 {
    armed = on;
