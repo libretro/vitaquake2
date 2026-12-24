@@ -766,6 +766,10 @@ def main():
         files['models/objects/barrel/normal/tris.fm'] = files['models/objects/barrels/tris.md2']
         files['models/monsters/rat/tris.fm'] = files['models/objects/barrels/tris.md2']
         files['models/objects/levers/lever3/tris.fm'] = files['models/objects/barrels/tris.md2']
+        # (a sprite says it is 48 across, and its picture is 32)
+        files['sprites/fx/redexpl.sp2'] = b'IDS2' + struct.pack('<ii', 2, 6) + b''.join(
+            struct.pack('<4i', 48, 48, 24, 24) + b'sprites/fx/redexpl_0.m8'.ljust(64, b'\0') for _ in range(6))
+        files['sprites/fx/redexpl_0.m8'] = files['models/objects/barrels/skin.m8']
         files['levelmsg.txt'] = b'// # signifies a .wav file\r\nThe panel@is broken.#corvus\\locked.wav\r\n'
         files['levelmsg.txt'] += b'It is open.\r\n'
         if played:

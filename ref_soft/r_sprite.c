@@ -43,6 +43,7 @@ void R_DrawSprite (void)
 	vec3_t		left, up, right, down;
 	dsprite_t	*s_psprite;
 	dsprframe_t	*s_psprframe;
+	image_t		*skin;
 
 
 	s_psprite = (dsprite_t *)refsoft_currentmodel->extradata;
@@ -59,9 +60,13 @@ void R_DrawSprite (void)
 
 	s_psprframe = &s_psprite->frames[refsoft_currententity->frame];
 
-	r_polydesc.pixels       = refsoft_currentmodel->skins[refsoft_currententity->frame]->pixels[0];
-	r_polydesc.pixel_width  = s_psprframe->width;
-	r_polydesc.pixel_height = s_psprframe->height;
+	/* (the sprite says how large it is in the level; how many texels there
+	 * are is the picture's to say, which may be another size, or not have
+	 * been found) */
+	skin = refsoft_currentmodel->skins[refsoft_currententity->frame];
+	r_polydesc.pixels       = skin->pixels[0];
+	r_polydesc.pixel_width  = skin->width;
+	r_polydesc.pixel_height = skin->height;
 	r_polydesc.dist         = 0;
 
 	// generate the sprite's axes, completely parallel to the viewplane.
@@ -93,20 +98,20 @@ void R_DrawSprite (void)
 	pverts[1][0] = r_entorigin[0] + up[0] + right[0];
 	pverts[1][1] = r_entorigin[1] + up[1] + right[1];
 	pverts[1][2] = r_entorigin[2] + up[2] + right[2];
-	pverts[1][3] = s_psprframe->width;
+	pverts[1][3] = skin->width;
 	pverts[1][4] = 0;
 
 	pverts[2][0] = r_entorigin[0] + down[0] + right[0];
 	pverts[2][1] = r_entorigin[1] + down[1] + right[1];
 	pverts[2][2] = r_entorigin[2] + down[2] + right[2];
-	pverts[2][3] = s_psprframe->width;
-	pverts[2][4] = s_psprframe->height;
+	pverts[2][3] = skin->width;
+	pverts[2][4] = skin->height;
 
 	pverts[3][0] = r_entorigin[0] + down[0] + left[0];
 	pverts[3][1] = r_entorigin[1] + down[1] + left[1];
 	pverts[3][2] = r_entorigin[2] + down[2] + left[2];
 	pverts[3][3] = 0;
-	pverts[3][4] = s_psprframe->height;
+	pverts[3][4] = skin->height;
 
 	r_polydesc.nump = 4;
 	r_polydesc.s_offset = ( r_polydesc.pixel_width  >> 1);

@@ -639,7 +639,7 @@ void R_PolygonDrawSpans(espan_t *pspan, qboolean iswater )
 
 // we count on FP exceptions being turned off to avoid range problems
 	s_spanletvars.izistep = (int)(d_zistepu * 0x8000 * 0x10000);
-	s_spanletvars.izistep_times_2 = s_spanletvars.izistep * 2;
+	s_spanletvars.izistep_times_2 = (int)((unsigned)s_spanletvars.izistep * 2u);	/* (no farther than it wraps) */
 
 	s_spanletvars.pz = 0;
 
