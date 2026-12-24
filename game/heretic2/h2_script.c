@@ -47,7 +47,7 @@ typedef struct
 	} u;
 } h2_var_t;
 
-enum { AT_REST, AT_WORK, AT_TIME, AT_ALL, AT_ANY, AT_SUSPEND };
+enum { AT_REST, AT_WORK, AT_TIME, AT_ALL, AT_ANY, AT_SUSPEND, AT_END };
 
 typedef struct
 {
@@ -2038,7 +2038,7 @@ H2_RunScript(int slot)
 
 	if (!run.code)
 	{
-		script->state = AT_REST;
+		script->state = AT_END;
 		return;
 	}
 
@@ -2050,7 +2050,7 @@ H2_RunScript(int slot)
 		/* (its end is an end) */
 		if (script->position >= run.size)
 		{
-			script->state = AT_REST;
+			script->state = AT_END;
 			break;
 		}
 
@@ -2135,7 +2135,7 @@ H2_RunScript(int slot)
 				break;
 
 			case OP_EXIT:
-				script->state = AT_REST;
+				script->state = AT_END;
 				break;
 
 			case OP_SUSPEND:
@@ -2287,7 +2287,7 @@ H2_RunScript(int slot)
 	if (run.wrong)
 	{
 		gi.dprintf("script %s: stopped at %i\n", script->name, script->position);
-		script->state = AT_REST;
+		script->state = AT_END;
 
 		/* (what it held is let go) */
 		H2_LetGo(slot);
@@ -2332,7 +2332,7 @@ H2_RunScripts(void)
 		/* (its runner was killed, and what it did with it) */
 		if (!H2_Entity(script->entity) || (g_edicts[script->entity].use != H2_ScriptUse))
 		{
-			if (script->state != AT_REST)
+			if ((script->state != AT_REST) && (script->state != AT_END))
 			{
 				H2_LetGo(i);
 			}
@@ -2347,7 +2347,7 @@ H2_RunScripts(void)
 			H2_RunScript(i);
 		}
 
-		if ((script->state != AT_REST) && (script->state != AT_SUSPEND))
+		if ((script->state != AT_REST) && (script->state != AT_SUSPEND) && (script->state != AT_END))
 		{
 			h2_play.busy_time = level.time;
 		}
@@ -2381,7 +2381,8 @@ H2_ScriptUse(edict_t *self, edict_t *other, edict_t *activator)
 		return;
 	}
 
-	/* (at rest it begins, suspended it goes on; busy, it is let be) */
+	/* (at rest it begins, suspended it goes on; busy it is let be, and
+	 * so it is when it has ended: what may be used again suspends itself) */
 	if (script->state == AT_REST)
 	{
 		script->position = 4;

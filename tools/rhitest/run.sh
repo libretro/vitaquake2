@@ -593,6 +593,8 @@ linux() {
    h2_scene() {
       RHITEST_VERBOSE=1 "$WORK/host_soft" "$CORE" "$WORK/h2scene/base/Htic2-0.pak" 700 960x544 960 544 > "$WORK/log.txt" 2>&1 || { tail -5 "$WORK/log.txt"; return 1; }
       tr '\r' '\n' < "$WORK/log.txt" > "$WORK/h2scene.txt"
+      ran=$(grep -a -c "It was run" "$WORK/h2scene.txt")
+      [ "$ran" = 1 ] || { echo "a script that had ended was run $ran times, not once"; return 1; }
       grep -a -q "script rhitest/cut: stopped" "$WORK/h2scene.txt" || { echo "a script cut short was not found out"; return 1; }
       played=$(grep -a -c "The panel" "$WORK/h2scene.txt"); over=$(grep -a -c "It is open" "$WORK/h2scene.txt")
       [ "$played" = 1 ] || { echo "the scene was played to its end $played times, not once"; return 1; }

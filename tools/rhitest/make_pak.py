@@ -547,6 +547,10 @@ def box_map(mode=''):
             entities = entities.rstrip(b'\0') + (b'{\n"classname" "script_runner"\n"origin" "0 0 0"\n"script" "rhitest/scene"\n"parm1" "panel"\n}\n'
                          b'{\n"classname" "script_runner"\n"origin" "0 0 0"\n"script" "rhitest/endless"\n}\n'
                          b'{\n"classname" "script_runner"\n"origin" "0 0 0"\n"script" "rhitest/cut"\n}\n'
+                         # (one that ends is used twice, half a second apart)
+                         b'{\n"classname" "script_runner"\n"origin" "0 0 0"\n"script" "rhitest/once"\n"targetname" "once"\n}\n'
+                         b'{\n"classname" "trigger_always"\n"origin" "0 0 0"\n"target" "once"\n"delay" "1.5"\n}\n'
+                         b'{\n"classname" "trigger_always"\n"origin" "0 0 0"\n"target" "once"\n"delay" "2"\n}\n'
                          b'{\n"classname" "misc_remote_camera"\n"origin" "100 100 40"\n"targetname" "cam"\n"target" "tome"\n"spawnflags" "2"\n}\n'
                          b'{\n"classname" "character_tome"\n"origin" "0 60 0"\n"targetname" "tome"\n}\n\0')
         assert shot or b'obj_lever3' in entities
@@ -776,6 +780,8 @@ def main():
             files['models/spells/book/tris.fm'] = files['models/objects/barrels/tris.md2']
             files['ds/rhitest/scene.os'] = scene()
             files['ds/rhitest/endless.os'] = script(('at', 'here'), (16, ('to', 'here')))
+            files['levelmsg.txt'] += b'It was run.\r\n'
+            files['ds/rhitest/once.os'] = script(('push', 4), (29, b'\x08'), (20,))
             files['ds/rhitest/cut.os'] = scene()[:122]
         files['gamemsg.txt'] = b';\r\n' * 86 + b'You need the key.\r\n'
         files['models/items/puzzles/townkey/tris.fm'] = files['models/objects/barrels/tris.md2']
