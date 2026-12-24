@@ -1027,6 +1027,18 @@ void R_ClipAndDrawPoly( float alpha, qboolean isturbulent, qboolean textured )
 		scale = yscale * pout->zi;
 		pout->v = (ycenter - scale * transformed[1]);
 
+		/* (clipped to the view, and rounded: a corner may be a hair
+		 * outside it, or much more of one close to the eye. Both edges
+		 * are scanned from these, and a row there is not is none) */
+		if (pout->u < r_refdef.fvrectx_adj)
+			pout->u = r_refdef.fvrectx_adj;
+		if (pout->u > r_refdef.fvrectright_adj)
+			pout->u = r_refdef.fvrectright_adj;
+		if (pout->v < r_refdef.fvrecty_adj)
+			pout->v = r_refdef.fvrecty_adj;
+		if (pout->v > r_refdef.fvrectbottom_adj)
+			pout->v = r_refdef.fvrectbottom_adj;
+
 		pv += sizeof (vec5_t) / sizeof (vec_t);
 	}
 

@@ -20,6 +20,9 @@ INC="-I$LC/include -Ilibretro -I."
 
 ${CC:-cc} -O2 -g $CFLAGS -D__LIBRETRO__ $INC $SRC -o "$T/codectest" -lm
 "$T/codectest" "$T"
+# (the software renderer's polygon code, by itself: polytest.c)
+${CC:-cc} -O2 -g $CFLAGS -D__LIBRETRO__ $INC tools/codectest/polytest.c -o "$T/polytest" -lm
+"$T/polytest"
 
 MINGW=${MINGW:-x86_64-w64-mingw32-gcc}
 WINE=${WINE:-}
