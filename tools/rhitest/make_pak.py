@@ -299,7 +299,11 @@ def box_map(mode=''):
     # (h2scene: the room with a script that plays a scene in it, and two
     # that are damaged)
     played = mode == 'h2scene'
-    if shot or rat or played:
+    # (h2fire: the room with a fire where the player stands, among what
+    # else drips and smokes. h2lit: the same, and it burns nobody. h2out:
+    # it is out)
+    fire = {'h2fire': b'0', 'h2lit': b'1', 'h2out': b'3'}.get(mode)
+    if shot or rat or played or fire:
         mode = 'h2base'
     lo, hi = (-128.0, -128.0, -64.0), (128.0, 128.0, 64.0)
     planes = []
@@ -546,6 +550,17 @@ def box_map(mode=''):
             if leader:
                 entities = entities.replace(b'"monster_rat"\n"origin" "60 40 -40"\n', b'"monster_mssithra"\n"origin" "60 40 -56"\n"health" "30"\n')
                 assert b'monster_mssithra' in entities
+        if fire:
+            entities = entities.replace(b'{\n"classname" "target_laser"\n"origin" "-64 -100 -30"\n"angle" "90"\n"spawnflags" "3"\n}\n', b'')
+            entities = entities.rstrip(b'\0') + (b'{\n"classname" "env_fire"\n"origin" "-64 0 -30"\n"scale" "8"\n"spawnflags" "' + fire + b'"\n}\n'
+                         b'{\n"classname" "env_water_drip"\n"origin" "0 60 60"\n"count" "120"\n}\n'
+                         b'{\n"classname" "env_water_fountain"\n"origin" "20 -60 40"\n"angles" "30 0 0"\n"delay" "100"\n}\n'
+                         b'{\n"classname" "env_smoke"\n"origin" "60 0 -60"\n"angle" "-1"\n"wait" "1"\n}\n'
+                         b'{\n"classname" "misc_magic_portal"\n"origin" "100 60 0"\n"angle" "180"\n"count" "3"\n}\n'
+                         b'{\n"classname" "sound_ambient_mine"\n"origin" "0 0 0"\n"style" "3"\n"spawnflags" "1"\n}\n'
+                         b'{\n"classname" "sound_ambient_silverspring"\n"origin" "0 0 0"\n"style" "3"\n"wait" "1"\n}\n'
+                         b'{\n"classname" "light_walltorch"\n"origin" "120 0 20"\n"angle" "180"\n"spawnflags" "2"\n"style" "32"\n"targetname" "torch"\n}\n'
+                         b'{\n"classname" "trigger_always"\n"origin" "0 0 0"\n"target" "torch"\n"delay" "1"\n}\n\0')
         if played:
             entities = entities.replace(b'"target" "panel"\n}\n', b'"target" "nothing"\n}\n', 1)
             # (nothing burns the player: it is a long scene)
@@ -599,7 +614,7 @@ def box_map(mode=''):
 
 def main():
     # (Heretic II's own layout: base/Htic2-0.pak)
-    out = os.path.join(sys.argv[1], 'base' if (len(sys.argv) > 2 and sys.argv[2] in ('h2base', 'h2shot', 'h2rat', 'h2spell', 'h2lead', 'h2scene')) else 'baseq2')
+    out = os.path.join(sys.argv[1], 'base' if (len(sys.argv) > 2 and sys.argv[2] in ('h2base', 'h2shot', 'h2rat', 'h2spell', 'h2lead', 'h2scene', 'h2fire', 'h2lit', 'h2out')) else 'baseq2')
     os.makedirs(out, exist_ok=True)
     palette = []
     for i in range(256):
@@ -649,7 +664,8 @@ def main():
     played = mode == 'h2scene'
     # (a spell is cast, and saved and loaded with what it called up about)
     cast = mode == 'h2spell'
-    if mode in ('h2shot', 'h2rat', 'h2spell', 'h2lead', 'h2scene'):
+    burns = mode in ('h2fire', 'h2lit', 'h2out')
+    if mode in ('h2shot', 'h2rat', 'h2spell', 'h2lead', 'h2scene', 'h2fire', 'h2lit', 'h2out'):
         mode = 'h2base'
     # (a "wait" puts the rest of the line off by a frame)
     later = b'w100;w100'
@@ -736,6 +752,8 @@ def main():
     # (a scene is saved and loaded in the middle of it)
     if cast:
         start = b'map box;w100;give Meteor swarm;w10;use Meteor swarm;w10;save cast;w10;load cast'
+    if burns:
+        start = b'map box;w10;w10;save fire;w10;load fire'
     if played:
         start = b'map box;w100;w100;save scene;w10;load scene'
     files['default.cfg'] = (b'alias l1 "set name hostman;set hostname rhitest;set deathmatch 1;set maxclients 4"\n'
@@ -786,6 +804,12 @@ def main():
         files['sprites/fx/redexpl.sp2'] = b'IDS2' + struct.pack('<ii', 2, 6) + b''.join(
             struct.pack('<4i', 48, 48, 24, 24) + b'sprites/fx/redexpl_0.m8'.ljust(64, b'\0') for _ in range(6))
         files['sprites/fx/redexpl_0.m8'] = files['models/objects/barrels/skin.m8']
+        if burns:
+            for name in ('fire', 'waterdrop', 'wfall', 'steam', 'portal1', 'haloblue'):
+                files['sprites/fx/%s.sp2' % name] = files['sprites/fx/redexpl.sp2']
+            files['models/objects/lights/walltorch/tris.fm'] = files['models/objects/barrels/tris.md2']
+            for name in ('waterdrop1', 'waterdrop2', 'waterdrop3', 'gull1', 'gull2', 'gull3', 'windeerie', 'smallfire', 'fireplace'):
+                files['sound/ambient/%s.wav' % name] = files['sound/world/hum.wav']
         files['levelmsg.txt'] = b'// # signifies a .wav file\r\nThe panel@is broken.#corvus\\locked.wav\r\n'
         files['levelmsg.txt'] += b'It is open.\r\n'
         if played:

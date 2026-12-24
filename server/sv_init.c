@@ -102,8 +102,13 @@ int SV_FindIndex (char *name, int start, int max, qboolean create)
 	if (!create)
 		return 0;
 
+	/* (a level that names more than there is room for goes without the
+	 * last of them, not down) */
 	if (i == max)
-		Com_Error (ERR_DROP, "*Index: overflow");
+	{
+		Com_Printf ("*Index: overflow: no room for %s\n", name);
+		return 0;
+	}
 
 	strncpy (sv.configstrings[start+i], name, sizeof(sv.configstrings[i]));
 

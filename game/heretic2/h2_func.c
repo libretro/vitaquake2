@@ -1097,5 +1097,5 @@ H2_Spawn(edict_t *ent)
 		}
 	}
 
-	return H2_SpawnItem(ent) || H2_SpawnMonster(ent) || H2_SpawnActor(ent) || H2_SpawnShrine(ent) || H2_SpawnProp(ent);
+	return H2_SpawnEffect(ent) || H2_SpawnItem(ent) || H2_SpawnMonster(ent) || H2_SpawnActor(ent) || H2_SpawnShrine(ent) || H2_SpawnProp(ent);
 }

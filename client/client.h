@@ -429,6 +429,11 @@ void CL_ParseTEnt (void);
 void CL_ParseConfigString (void);
 void CL_ParseMuzzleFlash (void);
 void CL_ParseMuzzleFlash2 (void);
+
+/* cl_h2fx.c: the effects of Heretic II's levels */
+void CL_RegisterH2Effects (void);
+void CL_AddH2Effect (entity_state_t *s, centity_t *cent, vec3_t origin);
+void CL_H2EffectSound (const entity_state_t *s, float *volume, float *fade);
 void SmokeAndFlash(vec3_t origin);
 
 void CL_SetLightstyle (int i);

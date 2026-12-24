@@ -276,6 +276,7 @@ void CL_PrepRefresh (void)
 	Com_Printf ("                                     \r");
 
 	CL_RegisterTEntModels ();
+	CL_RegisterH2Effects ();
 
 	num_cl_weaponmodels = 1;
 	strcpy(cl_weaponmodels[0], "weapon.md2");

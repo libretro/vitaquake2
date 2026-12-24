@@ -50,6 +50,7 @@ CLIENT = \
 	$(CORE_DIR)/client/cl_main.c \
 	$(CORE_DIR)/client/cl_cin.c \
 	$(CORE_DIR)/client/cl_ents.c \
+	$(CORE_DIR)/client/cl_h2fx.c \
 	$(CORE_DIR)/client/cl_fx.c \
 	$(CORE_DIR)/client/cl_parse.c \
 	$(CORE_DIR)/client/cl_pred.c \

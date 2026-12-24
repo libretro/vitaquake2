@@ -10,6 +10,7 @@
  */
 
 #include "../header/local.h"
+#include "h2_fx.h"
 
 extern gitem_t itemlist[];
 extern int combat_armor_index;
@@ -786,12 +787,70 @@ typedef enum
 	SHRINE_SILVER,
 	SHRINE_GOLD,
 	SHRINE_LUNGS,
+	SHRINE_LIGHT,
+	SHRINE_POWER,
+	SHRINE_STAFF,
+	SHRINE_GHOST,
+	SHRINE_REFLECT,
 	SHRINE_KINDS,
 	SHRINE_RANDOM = SHRINE_KINDS
 } h2_shrine_t;
 
 /* (the lines of gamemsg.txt that name them) */
-static const short h2_shrine_text[SHRINE_KINDS] = { 13, 12, 14, 21, 20 };
+static const short h2_shrine_text[SHRINE_KINDS] = { 13, 12, 14, 21, 20, 15, 16, 17, 18, 19 };
+
+/* (how long each lasts: ten seconds before its end it may be had again) */
+static qboolean
+H2_ShrineTime(float *until, float lasts)
+{
+	if (*until > level.time + 10)
+	{
+		return false;
+	}
+
+	*until = level.time + lasts;
+	return true;
+}
+
+/*
+ * Once a frame: what the player has about him while a shrine's gift
+ * lasts. Nothing that has not seen a ghost looks for him.
+ */
+void
+H2_ShrinesTime(edict_t *ent)
+{
+	if (ent->health <= 0)
+	{
+		H2_LIGHT_TIME(ent) = H2_REFLECT_TIME(ent) = 0;
+
+		if (H2_GHOST_TIME(ent))
+		{
+			H2_GHOST_TIME(ent) = level.time;
+		}
+	}
+
+	if (H2_LIGHT_TIME(ent) > level.time)
+	{
+		ent->s.renderfx |= H2FX_LIGHT << RF_H2FX_SHIFT;
+	}
+
+	if (H2_REFLECT_TIME(ent) > level.time)
+	{
+		ent->s.effects |= EF_COLOR_SHELL;
+		ent->s.renderfx |= RF_SHELL_BLUE | RF_SHELL_GREEN;
+	}
+
+	if (H2_GHOST_TIME(ent) > level.time)
+	{
+		ent->s.renderfx |= RF_TRANSLUCENT;
+		ent->flags |= FL_NOTARGET;
+	}
+	else if (H2_GHOST_TIME(ent))
+	{
+		H2_GHOST_TIME(ent) = 0;
+		ent->flags &= ~FL_NOTARGET;
+	}
+}
 
 /*
  * What a shrine gives, given if the player can do with it: false if not.
@@ -800,7 +859,7 @@ static qboolean
 H2_ShrineGive(edict_t *player, int kind)
 {
 	int *have = player->client->pers.inventory;
-	int left;
+	int left, i;
 
 	switch (kind)
 	{
@@ -855,6 +914,39 @@ H2_ShrineGive(edict_t *player, int kind)
 			}
 
 			player->client->breather_framenum = level.framenum + 200;
+			return true;
+
+		case SHRINE_LIGHT:
+			return H2_ShrineTime(&H2_LIGHT_TIME(player), 90);
+
+		case SHRINE_GHOST:
+			return H2_ShrineTime(&H2_GHOST_TIME(player), 60);
+
+		case SHRINE_REFLECT:
+			return H2_ShrineTime(&H2_REFLECT_TIME(player), deathmatch->value ? 20 : 30);
+
+		case SHRINE_POWER:
+
+			/* (what the Tome of Power does) */
+			if (player->client->quad_framenum > level.framenum + 100)
+			{
+				return false;
+			}
+
+			player->client->quad_framenum = level.framenum + 300;
+			return true;
+
+		case SHRINE_STAFF:
+
+			/* (how many he has of his staff is how strong it is) */
+			i = ITEM_INDEX(FindItemByClassname("weapon_h2staff"));
+
+			if (have[i] >= 3)
+			{
+				return false;
+			}
+
+			have[i]++;
 			return true;
 
 		default:
@@ -945,6 +1037,11 @@ H2_SpawnShrine(edict_t *ent)
 		{ "shrine_armor", SHRINE_SILVER },
 		{ "shrine_armor_gold", SHRINE_GOLD },
 		{ "shrine_lung", SHRINE_LUNGS },
+		{ "shrine_light", SHRINE_LIGHT },
+		{ "shrine_powerup", SHRINE_POWER },
+		{ "shrine_staff", SHRINE_STAFF },
+		{ "shrine_ghost", SHRINE_GHOST },
+		{ "shrine_reflect", SHRINE_REFLECT },
 		{ "shrine_random", SHRINE_RANDOM }
 	};
 	int i;

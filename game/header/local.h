@@ -350,6 +350,7 @@ typedef struct
 	char *materialtype; /* (Heretic II: what a breakable is made of) */
 	float zangle; /* (Heretic II: how far down from up a push is) */
 	float time; /* (Heretic II: how long a quake is) */
+	float scale; /* (Heretic II: how large a fire or a puff of smoke is) */
 	char *pain_target; /* (Heretic II: what a hurt monster sets off) */
 	char *script, *scripttarget; /* (Heretic II: h2_script.c) */
 	char *parm[5];
@@ -1101,6 +1102,14 @@ extern qboolean h2_active;
 void H2_Init(void);
 void H2_SetClientFrame(edict_t *ent);
 qboolean H2_SpawnProp(edict_t *ent);
+qboolean H2_SpawnEffect(edict_t *ent);
+void H2_ShrinesTime(edict_t *ent);
+
+/* When what a shrine gave a player is over: kept in what no player has
+ * another use for, so that saved games stay as they are. */
+#define H2_LIGHT_TIME(ent) ((ent)->delay)
+#define H2_GHOST_TIME(ent) ((ent)->wait)
+#define H2_REFLECT_TIME(ent) ((ent)->random)
 qboolean H2_Spawn(edict_t *ent);
 qboolean H2_SpawnItem(edict_t *ent);
 qboolean H2_SpawnShrine(edict_t *ent);

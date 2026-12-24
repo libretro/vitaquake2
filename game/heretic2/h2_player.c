@@ -82,6 +82,8 @@ H2_SetClientFrame(edict_t *ent)
 		return;
 	}
 
+	H2_ShrinesTime(ent);
+
 	if (ent->deadflag)
 	{
 		H2_Hold(ent, &h2_death);

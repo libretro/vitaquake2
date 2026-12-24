@@ -606,6 +606,24 @@ linux() {
       return 0
    }
    check "core in software: Heretic II's leaders: the mutant ssithra stands till he is shot dead" h2_lead
+   # (a fire where the player stands is there to be seen, and burns him to
+   # death - 300 is his pose then, which the stand-in model has not; it does
+   # neither when it is out. All are saved and loaded)
+   for mode in h2fire h2lit h2out; do
+      python3 $T/make_pak.py "$WORK/$mode" $mode || fails=$((fails + 1))
+   done
+   h2_fire() {
+      for mode in h2fire h2lit h2out; do
+         RHITEST_VERBOSE=1 "$WORK/host_soft" "$CORE" "$WORK/$mode/base/Htic2-0.pak" 700 960x544 960 544 > "$WORK/log.txt" 2>&1 || { tail -5 "$WORK/log.txt"; return 1; }
+         tr '\r' '\n' < "$WORK/log.txt" > "$WORK/$mode.txt"
+      done
+      grep -a -q "lastframe 300" "$WORK/h2fire.txt" || { echo "the fire burnt nobody"; return 1; }
+      grep -a -q "lastframe 300" "$WORK/h2lit.txt" "$WORK/h2out.txt" && { echo "a fire that burns nobody did"; return 1; }
+      lit=$(grep -a "picture hash" "$WORK/h2lit.txt"); out=$(grep -a "picture hash" "$WORK/h2out.txt")
+      [ -n "$lit" ] && [ "$lit" != "$out" ] || { echo "the fire is not to be seen"; return 1; }
+      return 0
+   }
+   check "core in software: Heretic II's effects: a fire is seen, burns the player, and does neither when it is out" h2_fire
    # (a script moves the panel and has someone act, each waited for, and
    # is saved and loaded as it does; one beside it never ends, and one is
    # cut short)

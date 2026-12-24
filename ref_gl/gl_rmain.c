@@ -188,6 +188,7 @@ R_DrawSpriteModel
 void R_DrawSpriteModel (entity_t *e)
 {
 	float alpha = 1.0F;
+	float scale = e->scale ? e->scale : 1;
 	vec3_t	point;
 	dsprframe_t	*frame;
 	float		*up, *right;
@@ -226,20 +227,20 @@ void R_DrawSpriteModel (entity_t *e)
 	float *pPoint = gVertexBuffer;
 	float texcoord[] = {0, 1, 0, 0, 1, 0, 1, 1};
 
-	VectorMA (e->origin, -frame->origin_y, up, point);
-	VectorMA (point, -frame->origin_x, right, gVertexBuffer);
+	VectorMA (e->origin, -frame->origin_y * scale, up, point);
+	VectorMA (point, -frame->origin_x * scale, right, gVertexBuffer);
 	gVertexBuffer += 3;
 
-	VectorMA (e->origin, frame->height - frame->origin_y, up, point);
-	VectorMA (point, -frame->origin_x, right, gVertexBuffer);
+	VectorMA (e->origin, (frame->height - frame->origin_y) * scale, up, point);
+	VectorMA (point, -frame->origin_x * scale, right, gVertexBuffer);
 	gVertexBuffer += 3;
 
-	VectorMA (e->origin, frame->height - frame->origin_y, up, point);
-	VectorMA (point, frame->width - frame->origin_x, right, gVertexBuffer);
+	VectorMA (e->origin, (frame->height - frame->origin_y) * scale, up, point);
+	VectorMA (point, (frame->width - frame->origin_x) * scale, right, gVertexBuffer);
 	gVertexBuffer += 3;
 
-	VectorMA (e->origin, -frame->origin_y, up, point);
-	VectorMA (point, frame->width - frame->origin_x, right, gVertexBuffer);
+	VectorMA (e->origin, -frame->origin_y * scale, up, point);
+	VectorMA (point, (frame->width - frame->origin_x) * scale, right, gVertexBuffer);
 	gVertexBuffer += 3;
 	
 	glVertexAttribPointerMapped(0, pPoint);

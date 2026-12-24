@@ -650,6 +650,15 @@ for as long as some entity makes it: its gain moves with the entities,
 and it starts and ends by that gain rising from and falling to nothing.
 ==================
 */
+/* (what is in the level to be heard says how loud it is) */
+static void S_SpatializeLoop (entity_state_t *ent, int *left, int *right)
+{
+	float	volume = 255, fade = SOUND_LOOPATTENUATE;
+
+	CL_H2EffectSound (ent, &volume, &fade);
+	S_SpatializeOrigin (ent->origin, volume, fade, left, right);
+}
+
 static void S_AddLoopSounds (void)
 {
 	int			i, j, k;
@@ -684,7 +693,7 @@ static void S_AddLoopSounds (void)
 		ent = &cl_parse_entities[num];
 
 		/* find the total contribution of all sounds of this type */
-		S_SpatializeOrigin (ent->origin, 255.0, SOUND_LOOPATTENUATE, &left_total, &right_total);
+		S_SpatializeLoop (ent, &left_total, &right_total);
 		for (j = i + 1; j < cl.frame.num_entities && j < MAX_EDICTS; j++)
 		{
 			if (sounds[j] != sounds[i])
@@ -694,7 +703,7 @@ static void S_AddLoopSounds (void)
 			num = (cl.frame.parse_entities + j) & (MAX_PARSE_ENTITIES - 1);
 			ent = &cl_parse_entities[num];
 
-			S_SpatializeOrigin (ent->origin, 255.0, SOUND_LOOPATTENUATE, &left, &right);
+			S_SpatializeLoop (ent, &left, &right);
 			left_total += left;
 			right_total += right;
 		}

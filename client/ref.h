@@ -22,7 +22,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include "../qcommon/qcommon.h"
 
 #define	MAX_DLIGHTS		32
-#define	MAX_ENTITIES	128
+#define	MAX_ENTITIES	512
 #define	MAX_PARTICLES	4096
 #define	MAX_LIGHTSTYLES	256
 
@@ -81,6 +81,7 @@ typedef struct entity_s
 	*/
 	int		key;
 
+	float	scale;					// of a sprite: 0 is 1, its own size
 } entity_t;
 
 #define ENTITY_FLAGS  68

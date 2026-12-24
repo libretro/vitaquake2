@@ -44,6 +44,7 @@ void R_DrawSprite (void)
 	dsprite_t	*s_psprite;
 	dsprframe_t	*s_psprframe;
 	image_t		*skin;
+	float		scale;
 
 
 	s_psprite = (dsprite_t *)refsoft_currentmodel->extradata;
@@ -59,6 +60,7 @@ void R_DrawSprite (void)
 	refsoft_currententity->frame %= s_psprite->numframes;
 
 	s_psprframe = &s_psprite->frames[refsoft_currententity->frame];
+	scale = refsoft_currententity->scale ? refsoft_currententity->scale : 1;
 
 	/* (the sprite says how large it is in the level; how many texels there
 	 * are is the picture's to say, which may be another size, or not have
@@ -76,13 +78,13 @@ void R_DrawSprite (void)
 
 // build the sprite poster in worldspace
 	VectorScale (r_polydesc.vright, 
-		s_psprframe->width - s_psprframe->origin_x, right);
+		(s_psprframe->width - s_psprframe->origin_x) * scale, right);
 	VectorScale (r_polydesc.vup, 
-		s_psprframe->height - s_psprframe->origin_y, up);
+		(s_psprframe->height - s_psprframe->origin_y) * scale, up);
 	VectorScale (r_polydesc.vright,
-		-s_psprframe->origin_x, left);
+		-s_psprframe->origin_x * scale, left);
 	VectorScale (r_polydesc.vup,
-		-s_psprframe->origin_y, down);
+		-s_psprframe->origin_y * scale, down);
 
 	// invert UP vector for sprites
 	VectorInverse( r_polydesc.vup );

@@ -322,6 +322,17 @@ H2_ShotTouch(edict_t *self, edict_t *other, cplane_t *plane, csurface_t *surf)
 	shot = &h2_shots[self->style];
 	owner = self->owner ? self->owner : self;
 
+	/* (back where it came from, and his who sent it back) */
+	if (other->client && (H2_REFLECT_TIME(other) > level.time))
+	{
+		VectorNegate(self->velocity, self->velocity);
+		vectoangles(self->velocity, self->s.angles);
+		self->owner = other;
+		gi.sound(other, CHAN_ITEM, gi.soundindex("weapons/reflect.wav"), 1, ATTN_NORM, 0);
+		gi.linkentity(self);
+		return;
+	}
+
 	if (other->takedamage && shot->damage)
 	{
 		damage = shot->damage + (shot->more ? (randk() & 0x7fff) % (shot->more + 1) : 0);
@@ -444,6 +455,7 @@ H2_FireStaff(edict_t *ent)
 {
 	vec3_t forward, start, end, mins, maxs;
 	trace_t tr;
+	int strength;
 
 	AngleVectors(ent->client->v_angle, forward, NULL, NULL);
 	VectorCopy(ent->s.origin, start);
@@ -470,8 +482,11 @@ H2_FireStaff(edict_t *ent)
 
 	if (tr.ent && tr.ent->takedamage)
 	{
+		/* (each blade shrine has made it stronger) */
+		strength = ent->client->pers.inventory[ITEM_INDEX(ent->client->pers.weapon)];
+		strength = (strength < 1) ? 1 : ((strength > 3) ? 3 : strength);
 		T_Damage(tr.ent, ent, ent, forward, tr.endpos, tr.plane.normal,
-				15 + (randk() & 0x7fff) % 11, 60, 0, MOD_HIT);
+				15 * strength + (randk() & 0x7fff) % 11, 60, 0, MOD_HIT);
 		gi.sound(ent, CHAN_WEAPON, gi.soundindex("weapons/staffhit.wav"), 1, ATTN_NORM, 0);
 	}
 	else

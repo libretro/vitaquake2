@@ -6,11 +6,13 @@
  * (the half-width and the heights below are the first frame's, as the
  * game's data has them).
  *
- * They stand and, the solid ones, are in the way; none of them burns,
- * breaks, is pushed or does what its level expects of it yet.
+ * They stand and, the solid ones, are in the way; the lights among them
+ * have their flame or their glow (client/cl_h2fx.c). None of them breaks,
+ * is pushed or does what its level expects of it yet.
  */
 
 #include "../header/local.h"
+#include "h2_fx.h"
 
 typedef struct
 {
@@ -33,7 +35,7 @@ static const h2_prop_t h2_props[] = {
 	{ "light_lantern3", "models/objects/lights/lantern-3/tris.fm", 0, 5, -14, 12 },
 	{ "light_lantern4", "models/objects/lights/lantern-4/tris.fm", 0, 20, -7, 16 },
 	{ "light_lantern5", "models/objects/lights/lantern-4/tris.fm", 0, 20, -7, 16 },
-	{ "light_torch1", "models/objects/lights/sinkcity/light-1/tris.fm", 0, 13, -9, 9 },
+	{ "light_torch1", "models/objects/lights/sinkcity/light-3/tris.fm", 0, 7, -18, 20 },
 	{ "light_walltorch", "models/objects/lights/walltorch/tris.fm", 0, 16, -16, 16 },
 	{ "obj_andwallhanging", "models/objects/andwallhang/tris.fm", 0, 23, -22, 23 },
 	{ "obj_banner", "models/objects/banner/wall/tris.fm", 0, 32, -250, 0 },
@@ -69,6 +71,7 @@ static const h2_prop_t h2_props[] = {
 	{ "obj_cocoonopen", "models/objects/eggs/cocoon/tris.fm", 0, 30, -35, 35 },
 	{ "obj_cog1", "models/objects/cogs/cog1/tris.fm", 1, 12, -22, 22 },
 	{ "obj_eggpan", "models/objects/pots/eggpan/tris.fm", 0, 11, -1, 1 },
+	{ "obj_eyeball_jar", "models/objects/labs/container2/tris.fm", 1, 13, -18, 24 },
 	{ "obj_firepot", "models/objects/pots/firepot/tris.fm", 1, 20, -13, 13 },
 	{ "obj_fishhead1", "models/objects/fishheads/fishhead1/tris.fm", 0, 32, -88, 119 },
 	{ "obj_fishhead2", "models/objects/fishheads/fishhead2/tris.fm", 0, 32, -113, 126 },
@@ -82,6 +85,7 @@ static const h2_prop_t h2_props[] = {
 	{ "obj_grass", "models/objects/plants/grass/tris.fm", 0, 15, -12, 11 },
 	{ "obj_hanging_ogle", "models/objects/torture/ogle/tris.fm", 0, 13, -35, 36 },
 	{ "obj_hangingdude", "models/objects/torture/guy1/tris.fm", 0, 12, -55, 9 },
+	{ "obj_hivepriestessssymbol", "models/items/puzzles/hiveidol/tris.fm", 0, 7, -13, 13 },
 	{ "obj_jawbone", "models/objects/bones/jaws/tris.fm", 0, 12, -13, 9 },
 	{ "obj_jug1", "models/objects/jars/jug/tris.fm", 0, 7, -7, 6 },
 	{ "obj_kettle", "models/objects/pots/kettle/tris.fm", 0, 7, -9, 9 },
@@ -119,6 +123,7 @@ static const h2_prop_t h2_props[] = {
 	{ "obj_rocks1", "models/objects/rocks/rock1/tris.fm", 1, 12, -4, 4 },
 	{ "obj_rocks2", "models/objects/rocks/rock2/tris.fm", 1, 32, -19, 19 },
 	{ "obj_rope", "models/objects/rope/tris.fm", 0, 32, -14, 14 },
+	{ "obj_ropechain", "models/objects/rope/tris.fm", 0, 32, -14, 14 },
 	{ "obj_scroll", "models/objects/scroll/tris.fm", 0, 18, -3, 3 },
 	{ "obj_shovel", "models/objects/shovel/tris.fm", 0, 7, -21, 21 },
 	{ "obj_shrine", "models/objects/shrine/tris.fm", 1, 32, -40, 40 },
@@ -149,6 +154,7 @@ static const h2_prop_t h2_props[] = {
 	{ "obj_torture_wallring", "models/objects/torture/wallring/tris.fm", 0, 4, -6, 6 },
 	{ "obj_tree2", "models/objects/plants/tree2/tris.fm", 0, 32, -287, 287 },
 	{ "obj_tree3", "models/objects/plants/tree3/tris.fm", 0, 32, -288, 296 },
+	{ "obj_treefallen", "models/objects/plants/cactus/tris.fm", 1, 32, -36, 33 },
 	{ "obj_treestump", "models/objects/plants/treestump/tris.fm", 1, 19, -17, 17 },
 	{ "obj_treetall", "models/objects/plants/talltree/tris.fm", 0, 32, -344, 344 },
 	{ "obj_urn", "models/objects/pots/urn/tris.fm", 1, 13, -30, 30 },
@@ -159,6 +165,170 @@ static const h2_prop_t h2_props[] = {
 	{ "obj_woodpile", "models/objects/wood/tris.fm", 1, 21, -9, 11 },
 	{ NULL, NULL, 0, 0, 0, 0 }
 };
+
+/* What each light has about it: a flame, which "ANIMATE" (2) says it is
+ * to have, or a glow, which NOHALO (16) says it is not. */
+static const struct
+{
+	const char *classname;
+	int effect;
+	qboolean flame;
+} h2_glows[] = {
+	{ "light_buglight", H2FX_GLOW, false },
+	{ "light_floortorch", H2FX_FLOORTORCH, true },
+	{ "light_gem2", H2FX_GLOWGEM, false },
+	{ "light_lantern1", H2FX_GLOWUNDER, false },
+	{ "light_lantern2", H2FX_GLOWUNDER, false },
+	{ "light_lantern3", H2FX_GLOWLOW, false },
+	{ "light_lantern4", H2FX_GLOW, false },
+	{ "light_lantern5", H2FX_GLOW, false },
+	{ "light_torch1", H2FX_GLOWBLUE, false },
+	{ "light_walltorch", H2FX_TORCH, true },
+	{ NULL, H2FX_NONE, false }
+};
+
+#define LIGHT_ANIMATE 2
+#define LIGHT_OFF 8
+#define LIGHT_NOHALO 16
+
+/* (its flame or glow, its sound and the light it throws, on or off;
+ * count is which the first is, noise_index the second) */
+static void
+H2_LightSwitch(edict_t *ent)
+{
+	qboolean off = (ent->spawnflags & LIGHT_OFF) != 0;
+
+	ent->s.renderfx = off ? 0 : (ent->count << RF_H2FX_SHIFT);
+	ent->s.sound = off ? 0 : ent->noise_index;
+
+	if (ent->style >= 32)
+	{
+		gi.configstring(CS_LIGHTS + ent->style, off ? "a" : "m");
+	}
+}
+
+void
+H2_LightUse(edict_t *self, edict_t *other /* unused */, edict_t *activator /* unused */)
+{
+	if (self)
+	{
+		self->spawnflags ^= LIGHT_OFF;
+		H2_LightSwitch(self);
+	}
+}
+
+static void
+H2_Light(edict_t *ent)
+{
+	int i;
+
+	for (i = 0; h2_glows[i].classname; i++)
+	{
+		if (!strcmp(h2_glows[i].classname, ent->classname))
+		{
+			break;
+		}
+	}
+
+	if (!h2_glows[i].classname)
+	{
+		return;
+	}
+
+	ent->count = 0;
+
+	if (h2_glows[i].flame ? (ent->spawnflags & LIGHT_ANIMATE) : !(ent->spawnflags & LIGHT_NOHALO))
+	{
+		ent->count = h2_glows[i].effect;
+	}
+
+	if (h2_glows[i].flame)
+	{
+		ent->noise_index = gi.soundindex("ambient/smallfire.wav");
+	}
+
+	/* (a style of its own is one that something turns on and off) */
+	if (ent->style >= 32)
+	{
+		ent->use = H2_LightUse;
+	}
+	else
+	{
+		ent->spawnflags &= ~LIGHT_OFF;
+	}
+
+	H2_LightSwitch(ent);
+}
+
+/* The dead, and the dying: a monster's model at the end of one of its
+ * deaths, or shaking on the ground. */
+void
+H2_DyingThink(edict_t *self)
+{
+	if (!self)
+	{
+		return;
+	}
+
+	self->s.frame = ((self->s.frame < 367) || (self->s.frame >= 392)) ? 367 : (self->s.frame + 1);
+	self->nextthink = level.time + FRAMETIME;
+}
+
+static qboolean
+H2_SpawnCorpse(edict_t *ent)
+{
+	static const struct
+	{
+		const char *classname;
+		const char *model;
+		short frame, poses;	/* (style is which) */
+	} corpses[] = {
+		{ "obj_corpse1", "models/monsters/plaguelf/tris.fm", 337, 5 },
+		{ "obj_corpse2", "models/monsters/plaguelf/tris.fm", 337, 5 },
+		{ "obj_corpse_ogle", "models/monsters/ogle/tris.fm", 271, 1 },
+		{ "obj_corpse_ssithra", "models/monsters/ssithra/tris.fm", 31, 1 },
+		{ "obj_dying_elf", "models/monsters/plaguelf/tris.fm", 367, 1 }
+	};
+	int i;
+
+	for (i = 0; strcmp(corpses[i].classname, ent->classname); )
+	{
+		if (++i == (int)(sizeof(corpses) / sizeof(corpses[0])))
+		{
+			return false;
+		}
+	}
+
+	ent->movetype = MOVETYPE_NONE;
+	ent->solid = SOLID_NOT;
+	ent->s.modelindex = gi.modelindex((char *)corpses[i].model);
+	ent->s.frame = corpses[i].frame;
+
+	if (corpses[i].poses > 1)
+	{
+		if ((ent->style > 0) && (ent->style < corpses[i].poses))
+		{
+			ent->s.frame += ent->style;
+		}
+
+		/* (the second is one the plague had) */
+		ent->s.skinnum = !strcmp(ent->classname, "obj_corpse2");
+	}
+	else if (ent->s.frame == 367)
+	{
+		ent->s.skinnum = ((ent->style > 0) && (ent->style <= 2)) ? ent->style - 1 : 0;
+		ent->s.frame += (randk() & 0x7fff) % 26;
+		ent->think = H2_DyingThink;
+		ent->nextthink = level.time + FRAMETIME;
+	}
+	else
+	{
+		ent->s.skinnum = ent->style ? 0 : 1;
+	}
+
+	gi.linkentity(ent);
+	return true;
+}
 
 /*
  * Spawns ent if its class is one of the table's: false if it is not.
@@ -179,7 +349,7 @@ H2_SpawnProp(edict_t *ent)
 
 	if (!prop->classname)
 	{
-		return false;
+		return H2_SpawnCorpse(ent);
 	}
 
 	ent->movetype = MOVETYPE_NONE;
@@ -204,6 +374,13 @@ H2_SpawnProp(edict_t *ent)
 		}
 	}
 
+	/* (the second of its two shapes: it lies, or it stands on a table) */
+	if (!strcmp(ent->classname, "obj_treefallen") || !strcmp(ent->classname, "light_lantern5"))
+	{
+		ent->s.frame = 1;
+	}
+
+	H2_Light(ent);
 	gi.linkentity(ent);
 	return true;
 }

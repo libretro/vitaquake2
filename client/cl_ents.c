@@ -20,6 +20,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 // cl_ents.c -- entity parsing and management
 
 #include "client.h"
+#include "../game/heretic2/h2_fx.h"
 
 extern void vectoangles2 (vec3_t value1, vec3_t angles);
 extern void vectoangles (vec3_t value1, vec3_t angles);
@@ -933,6 +934,18 @@ void CL_AddPacketEntities (frame_t *frame)
 			}
 		}
 
+		/* (Heretic II: what is an effect, or has one about it) */
+		if (renderfx & RF_H2FX)
+		{
+			CL_AddH2Effect (s1, cent, ent.origin);
+			renderfx &= ~RF_H2FX;
+			if (s1->modelindex == H2FX_MODEL)
+			{
+				VectorCopy (ent.origin, cent->lerp_origin);
+				continue;
+			}
+		}
+
 		// create a new entity
 	
 		// tweak the color of beams
@@ -991,6 +1004,9 @@ void CL_AddPacketEntities (frame_t *frame)
 		// only used for black hole model right now, FIXME: do better
 		if (renderfx == RF_TRANSLUCENT)
 			ent.alpha = 0.70;
+		/* (Heretic II: a player who is a ghost) */
+		else if ((renderfx & RF_TRANSLUCENT) && s1->modelindex == 255)
+			ent.alpha = 0.45;
 
 		// render effects (fullbright, translucent, etc)
 		if ((effects & EF_COLOR_SHELL))
@@ -1121,7 +1137,15 @@ void CL_AddPacketEntities (frame_t *frame)
 				}
 				/* (Heretic II: the player's own hands, in his skin) */
 				if (i < num_cl_weaponmodels && !strncmp (cl_weaponmodels[i], "w_h2", 4))
+				{
 					ent.skin = ci->skin;
+					/* (as little to be seen as he is) */
+					if (renderfx & RF_TRANSLUCENT)
+					{
+						ent.flags = RF_TRANSLUCENT;
+						ent.alpha = 0.45;
+					}
+				}
 			}
 			//PGM - hack to allow translucent linked models (defender sphere's shell)
 			//		set the high bit 0x80 on modelindex2 to enable translucency

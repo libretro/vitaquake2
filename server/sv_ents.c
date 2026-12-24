@@ -587,7 +587,7 @@ void SV_BuildClientFrame (client_t *client)
 			continue;
 
 		// ignore if not touching a PV leaf
-		if (ent != clent)
+		if (ent != clent && !(ent->svflags & SVF_EVERYWHERE))
 		{
 			// check area
 			if (!CM_AreasConnected (clientarea, ent->areanum))
