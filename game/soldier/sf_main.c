@@ -44,6 +44,43 @@ SF_Init(void)
 qboolean
 SF_Spawn(edict_t *ent)
 {
-	return SF_SpawnProp(ent) || SF_SpawnPerson(ent) || SF_SpawnItem(ent) || SF_SpawnWorld(ent);
+	if (!strcmp(ent->classname, "worldspawn"))
+	{
+		SF_ClearScripts();
+		SF_LevelScript(st.script);
+		ent->style = st.noweapons ? SF_UNARMED : 0;
+		return false;
+	}
+
+	/* (what the scripts call it) */
+	if (st.scripttarget && !ent->map)
+	{
+		ent->map = st.scripttarget;
+	}
+
+	/* (how somebody goes to a corner, and what he does there: these two
+	 * have no other use for the fields) */
+	if (!strcmp(ent->classname, "path_corner") || !strcmp(ent->classname, "point_combat"))
+	{
+		char does[6 * 64];
+		int i;
+
+		ent->deathtarget = st.does[0];
+		does[0] = 0;
+
+		for (i = 1; i < 7; i++)
+		{
+			if (st.does[i])
+			{
+				Q_strlcat(does, does[0] ? " " : "", sizeof(does));
+				Q_strlcat(does, st.does[i], sizeof(does));
+			}
+		}
+
+		ent->combattarget = does[0] ? G_CopyString(does) : NULL;
+		return false;
+	}
+
+	return SF_SpawnScript(ent) || SF_SpawnProp(ent) || SF_SpawnPerson(ent) || SF_SpawnItem(ent) || SF_SpawnWorld(ent);
 }
 

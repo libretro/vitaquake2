@@ -295,6 +295,23 @@ static void sound_path(void)
    S_ResampleMono(mono, in16 + 1, IN, 2, 22050, 48000);
    check(1, "sound: a full-scale square resamples without overflow");
 
+   /* four bits a sample: worked out by hand, and up to where it can go no
+    * higher */
+   {
+      static const unsigned char in4[3] = { 0x77, 0x77, 0xf0 };
+      static const int           want[6] = { 11, 41, 104, 240, -53, -11 };
+      static unsigned char       high[32], out[128];
+
+      ok = 1;
+      S_AdpcmSamples(out, in4, 6);
+      for (i = 0; i < 6; i++)
+         if ((int16_t)(out[i * 2] | (out[i * 2 + 1] << 8)) != want[i])
+            ok = 0;
+      memset(high, 0x77, sizeof(high));
+      S_AdpcmSamples(out, high, 64);
+      check(ok && out[126] == 0xff && out[127] == 0x7f, "sound: ADPCM is what its four bits say");
+   }
+
    /* A stream fed as a cinematic feeds it - a fourteenth of a second at
     * a time, against frames of a sixtieth - comes out one sine, with
     * nothing at the joins */

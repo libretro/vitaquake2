@@ -2262,7 +2262,7 @@ ClientThink(edict_t *ent, usercmd_t *ucmd)
 	}
 
 	/* (Heretic II: a camera shows something, or a scene is played) */
-	if (H2_Held(ent))
+	if (H2_Held(ent) || SF_Held(ent))
 	{
 		/* (it looks on afterwards where it did before) */
 		for (i = 0; i < 3; i++)
@@ -2274,6 +2274,7 @@ ClientThink(edict_t *ent, usercmd_t *ucmd)
 		if ((ucmd->buttons & ~client->oldbuttons) & (BUTTON_ATTACK | BUTTON_USE))
 		{
 			H2_SkipScene();
+			SF_SkipScene();
 		}
 
 		client->oldbuttons = ucmd->buttons;

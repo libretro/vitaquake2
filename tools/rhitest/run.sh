@@ -662,6 +662,30 @@ linux() {
       return 0
    }
    check "core in software: Soldier of Fortune's people: one is shot, one is missed, and one shoots" sof_people
+   # (a scene that is saved and loaded in the middle: every line of it is
+   # said once, its picture is up, the man goes from corner to corner, and
+   # the next level is there when he has; and one beside it is cut short)
+   python3 $T/make_pak.py "$WORK/sofscene" sofscene || fails=$((fails + 1))
+   sof_scene() {
+      RHITEST_VERBOSE=1 "$WORK/host_soft" "$CORE" "$WORK/sofscene/base/pak0.pak" 1500 960x544 960 544 > "$WORK/log.txt" 2>&1 || { tail -5 "$WORK/log.txt"; return 1; }
+      tr '\r' '\n' < "$WORK/log.txt" > "$WORK/scene.txt"
+      grep -a "no ghoul" "$WORK/scene.txt" && return 1
+      for line in 'SAM: Say "hello" to him' 'JOHN: This is said' 'It is over'; do
+         n=$(grep -a -c "$line" "$WORK/scene.txt")
+         [ "$n" = 1 ] || { echo "$line: said $n times, not once"; return 1; }
+      done
+      grep -a -q "console/conchars" "$WORK/scene.txt" && { echo "a credit is a picture, and was said"; return 1; }
+      grep -a -q "script rhitest/cut: stopped" "$WORK/scene.txt" || { echo "a script cut short was not found out"; return 1; }
+      grep -a -q "Map: box2" "$WORK/scene.txt" || { echo "the man did not get there, or the next level was not there after it"; return 1; }
+      # (a button pressed: the rest of the scene at once, and unsaid)
+      rm -rf "$WORK/sofscene/base/save"
+      RHITEST_VERBOSE=1 RHITEST_PAD=260:13:6 "$WORK/host_soft" "$CORE" "$WORK/sofscene/base/pak0.pak" 700 960x544 960 544 > "$WORK/log.txt" 2>&1 || { tail -5 "$WORK/log.txt"; return 1; }
+      tr '\r' '\n' < "$WORK/log.txt" > "$WORK/scene.txt"
+      grep -a -q "JOHN: This is said" "$WORK/scene.txt" && { echo "the scene was not skipped"; return 1; }
+      grep -a -q "It is over" "$WORK/scene.txt" || { echo "the scene, skipped, was not ended"; return 1; }
+      return 0
+   }
+   check "core in software: Soldier of Fortune's scripts: a scene, whom it sends, and the level after it" sof_scene
    python3 $T/make_pak.py "$WORK/h2base" h2base || fails=$((fails + 1))
    h2_base() {
       RHITEST_VERBOSE=1 "$WORK/host_soft" "$CORE" "$WORK/h2base/base/Htic2-0.pak" 120 960x544 960 544 > "$WORK/log.txt" 2>&1 || { tail -5 "$WORK/log.txt"; return 1; }
@@ -888,6 +912,11 @@ linux() {
       # a picture's names is looked for once)
       check "core in software: ...nor in one of Soldier of Fortune's, shooting" env RHITEST_PAD=120:13:150 LD_PRELOAD="$WORK/alloc_count.so" "$WORK/host_soft" "$CORE" "$WORK/sof/base/pak0.pak" 300 960x544 960 544
       check "core in software: ...nor when somebody is shot there" env RHITEST_PAD=250:13:150 LD_PRELOAD="$WORK/alloc_count.so" "$WORK/host_soft" "$CORE" "$WORK/sofman/base/pak0.pak" 330 960x544 960 544
+      # (one that is no .m8 was looked for as one each time it was drawn)
+      rm -rf "$WORK/sofscene/base/save"
+      check "core in software: ...nor when a picture of theirs is up in a scene" env LD_PRELOAD="$WORK/alloc_count.so" "$WORK/host_soft" "$CORE" "$WORK/sofscene/base/pak0.pak" 400 960x544 960 544
+      rm -rf "$WORK/sofscene/base/save"
+      check "core on Vulkan: ...nor there" env LD_PRELOAD="$WORK/alloc_count.so" "$WORK/host_vulkan" "$WORK/core_alloc.rgba" 400 plain "$CORE" "$WORK/sofscene/base/pak0.pak"
       check "core on Vulkan: the core allocates nothing in a frame of play" env LD_PRELOAD="$WORK/alloc_count.so" "$WORK/host_vulkan" "$WORK/core_alloc.rgba" 240 plain "$CORE" "$WORK/data/baseq2/pak0.pak"
       check "core on Vulkan: ...nor in the busy room's" env LD_PRELOAD="$WORK/alloc_count.so" "$WORK/host_vulkan" "$WORK/core_alloc.rgba" 240 plain "$CORE" "$WORK/busy/baseq2/pak0.pak"
    fi

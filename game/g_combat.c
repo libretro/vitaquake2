@@ -542,7 +542,7 @@ T_Damage(edict_t *targ, edict_t *inflictor, edict_t *attacker,
 	}
 
 	/* (nobody is hurt who is not let move) */
-	if (h2_active && targ->client && H2_Held(targ))
+	if (targ->client && (H2_Held(targ) || (SF_Held(targ) && (attacker != targ))))
 	{
 		return;
 	}

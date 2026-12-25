@@ -457,6 +457,13 @@ SF_WeaponThink(edict_t *ent)
 		return;
 	}
 
+	if (g_edicts->style & (SF_UNARMED | SF_HOLSTERED))
+	{
+		client->ps.gunindex = 0;
+		client->latched_buttons &= ~BUTTON_ATTACK;
+		return;
+	}
+
 	client->ps.gunindex = SV_GhoulIndex(SF_WeaponModel(weapon));
 	seq = SF_SEQUENCE(client) - 1;
 
@@ -622,7 +629,7 @@ void
 SF_SetStats(edict_t *ent)
 {
 	gclient_t *client = ent->client;
-	const sf_weapon_t *weapon = SF_Weapon(client->pers.weapon);
+	const sf_weapon_t *weapon = g_edicts->style ? NULL : SF_Weapon(client->pers.weapon);
 	int *reserve = weapon ? SF_Reserve(client, weapon) : NULL;
 
 	client->ps.stats[STAT_AMMO_ICON] = (weapon && weapon->clip) ? gi.imageindex("frame_bottom") : 0;

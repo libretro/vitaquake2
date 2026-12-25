@@ -1402,4 +1402,8 @@ ClientEndServerFrame(edict_t *ent)
 	{
 		H2_CameraView(ent);
 	}
+	else if (sof_active)
+	{
+		SF_View(ent);
+	}
 }

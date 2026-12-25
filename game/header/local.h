@@ -334,6 +334,9 @@ typedef struct
 	int power_cubes; /* ugly necessity for coop */
 } level_locals_t;
 
+/* (what a script's runner gives it, at most) */
+#define SF_PARMS 10
+
 /* spawn_temp_t is only used to hold entity field values that
    can be set from the editor, but aren't actualy present
    in edict_t during gameplay */
@@ -352,8 +355,12 @@ typedef struct
 	float time; /* (Heretic II: how long a quake is) */
 	float scale; /* (Heretic II: how large a fire or a puff of smoke is) */
 	char *pain_target; /* (Heretic II: what a hurt monster sets off) */
+	int noweapons;
+	char *does[7]; /* (moveaction, waitaction1 to 6) */
 	char *script, *scripttarget; /* (Heretic II: h2_script.c) */
-	char *parm[5];
+	char *parm[SF_PARMS];
+	vec3_t color; /* (Soldier of Fortune: of a fade) */
+	char *spawns[3]; /* (...and who comes of a spawner) */
 	int material, surfacetype; /* (Soldier of Fortune: what breaks, and as what) */
 	int distance;
 	int height;
@@ -1107,6 +1114,12 @@ void SF_StartKit(gclient_t *client);
 qboolean SF_Spawn(edict_t *ent);
 qboolean SF_SpawnProp(edict_t *ent);
 void SF_SetModel(edict_t *ent, const char *name);
+extern int sf_person_look;
+
+/* why the player has nothing in his hands, in the world's "style" */
+#define SF_UNARMED 1 /* the level is one for that */
+#define SF_HOLSTERED 2 /* he put it away */
+
 qboolean SF_ModelSize(const char *name, float *mins, float *maxs, int *frames, float *ms);
 int SF_InitItems(gitem_t *list, int first);
 qboolean SF_SpawnItem(edict_t *ent);
@@ -1123,6 +1136,22 @@ void SF_UseWeapon(edict_t *ent, gitem_t *item);
 void SF_SetStats(edict_t *ent);
 qboolean SF_TakeRounds(gclient_t *client, const gitem_t *item);
 qboolean SF_SpawnPerson(edict_t *ent);
+qboolean SF_CanBeTold(const edict_t *ent);
+void SF_Told(edict_t *ent);
+void SF_Released(edict_t *ent);
+void SF_ClearScripts(void);
+void SF_RunScripts(void);
+void SF_LevelScript(const char *name);
+qboolean SF_SpawnScript(edict_t *ent);
+void SF_ScriptUse(edict_t *self, edict_t *other, edict_t *activator);
+qboolean SF_Held(const edict_t *ent);
+void SF_SkipScene(void);
+void SF_View(edict_t *ent);
+void SF_Fade(const vec3_t color, float seconds, qboolean from);
+void SF_Shake(float much, float seconds);
+int SF_ScriptsSize(void);
+const void *SF_ScriptsState(void);
+void SF_RestoreScripts(const void *state);
 qboolean SF_SameSide(const edict_t *a, const edict_t *b);
 void SF_Bullet(edict_t *self, vec3_t start, vec3_t aim, int damage, int kick,
 		float spread, float range, int mod);

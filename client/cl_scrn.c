@@ -266,6 +266,9 @@ void SCR_DrawCenterString (void)
 		y = (viddef.height*0.35) / scale;
 	else
 		y = 48 / scale;
+	/* (what is said in a scene is not said over faces) */
+	if (cl.sof && cl.frame.playerstate.stats[STAT_H2_CAMERA])
+		y = (viddef.height*0.86) / scale - scr_center_lines*8;
 
 	do	
 	{
@@ -1088,6 +1091,32 @@ void SCR_ExecuteLayoutString (char *s)
 			SCR_AddDirtyPoint (x, y);
 			SCR_AddDirtyPoint (x+23*scale, y+23*scale);
 			re.DrawPic (x, y, token, scale);
+			continue;
+		}
+
+		if (!strcmp(token, "picp"))
+		{	/* the middle of a pic, in hundredths of the screen */
+			int		w, h, px, py;
+
+			token = COM_Parse (&s);
+			px = atoi (token)*viddef.width/100;
+			token = COM_Parse (&s);
+			py = atoi (token)*viddef.height/100;
+			token = COM_Parse (&s);
+			re.DrawGetPicSize (&w, &h, token);
+			w = (int)(w*scale);
+			h = (int)(h*scale);
+			px -= w/2;
+			if (px + w > viddef.width)
+				px = viddef.width - w;
+			px = px < 0 ? 0 : px;
+			py = py < h/2 ? 0 : py - h/2;
+			if (w > 0)
+			{
+				SCR_AddDirtyPoint (px, py);
+				SCR_AddDirtyPoint (px + w, py + h);
+				re.DrawPic (px, py, token, scale);
+			}
 			continue;
 		}
 

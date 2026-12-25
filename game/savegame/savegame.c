@@ -1128,6 +1128,10 @@ WriteLevel(const char *filename)
 	{
 		rfwrite((void *)H2_ScriptsState(), H2_ScriptsSize(), 1, f);
 	}
+	else if (sof_active)
+	{
+		rfwrite((void *)SF_ScriptsState(), SF_ScriptsSize(), 1, f);
+	}
 
 	rfclose(f);
 }
@@ -1268,6 +1272,22 @@ ReadLevel(const char *filename)
 		else
 		{
 			H2_ClearScripts();
+		}
+
+		gi.TagFree(state);
+	}
+
+	if (sof_active)
+	{
+		void *state = gi.TagMalloc(SF_ScriptsSize(), TAG_LEVEL);
+
+		if (rfread(state, SF_ScriptsSize(), 1, f) == 1)
+		{
+			SF_RestoreScripts(state);
+		}
+		else
+		{
+			SF_ClearScripts();
 		}
 
 		gi.TagFree(state);

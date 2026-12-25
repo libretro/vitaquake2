@@ -124,6 +124,30 @@ static qboolean sfx_native16 (const byte *data)
 	return order.c[0] == 1 && !(((size_t)data) & 1);
 }
 
+/* Soldier of Fortune's voices (.adp): the rate, and four bits a sample
+ * (S_AdpcmSamples), handed over as a .wav's samples are. The last few of a
+ * file are not of the sound, but what stood after it in the one it was made
+ * of. */
+static byte *adp_samples (const byte *file, int size, wavinfo_t *info)
+{
+	byte	*out;
+
+	memset (info, 0, sizeof(*info));
+	info->loopstart = -1;
+	if (size < 4 + 40)
+		return NULL;
+	info->rate = (int)wav_u32 (file);
+	info->channels = 1;
+	info->width = 2;
+	info->samples = (size - 4)*2 - 40;
+	if (info->rate < 1000 || info->rate > 96000)
+		return NULL;
+	out = (byte *)Z_Malloc (info->samples*2);
+	S_AdpcmSamples (out, file + 4, info->samples);
+	info->data = out;
+	return out;
+}
+
 sfx_t *S_LoadSound (sfx_t *s)
 {
 	char		path[MAX_QPATH + 8];
@@ -155,7 +179,21 @@ sfx_t *S_LoadSound (sfx_t *s)
 		s->missing = true;
 		return NULL;
 	}
-	if (!wav_info (s->name, file, size, &info))
+	length = (int)strlen (path);
+	if (length > 4 && !Q_stricmp (path + length - 4, ".adp"))
+	{
+		byte	*samples16 = adp_samples (file, size, &info);
+
+		FS_FreeFile (file);
+		if (!samples16)
+		{
+			s->missing = true;
+			return NULL;
+		}
+		/* (what FS_LoadFile gives is of the same memory) */
+		file = samples16;
+	}
+	else if (!wav_info (s->name, file, size, &info))
 	{
 		FS_FreeFile (file);
 		s->missing = true;

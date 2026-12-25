@@ -119,6 +119,7 @@ SF_Pickup(edict_t *ent, edict_t *other)
 			*have = 1;
 			SF_FillClip(client, ent->item);
 			client->newweapon = ent->item;
+			g_edicts->style = 0;
 			break;
 
 		case KIND_ARMOR:

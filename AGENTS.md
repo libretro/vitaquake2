@@ -605,3 +605,12 @@ it (`GhoulKit_Event`), and a step is as long as the model's
 (`GhoulKit_Hit`): it can go past him. Everything somebody may need - sounds,
 his weapon as an item and in the hand - is loaded with the level
 (`SF_PrecachePerson`), and nothing in play.
+
+Its levels are run by scripts (`ds/*.os`, `sf_script.c`), which are looked
+at once a frame after everything has moved. All that a script is in the
+middle of is in `sf_play`, which has no pointer in it and is saved as it is;
+what is read from files is found again by its name. What a script has
+somebody do is an order (`sf_script.h`) by its number in `sf_acts.c`, and
+he goes on with what he was at when he has none left. A script says a line
+by its number in `strip/*.sp`, and ends a level by naming the next one and
+putting up a menu. One that makes no sense stops, and says where.

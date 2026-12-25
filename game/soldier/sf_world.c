@@ -13,6 +13,7 @@
 #define SF_GLASS 7
 
 void SP_func_door_rotating(edict_t *ent);
+void ED_CallSpawn(edict_t *ent);
 
 void
 SF_BreakDie(edict_t *self, edict_t *inflictor, edict_t *attacker,
@@ -219,9 +220,393 @@ SF_FireRocket(edict_t *self, vec3_t start, vec3_t dir, int damage)
 	}
 }
 
+/* ------------------------------------------------- what scenes are made of */
+
+/* func_fade: to a color, or (1) from it, in so many seconds */
+void
+SF_FadeUse(edict_t *self, edict_t *other, edict_t *activator)
+{
+	SF_Fade(self->move_angles, self->delay, self->spawnflags & 1);
+}
+
+/* func_camerashake: for whom it is near enough to */
+void
+SF_ShakeUse(edict_t *self, edict_t *other, edict_t *activator)
+{
+	edict_t *player = &g_edicts[1];
+	vec3_t v;
+	float much;
+
+	if (!player->inuse)
+	{
+		return;
+	}
+
+	VectorSubtract(player->s.origin, self->s.origin, v);
+	much = self->count * (1 - VectorLength(v) / self->health);
+
+	if (much > 0)
+	{
+		SF_Shake(much * 0.1f, self->delay);
+	}
+
+	if (self->style)
+	{
+		gi.sound(player, CHAN_AUTO, gi.soundindex("ambient/gen/battle/exprvb.wav"), 0.8f, ATTN_NONE, 0);
+	}
+}
+
+/* environ_explosion: as often as it is used; (2) nobody is hurt by it */
+void
+SF_ExplosionUse(edict_t *self, edict_t *other, edict_t *activator)
+{
+	gi.WriteByte(svc_temp_entity);
+	gi.WriteByte(TE_EXPLOSION1);
+	gi.WritePosition(self->s.origin);
+	gi.multicast(self->s.origin, MULTICAST_PHS);
+	gi.positioned_sound(self->s.origin, g_edicts, CHAN_AUTO,
+			gi.soundindex(va("impact/explosion/exp%d.wav", 1 + randk() % 3)), 1, ATTN_NORM, 0);
+
+	if (!(self->spawnflags & 2))
+	{
+		T_RadiusDamage(self, (activator && activator->inuse) ? activator : self,
+				2.0f * self->health, NULL, (float)self->health, MOD_EXPLOSIVE);
+	}
+}
+
+/* trigger_activate: other triggers are there, or not any more */
+void
+SF_ActivateUse(edict_t *self, edict_t *other, edict_t *activator)
+{
+	edict_t *t = NULL;
+
+	while (self->target && ((t = G_Find(t, FOFS(targetname), self->target)) != NULL))
+	{
+		if ((t != self) && ((t->solid == SOLID_NOT) || (t->solid == SOLID_TRIGGER)))
+		{
+			t->solid = (t->solid == SOLID_NOT) ? SOLID_TRIGGER : SOLID_NOT;
+			gi.linkentity(t);
+		}
+	}
+}
+
+void
+SF_HealthUse(edict_t *self, edict_t *other, edict_t *activator)
+{
+	edict_t *player = &g_edicts[1];
+	int health = player->health + self->count;
+
+	if (player->inuse && (player->health > 0))
+	{
+		player->health = (health < 1) ? 1 : (health > 100) ? 100 : health;
+	}
+}
+
+void
+SF_ArmorUse(edict_t *self, edict_t *other, edict_t *activator)
+{
+	edict_t *player = &g_edicts[1];
+	int *have;
+
+	if (player->inuse && player->client)
+	{
+		have = &player->client->pers.inventory[ITEM_INDEX(FindItemByClassname("item_armor_combat"))];
+		*have += self->count;
+		*have = (*have < 0) ? 0 : (*have > 100) ? 100 : *have;
+	}
+}
+
+/* func_hide_the_players_gun: he puts it away, or takes it again */
+void
+SF_HolsterUse(edict_t *self, edict_t *other, edict_t *activator)
+{
+	if (self->wait == -1)
+	{
+		self->wait = 0;
+		return;
+	}
+
+	g_edicts->style ^= SF_HOLSTERED;
+}
+
+/*
+ * spawner, spawner_monster: people come in where the player does not look,
+ * count at a time and mass of them at once, every "delay" seconds, health
+ * of them in all; then what its killtarget names is set off.
+ *
+ * (1) it is off till it is used, (2) all of a burst are alike, (4) they know
+ * where the player is, (8) it does not matter whether he looks
+ */
+static edict_t *
+SF_SpawnerSpot(edict_t *self)
+{
+	edict_t *spot, *player = &g_edicts[1], *found = NULL;
+	vec3_t v, forward, down, mins, maxs;
+	trace_t tr;
+	float dist;
+	int n = 0;
+
+	if (!player->inuse || !player->client)
+	{
+		return NULL;
+	}
+
+	VectorSet(mins, -16, -16, -32);
+	VectorSet(maxs, 16, 16, 41);
+	AngleVectors(player->client->v_angle, forward, NULL, NULL);
+
+	/* (one of its team's, whichever is as good) */
+	for (spot = self->teammaster ? self->teammaster : self; spot; spot = spot->teamchain)
+	{
+		VectorSubtract(spot->s.origin, player->s.origin, v);
+		dist = VectorNormalize(v);
+
+		if ((dist > 769) || (!(self->spawnflags & 8) && gi.inPVS(spot->s.origin, player->s.origin) &&
+			 ((dist < self->dmg_radius) || (DotProduct(v, forward) > 0.3f))))
+		{
+			continue;
+		}
+
+		VectorCopy(spot->s.origin, down);
+		down[2] -= 256;
+		tr = gi.trace(spot->s.origin, NULL, NULL, down, spot, MASK_SOLID);
+		VectorCopy(tr.endpos, down);
+		down[2] += 34;
+		tr = gi.trace(down, mins, maxs, down, spot, MASK_MONSTERSOLID);
+
+		if (tr.startsolid || (randk() % ++n))
+		{
+			continue;
+		}
+
+		VectorCopy(down, spot->move_origin);
+		found = spot;
+	}
+
+	return found;
+}
+
+void
+SF_SpawnerThink(edict_t *self)
+{
+	char *names[3], *name = NULL;
+	edict_t *ent, *spot;
+	int i, n = 0, alive = 0, burst;
+
+	self->nextthink = level.time + 1;
+
+	for (i = 1; i < globals.num_edicts; i++)
+	{
+		alive += g_edicts[i].inuse && (g_edicts[i].svflags & SVF_MONSTER) &&
+			(g_edicts[i].activator == self) && (g_edicts[i].health > 0);
+	}
+
+	if (self->health == 0)
+	{
+		/* (they were all there were) */
+		if (!alive)
+		{
+			self->nextthink = 0;
+
+			if (self->killtarget)
+			{
+				self->target = self->killtarget;
+				self->killtarget = NULL;
+				G_UseTargets(self, self);
+			}
+		}
+
+		return;
+	}
+
+	if ((level.time - self->timestamp < self->delay) || SF_Held(&g_edicts[1]))
+	{
+		return;
+	}
+
+	for (i = 0; i < 3; i++)
+	{
+		names[n] = (i == 0) ? self->pathtarget : (i == 1) ? self->combattarget : self->deathtarget;
+		n += (names[n] && names[n][0]) ? 1 : 0;
+	}
+
+	for (burst = 0; n && (burst < self->count) && self->health &&
+		((self->mass < 0) || (alive < self->mass)); burst++)
+	{
+		spot = SF_SpawnerSpot(self);
+
+		if (!spot)
+		{
+			return;
+		}
+
+		name = (name && (self->spawnflags & 2)) ? name : names[randk() % n];
+		ent = G_Spawn();
+		memset(&st, 0, sizeof(st));
+		ent->classname = name;
+		VectorCopy(spot->move_origin, ent->s.origin);
+		ent->s.angles[YAW] = spot->s.angles[YAW];
+		ent->target = spot->target;
+		sf_person_look = 0x50 + (randk() & 1);
+		ED_CallSpawn(ent);
+		sf_person_look = -1;
+
+		if (!ent->inuse)
+		{
+			return;
+		}
+
+		ent->activator = self;
+		alive++;
+		self->health -= (self->health > 0) ? 1 : 0;
+		self->timestamp = level.time;
+
+		if ((self->spawnflags & 4) && ent->use)
+		{
+			ent->use(ent, self, &g_edicts[1]);
+		}
+	}
+}
+
+void
+SF_SpawnerUse(edict_t *self, edict_t *other, edict_t *activator)
+{
+	if (self->think != SF_SpawnerThink)
+	{
+		return;
+	}
+
+	self->nextthink = self->nextthink ? 0 : level.time + 1;
+	self->timestamp = -1000;
+}
+
+static void
+SF_spawner(edict_t *ent)
+{
+	edict_t *one;
+	char *name;
+	int i, look;
+
+	ent->svflags |= SVF_NOCLIENT;
+	ent->pathtarget = st.spawns[0];
+	ent->combattarget = st.spawns[1];
+	ent->deathtarget = st.spawns[2];
+	ent->dmg_radius = st.lip ? (float)st.lip : 450;
+	ent->delay = ent->delay ? ent->delay : 30;
+	ent->count = ent->count ? ent->count : 1;
+	ent->mass = ent->mass ? ent->mass : 1;
+	ent->health = ent->health ? ent->health : -1;
+	ent->timestamp = level.time;
+	ent->use = SF_SpawnerUse;
+
+	if (ent->delay > 0)
+	{
+		ent->think = SF_SpawnerThink;
+		ent->nextthink = (ent->spawnflags & 1) ? 0 : level.time + 1;
+	}
+
+	/* (they are loaded with the level) */
+	for (i = 0; i < 3; i++)
+	{
+		name = (i == 0) ? ent->pathtarget : (i == 1) ? ent->combattarget : ent->deathtarget;
+
+		for (look = 0; name && name[0] && (look < 2); look++)
+		{
+			one = G_Spawn();
+			one->classname = name;
+			sf_person_look = 0x50 + look;
+
+			if (SF_SpawnPerson(one) && one->inuse)
+			{
+				level.total_monsters -= (one->monsterinfo.aiflags & AI_GOOD_GUY) ? 0 : 1;
+			}
+
+			sf_person_look = -1;
+			G_FreeEdict(one);
+		}
+	}
+}
+
+typedef struct
+{
+	const char *classname;
+	void (*use)(edict_t *self, edict_t *other, edict_t *activator);
+} sf_point_t;
+
+static const sf_point_t sf_points[] = {
+	{ "func_fade", SF_FadeUse },
+	{ "func_camerashake", SF_ShakeUse },
+	{ "environ_explosion", SF_ExplosionUse },
+	{ "trigger_activate", SF_ActivateUse },
+	{ "func_player_health", SF_HealthUse },
+	{ "func_player_armor", SF_ArmorUse },
+	{ "func_hide_the_players_gun", SF_HolsterUse },
+	{ NULL, NULL }
+};
+
+static qboolean
+SF_SpawnPoint(edict_t *ent)
+{
+	const sf_point_t *p;
+	int i;
+
+	if (!strcmp(ent->classname, "spawner") || !strcmp(ent->classname, "spawner_monster"))
+	{
+		SF_spawner(ent);
+		return true;
+	}
+
+	for (p = sf_points; p->classname && strcmp(p->classname, ent->classname); p++)
+	{
+	}
+
+	if (!p->classname)
+	{
+		return false;
+	}
+
+	ent->movetype = MOVETYPE_NONE;
+	ent->solid = SOLID_NOT;
+	ent->svflags |= SVF_NOCLIENT;
+	ent->use = p->use;
+
+	if (p->use == SF_FadeUse)
+	{
+		VectorCopy(st.color, ent->move_angles);
+		ent->delay = ent->delay ? ent->delay : 5;
+	}
+	else if (p->use == SF_ShakeUse)
+	{
+		ent->count = ent->count ? ent->count : 30;
+		ent->health = ent->health ? ent->health : 300;
+		ent->delay = ent->delay ? ent->delay : 3;
+
+		if (ent->style)
+		{
+			gi.soundindex("ambient/gen/battle/exprvb.wav");
+		}
+	}
+	else if (p->use == SF_ExplosionUse)
+	{
+		ent->health = ent->health ? ent->health : 150;
+
+		for (i = 1; i <= 3; i++)
+		{
+			gi.soundindex(va("impact/explosion/exp%d.wav", i));
+		}
+	}
+
+	return true;
+}
+
 qboolean
 SF_SpawnWorld(edict_t *ent)
 {
+	if (SF_SpawnPoint(ent))
+	{
+		return true;
+	}
+
 	if (!strcmp(ent->classname, "func_breakable_brush"))
 	{
 		SF_func_breakable_brush(ent);

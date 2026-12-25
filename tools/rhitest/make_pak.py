@@ -26,7 +26,7 @@ import struct
 import sys
 
 # (Soldier of Fortune's layout)
-SOF_MODES = ('sof', 'sofbare', 'sofman', 'sofpast', 'soffoe')
+SOF_MODES = ('sof', 'sofbare', 'sofman', 'sofpast', 'soffoe', 'sofscene')
 
 
 def pcx(width, height, pixels, palette):
@@ -336,6 +336,31 @@ def scene():
         ('push', 3), (29, b'\x08'), (20,))
 
 
+def sof_scene():
+    """What sofscene's room is run by: a scene in which line 1 of box.sp is
+    said and line 2 four seconds after; then line 3, a credit (4), and what
+    it waits for to be seen: that the man is where he was sent. Then the
+    level is over."""
+    def name(kind, what, type_, index):
+        return (kind, what + b'\0' + bytes([type_]) + struct.pack('<i', index))
+    line = lambda n: 200 * 256 + n
+    return script(
+        name(0, b'there', 0, 0), name(2, b'man', 3, 1),
+        ('push', 'man'), (17, b'\x07\x00'), ('var', 1), (7,),
+        (31, b'\x02'),
+        ('push', line(1)), (29, b'\0'), ('push', 4.0), (22,),
+        ('push', line(2)), (29, b'\0'), ('push', 1.0), (22,),
+        (32, b'\x02'),
+        ('push', line(3)), (29, b'\0'),
+        ('push', line(4)), (29, b'\0'),
+        ('var', 1), (27,),
+        ('at', 'again'),
+        ('push', 0.5), (22,),
+        ('var', 0), ('push', 1), (19, b'\0', ('to', 'again')),
+        ('push', 'menu_nextmap'), ('push', 'box2'), (43,),
+        ('push', 'intermission blankscreen'), (49,), (20,))
+
+
 def box_map(mode=''):
     """maps/box.bsp: a room of six walls, 256 units a side and 128 high,
     with a player start in it. One empty leaf, a solid one behind each wall
@@ -617,6 +642,20 @@ def box_map(mode=''):
                                             b'"angle" "180"' if mode == 'soffoe' else b'"angle" "0"\n"spawnflags" "6"')
                                         + b'\n}\n{\n"classname" "trigger_relay"\n"origin" "0 0 0"\n"targetname" "said"\n"message" "The man is dead."')
             assert b'm_irq_msoldier2b' in entities
+        if mode == 'sofscene':
+            # (somebody who goes to the first corner when he is told, does
+            # what there is to do there, and goes on to the last)
+            entities = entities.replace(b'{\n"classname" "target_laser"\n"origin" "20 -60 -20"\n"angle" "90"\n"spawnflags" "3"\n}\n', b'')
+            entities = entities.replace(b'"classname" "misc_iraq_pottery"\n"origin" "40 30 -40"',
+                                        b'"classname" "m_x_msam"\n"origin" "40 60 -30"\n"targetname" "man"\n"target" "first"\n"spawnflags" "6"')
+            entities = entities.rstrip(b'\0') + (
+                b'{\n"classname" "point_combat"\n"origin" "110 60 -50"\n"targetname" "first"\n"target" "last"\n"spawnflags" "2"\n"waitaction1" "STD_IWAVE_N_A_A"\n"moveaction" "std_wfast_n_a_n"\n}\n'
+                b'{\n"classname" "point_combat"\n"origin" "110 -60 -50"\n"targetname" "last"\n"pathtarget" "he"\n"spawnflags" "1"\n}\n'
+                b'{\n"classname" "script_runner"\n"origin" "0 0 0"\n"targetname" "he"\n"script" "rhitest/there"\n}\n'
+                b'{\n"classname" "script_runner"\n"origin" "0 0 0"\n"targetname" "begin"\n"script" "rhitest/scene"\n}\n'
+                b'{\n"classname" "script_runner"\n"origin" "0 0 0"\n"targetname" "begin"\n"script" "rhitest/cut"\n}\n'
+                b'{\n"classname" "trigger_always"\n"origin" "0 0 0"\n"target" "begin"\n"delay" "1"\n}\n\0')
+            assert b'm_x_msam' in entities
     if mode == 'h2base':
         # (a thing of Heretic II's in the room: a barrel, by the game's
         # name for one and in its second skin)
@@ -781,7 +820,8 @@ def bsp46(data):
 def ghb(texture, size, bolts=(), sequences=(('BOX', ()),), place=(0.0, 0.0, 0.0)):
     """A model of Soldier of Fortune's: a box that grows by half over the
     second half of a sequence, one frame to a chunk; with a node for each of
-    the bolts. A sequence is a name and what happens in it, and when."""
+    the bolts. A sequence is a name and what happens in it, and when; what
+    goes by STD_W in it goes 5 units a frame, by its QUAKE_ORIGIN."""
     def string(text):
         return struct.pack('<I', len(text)) + text.encode()
 
@@ -835,6 +875,12 @@ def ghb(texture, size, bolts=(), sequences=(('BOX', ()),), place=(0.0, 0.0, 0.0)
         matrix = [1.0 if i % 5 == 0 else 0.0 for i in range(16)]
         matrix[12:15] = bolt
         a += string(name) + string('') + b'\x01\x01' + bytes(5) + struct.pack('<6f', *(tuple(bolt) * 2)) + bytes(4)
+        if name == 'QUAKE_ORIGIN':
+            a += b'\0' + struct.pack('<I', frames)
+            for frame in range(frames):
+                walks = sequences[frame // 4][0].startswith('STD_W')
+                a += struct.pack('<16f', *(matrix[:13] + [bolt[1] - (frame % 4) * 5.0 * walks] + matrix[14:])) + bytes(4)
+            continue
         a += const(struct.pack('<16f', *matrix) + bytes(4))
     a += struct.pack('<IIII', 0x05DC159D, 0, 0x05DC159E, 1)
     a += string('BOX') + string('') + b'\x01\x01' + bytes(5) + bytes(24) + bytes(4) + const(unit) + bytes(2) + box
@@ -995,7 +1041,7 @@ def main():
         start = b'map box;w100;give Meteor swarm;w10;use Meteor swarm;w10;save cast;w10;load cast'
     if burns:
         start = b'map box;w10;w10;save fire;w10;load fire'
-    if played:
+    if played or mode == 'sofscene':
         start = b'map box;w100;w100;save scene;w10;load scene'
     files['default.cfg'] = (b'alias l1 "set name hostman;set hostname rhitest;set deathmatch 1;set maxclients 4"\n'
                             + b'alias w1000 "w100;w100;w100;w100;w100;w100;w100;w100;w100;w100"\n'
@@ -1046,6 +1092,15 @@ def main():
             bytes((184, 184, 184, 255)) if c != 255 else bytes(4) for c in chars))
         files['pics/sky/rhitest.txt'] = b'textures/sky/side\r\n' * 5 + b'none\r\n'
         files['textures/sky/side.m32'] = m32('sky/side', 256, 256, bytes((60, 90, 150, 255)) * 65536)
+        if mode == 'sofscene':
+            files['ds/rhitest/scene.os'] = sof_scene()
+            files['ds/rhitest/cut.os'] = sof_scene()[:30]
+            files['ds/rhitest/there.os'] = script((0, b'there\0\0' + struct.pack('<i', 0)),
+                                                  ('push', 1), ('var', 0), (7,), (20,))
+            files['strip/box.sp'] = b'VERSION 1\r\nID 200\r\nREFERENCE BOX\r\n' + b''.join(
+                b'INDEX %d\r\n{\r\n   REFERENCE L%d\r\n   TEXT_ENGLISH "%s"\r\n}\r\n' % (n, n, text) for n, text in (
+                    (1, b'SAM: Say "hello" to him.'), (2, b'JOHN: This is said and no more.'), (3, b'It is over.'),
+                    (4, b'50;50;3;1;0.5;255;255;255;console/conchars')))
         if mode != 'sofbare':
             crate = 'ghoul/objects/iraq/pottery/pottery'
             files[crate + '.ghb'] = ghb('POTTERY', 24.0)
@@ -1065,9 +1120,9 @@ def main():
             # (a man: a box that stands on the ground, with a gun. sofpast:
             # that box is not one of his parts)
             man = 'ghoul/enemy/meso/'
-            files[man + 'meso.ghb'] = ghb('B', 48.0, [('QUAKE_GROUND', (0.0, 0.0, -24.0)), ('WBOLT_HAND_R', (0.0, -28.0, 0.0))], (
+            files[man + 'meso.ghb'] = ghb('B', 48.0, [('QUAKE_GROUND', (0.0, 0.0, -24.0)), ('QUAKE_ORIGIN', (0.0, 0.0, 0.0)), ('WBOLT_HAND_R', (0.0, -28.0, 0.0))], (
                 ('STD_ISTAND_N_MRS_2', ()), ('STD_R_N_MRS_2', ()), ('STD_A_FWD_MS_2', ()), ('STD_F_FWD_M_2', ((0.0, 'fire', ''),)),
-                ('STD_L_N_MS_2', ()), ('STD_SUNHURT_BK_MRS_2', ()), ('STD_STOKNEES_2BK_N_N', ())))
+                ('STD_L_N_MS_2', ()), ('STD_SUNHURT_BK_MRS_2', ()), ('STD_STOKNEES_2BK_N_N', ()), ('STD_WNORMAL_N_PK_A', ()), ('STD_WFAST_N_A_N', ()), ('STD_IWAVE_N_A_A', ())))
             files[man + 'b.tga'] = tga(32, 32, lambda x, y: (120, 160, 90))
             files[man + 'irqsoldier2b_poff.gsq'] = b'#everyone_poff\r\n'
             files[man + 'everyone_poff.gsq'] = b'box\r\n' if mode == 'sofpast' else b'_crewhead\r\n'

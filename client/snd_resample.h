@@ -30,6 +30,10 @@ int S_ResampleLength(int inlength, int inrate, int outrate);
  * 16-bit. Integer throughout: the same samples on every machine. */
 void S_ResampleMono(short *out, const unsigned char *in, int inlength, int inwidth, int inrate, int outrate);
 
+/* the IMA's ADPCM, four bits a sample and the high ones first, to 16-bit
+ * samples with the low byte first (as a .wav has them) */
+void	S_AdpcmSamples (unsigned char *out, const unsigned char *in, int samples);
+
 /* --- streams (music, cinematics) --- */
 
 /* Stereo pairs at the stream's own rate, written by whoever feeds it

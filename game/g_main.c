@@ -598,6 +598,11 @@ G_RunFrame(void)
 		G_RunEntity(ent);
 	}
 
+	if (sof_active)
+	{
+		SF_RunScripts();
+	}
+
 	/* see if it is time to end a deathmatch */
 	CheckDMRules();
 

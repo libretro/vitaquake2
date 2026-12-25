@@ -1,0 +1,46 @@
+/*
+ * This file is part of vitaQuakeII and is distributed under the terms of
+ * the GNU General Public License, version 2 or later (see LICENSE).
+ */
+
+/* What Soldier of Fortune's scripts have the people do. */
+
+#ifndef SF_SCRIPT_H
+#define SF_SCRIPT_H
+
+/* (kinds of what is asked of somebody) */
+enum { ACT_PLAY, ACT_GO, ACT_ATTACK, ACT_JUMP, ACT_FALL, ACT_REACT, ACT_DROP, ACT_STAND = 8 };
+
+typedef struct
+{
+	int id, kind, speed;
+	const char *move;
+} sf_act_t;
+
+/* One thing somebody is to do, after those with a lower number. */
+typedef struct
+{
+	int entity;			/* 0: none */
+	int number, act;	/* the act is an index of sf_acts */
+	int times;
+	float seconds;		/* less than 0: as long as it takes */
+	float until;
+	int begun;
+	int goes, absolute;
+	vec3_t to, from;
+	int target;
+	int script, var;	/* who hears of its end */
+} sf_order_t;
+
+extern const sf_act_t sf_acts[];
+
+/* the first of what somebody is to do, or NULL */
+sf_order_t *SF_Orders(const edict_t *ent);
+void SF_OrderDone(sf_order_t *order);
+/* he does none of it any more */
+void SF_Forget(const edict_t *ent);
+
+/* a scene is played: those who are not in it wait */
+qboolean SF_InScene(void);
+
+#endif
