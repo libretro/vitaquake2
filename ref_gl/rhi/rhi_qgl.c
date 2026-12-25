@@ -1513,6 +1513,9 @@ const rhi_backend_t *rhi_backend_find(const char *name)
 #ifdef HAVE_DEKO3D
       &rhi_backend_deko3d,
 #endif
+#ifdef HAVE_METAL
+      &rhi_backend_metal,
+#endif
       NULL
    };
    unsigned i;
@@ -1533,6 +1536,7 @@ const rhi_backend_t *rhi_backend_for_context(unsigned context_type)
 #ifdef HAVE_DEKO3D
       case RETRO_HW_CONTEXT_DEKO3D: return rhi_backend_find("deko3d");
 #endif
+      case RETRO_HW_CONTEXT_METAL:  return rhi_backend_find("metal");
       default: break;
    }
    return NULL;

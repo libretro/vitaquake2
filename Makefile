@@ -6,6 +6,8 @@ HAVE_D3D9      := 0
 HAVE_D3D11     := 0
 HAVE_D3D12     := 0
 HAVE_DEKO3D    ?= 0
+# The Metal renderer (ref_gl/rhi/rhi_metal.c): on for macOS, iOS and tvOS
+HAVE_METAL     ?= 0
 
 ifneq ($(V),1)
    Q := @
@@ -88,16 +90,19 @@ else ifneq (,$(findstring osx,$(platform)))
    #HAVE_OPENGL = 1
    #GL_LIB := -framework OpenGL
    HAVE_VULKAN = 1
+   HAVE_METAL = 1
    SHARED := -dynamiclib
 
-   # PowerPC macOS is big-endian
+   # PowerPC macOS is big-endian, and older than Metal
    ifeq ($(arch),ppc)
+      HAVE_METAL = 0
       CFLAGS += -DMSB_FIRST
       CXXFLAGS += -DMSB_FIRST
    endif
 
 ifeq ($(UNIVERSAL),1)
 ifeq ($(archs),ppc)
+   HAVE_METAL = 0
    ARCHFLAGS = -arch ppc -arch ppc64
 else ifeq ($(archs),arm64)
    ARCHFLAGS = -arch x86_64 -arch arm64
@@ -132,6 +137,7 @@ endif
    DEFINES := -DIOS
 ifeq ($(platform),ios-arm64)
    CC = cc -arch arm64 -isysroot $(IOSSDK)
+   HAVE_METAL = 1
 else
    CC = cc -arch armv7 -isysroot $(IOSSDK)
 endif
@@ -150,6 +156,7 @@ else ifeq ($(platform), tvos-arm64)
    fpic := -fPIC
    SHARED := -dynamiclib
    DEFINES := -DIOS
+   HAVE_METAL = 1
 ifeq ($(IOSSDK),)
    IOSSDK := $(shell xcodebuild -version -sdk appletvos Path)
 endif
@@ -310,6 +317,14 @@ else
 endif
 
 include Makefile.common
+
+# Metal's objects are sent their messages through the Objective-C runtime:
+# that, and no framework, is what the renderer links (METAL_LIB= where a
+# test has its own)
+ifeq ($(HAVE_METAL),1)
+   METAL_LIB ?= -lobjc
+   LDFLAGS += $(METAL_LIB)
+endif
 
 OBJECTS := $(SOURCES_C:.c=.o)
 

@@ -1,11 +1,11 @@
 /*
- * ref_gl over Vulkan, Direct3D 9, 11 and 12, and deko3d.
+ * ref_gl over Vulkan, Direct3D 9, 11 and 12, deko3d and Metal.
  *
  * ref_gl draws through the qgl function table. rhi_qgl.c fills that table
  * with a fixed-function state tracker (matrix stacks, client arrays,
  * texture environment) that turns what ref_gl draws into indexed triangle
  * batches, and a backend (rhi_vulkan.c, rhi_d3d9.c, rhi_d3d11.c,
- * rhi_d3d12.c, rhi_deko3d.c) draws those.
+ * rhi_d3d12.c, rhi_deko3d.c, rhi_metal.c) draws those.
  *
  * This program is free software; you can redistribute it and/or
  * modify it under the terms of the GNU General Public License
@@ -214,9 +214,10 @@ extern const rhi_backend_t rhi_backend_d3d9;
 extern const rhi_backend_t rhi_backend_d3d11;
 extern const rhi_backend_t rhi_backend_d3d12;
 extern const rhi_backend_t rhi_backend_deko3d;
+extern const rhi_backend_t rhi_backend_metal;
 
 /* The backend of a renderer option's value ("vulkan", "d3d9", "d3d11",
- * "d3d12", "deko3d"), NULL when this build has none of that name */
+ * "d3d12", "deko3d", "metal"), NULL when this build has none of that name */
 const rhi_backend_t *rhi_backend_find(const char *name);
 /* ...and of the frontend's preferred context type */
 const rhi_backend_t *rhi_backend_for_context(unsigned context_type);

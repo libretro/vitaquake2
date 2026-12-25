@@ -53,10 +53,10 @@ original `.cin` full-motion cinematics play back with audio.
 - X-flip mode: mirrors each level horizontally for an alternative playthrough
   of familiar maps.
 
-### Vulkan, Direct3D 9, Direct3D 11, Direct3D 12, deko3d (hardware)
+### Vulkan, Direct3D 9, Direct3D 11, Direct3D 12, deko3d, Metal (hardware)
 
 - The same renderer and the same options as OpenGL: the picture is
-  OpenGL's, on the frontend's own Vulkan, Direct3D or deko3d context. The
+  OpenGL's, on the frontend's own Vulkan, Direct3D, deko3d or Metal context. The
   **Renderer** option's default, `Auto`, uses whichever of these the
   frontend's video driver is, so the frontend does not have to switch
   drivers to run the core.
@@ -67,6 +67,14 @@ original `.cin` full-motion cinematics play back with audio.
   embedded as uam compiled them (`tools/shadergen/deko3d.sh`). Direct3D 9
   draws with the fixed-function pipeline, as the game's own renderer did.
   Every pipeline is made when the context is, never while a frame is drawn.
+- **Metal** (macOS, iOS, tvOS): the same renderer on the frontend's Metal
+  device and command queue, picked by `Auto` when the frontend's video
+  driver is Metal. Its shaders are AIR (Apple Intermediate Representation)
+  in `.metallib` libraries, written as bytecode by `tools/shadergen` like
+  the others: there is no Metal shading language in the core and nothing
+  is compiled when it runs. It needs Metal 1.1 (macOS 10.11, iOS 9,
+  tvOS 9). A frame is a single render pass, with depth and stencil in tile
+  memory on Apple GPUs, and nothing ever waits for the GPU.
 - **Temporal upscalers** (Vulkan and Direct3D 12): where the frontend has
   one for the core's frames (DLSS, FSR, XeSS through RetroArch), the core
   renders at the size it asks for with sub-pixel jitter and hands over
@@ -153,7 +161,7 @@ PlayStation Vita, Nintendo Switch, Wii U, 3DS, PS3, GCW-Zero, webOS, QNX,
 Rockchip boards and other libretro targets. The hardware renderers are
 enabled per-platform (Vulkan on Windows, Linux, macOS and Android; Direct3D
 9, 11 and 12 on Windows; OpenGL on Windows, Linux and Switch; deko3d on
-Switch and Switch 2); software
+Switch and Switch 2; Metal on macOS, iOS and tvOS); software
 rendering is available everywhere.
 
 
@@ -166,7 +174,8 @@ make
 Cross builds follow the usual libretro conventions, e.g.
 `make platform=vita`, `make platform=libnx`. The Switch (`libnx`) and Switch 2
 (`libounce`) builds have the deko3d renderer, for a RetroArch built with
-`HAVE_DEKO3D=1`; `HAVE_DEKO3D=0` leaves it out.
+`HAVE_DEKO3D=1`; `HAVE_DEKO3D=0` leaves it out. The macOS, iOS (`ios-arm64`)
+and tvOS builds have the Metal renderer; `HAVE_METAL=0` leaves it out.
 
 The build needs no shader compiler, no OpenGL headers or library, and no
 Vulkan or Direct3D SDK beyond the platform's own headers (the Vulkan

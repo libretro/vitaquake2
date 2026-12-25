@@ -9,8 +9,8 @@ section that covers the code you touch before touching it.
 table: OpenGL's own functions, or `ref_gl/rhi/rhi_qgl.c`'s, which keep the
 fixed-function state `ref_gl` sets and hand indexed triangle batches to a
 backend (`rhi_vulkan.c`, `rhi_d3d9.c`, `rhi_d3d11.c`, `rhi_d3d12.c`,
-`rhi_deko3d.c`). A change to what is drawn goes in `ref_gl` and reaches all
-six; a backend only draws batches (`rhi.h`).
+`rhi_deko3d.c`, `rhi_metal.c`). A change to what is drawn goes in `ref_gl`
+and reaches all seven; a backend only draws batches (`rhi.h`).
 
 ### What stays is on the GPU
 
@@ -46,9 +46,10 @@ dynamic state, not as another pipeline made on first use.
 
 ### Shaders are bytecode, and generated
 
-There is no GLSL and no HLSL, and no shader compiler at build time or at
-run time (no glslang, SPIRV-Cross, `D3DCompile`): `tools/shadergen` writes
-the SPIR-V, DXBC, DXIL and Direct3D 9's own bytecode into `ref_gl/rhi/shaders/*.inc`. The
+There is no GLSL, no HLSL and no Metal shading language, and no shader
+compiler at build time or at run time (no glslang, SPIRV-Cross,
+`D3DCompile`, `newLibraryWithSource:`): `tools/shadergen` writes
+the SPIR-V, DXBC, DXIL, AIR and Direct3D 9's own bytecode into `ref_gl/rhi/shaders/*.inc`. The
 includes are never edited: change the generator, run `shadergen update
 ref_gl/rhi/shaders`, and commit both. The languages compute the same
 thing (the top of `tools/shadergen/shadergen.c` says what); a change to
@@ -85,6 +86,67 @@ still on the GPU is the oldest waited for. A frame of play the frontend says
 it will not show (`RETRO_ENVIRONMENT_GET_AUDIO_VIDEO_ENABLE`: fast-forward's
 frame skip, run-ahead) is run and not drawn. The Direct3D 11 renderer records its frame on a
 deferred context and holds the frontend's only to play it.
+
+### Metal
+
+The Metal renderer (`HAVE_METAL=1`, on for `platform=osx`, `ios-arm64` and
+`tvos-arm64`; `ref_gl/rhi/rhi_metal.c`) is C: Metal's objects are sent
+their messages through the Objective-C runtime, `objc_msgSend` called as
+each method's own prototype - never as it is declared, and never for a
+method that returns a structure. No `.m` file, and the core links
+`libobjc` and no framework: the device and the queue are the frontend's.
+
+- Its shaders are AIR, the Apple Intermediate Representation: LLVM bitcode
+  of the age of Metal 1.1 (macOS 10.11, iOS 9, tvOS 9; LLVM 3.5) in the
+  `.metallib` container, a library a function, twice - for iOS and tvOS
+  and for macOS (`q2_air.inc`). `tools/shadergen/air_gen.c` writes the
+  bitcode itself, record by record, as `dxil_gen.c` writes DXIL. It keeps
+  to the instructions and to the two functions of Metal's
+  (`air.sample_texture_2d.v4f32`, `air.discard_fragment`) that Apple's
+  compiler writes for that target: a dot is written out, a whole part is a
+  conversion there and back. A form new to it is unproven until a Mac has
+  drawn with it (`.github/workflows/metal.yml`), and is said so where it
+  goes in. `OPT35=<the opt of LLVM 3.5> sh tools/rhitest/run.sh shaders`
+  has that LLVM verify what was written, where one was built.
+- Nothing waits for the GPU: no `waitUntilCompleted`, anywhere. What the
+  CPU writes for a frame is a slot's, taken again when its command
+  buffer's `-status` says completed; staging memory and the textures a
+  frame left go the same way. With no slot or no picture free the frame
+  is run and not drawn - its textures go up all the same, and what it
+  draws is written to memory nothing reads.
+- A frame is one render pass: a tile GPU loads and stores the colour once,
+  and depth and stencil live in tile memory (`MTLStorageModeMemoryless`)
+  where the GPU has that, which a pass ended in the middle would take
+  away. So nothing ends it: a clear in the middle is a triangle
+  (`metal_clear`); textures go up in a command buffer of their own,
+  committed before the frame's; and a texture changed after the frame has
+  drawn with it - a lightmap under a moving light - is left as it was
+  drawn with, the frame going on with a copy (`texture_fresh`). Spares
+  for that are made the first time part of a texture is changed
+  (`spares_warm`: a level's first frame, where a light flickers), and what
+  a frame left is a spare the next time: a light in the middle of play
+  finds one made. (A frame that changes more textures than there are
+  spares makes the rest, and they are kept.)
+- A call that makes an object has an autorelease pool of its own, drained
+  before it returns; none stands from one call into another, where the
+  frontend drains its own around it. What a frame keeps from call to call
+  it retains.
+- The context is kept when the frontend restarts its video
+  (`cache_context`): the device and the queue stay, the interface is
+  another, and the core is not told. So the interface is asked for again
+  before every frame (`frontend_look`); nothing keeps its pointer or its
+  handle from one frame to the next.
+- Metal takes no scissor rectangle that leaves the target: it is cut to
+  it. Constants go at multiples of 256, which a GPU that is not Apple's
+  asks, and their rows are loaded aligned to 16.
+- There is no Mac in CI's Linux jobs: `tools/rhitest/metal/mtlsim.c` stands
+  in for Metal and the runtime, holds the renderer to Metal's rules, runs
+  the committed AIR as this machine's code (`air_native.py`) and is always
+  behind, so memory written again too soon shows in the picture. A message
+  new to the renderer goes in there with its rules. What that cannot show
+  - whether Apple's Metal takes the AIR, and draws the same - is the Mac
+  job's (`.github/workflows/metal.yml`), on the runner's GPU under Metal's
+  own validation.
 
 ### deko3d ends the process
 
@@ -452,7 +514,8 @@ is asked whether the GPU has room for it (`rhi_frame_ready`, a backend's
 `frame_ready`: fences read, never waited on); when it has none the frame
 is run and heard and not drawn, as one the frontend skips is. The waits
 left are for a context going away or resized, and for uploads while a
-level loads with every recording set still out.
+level loads with every recording set still out. The Metal renderer has
+none of them: it never waits.
 
 ## libretro-common
 

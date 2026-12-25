@@ -12,7 +12,7 @@ of the License, or (at your option) any later version.
  * sixteen bytes; vertex shaders do the rest. (After the hardware renderers
  * of tyrquake, common/hw_render.c.)
  *
- * On Vulkan, Direct3D and deko3d that is rhi/rhi.h's. On OpenGL it is
+ * On Vulkan, Direct3D, deko3d and Metal that is rhi/rhi.h's. On OpenGL it is
  * buffer objects, ARB vertex programs before the fixed-function fragments,
  * and instances where there are any: each is asked for, and what a context
  * has not is drawn from the arrays as OpenGL 1.1 draws it. The programs'
