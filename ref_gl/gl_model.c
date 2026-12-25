@@ -610,13 +610,21 @@ static void Mod_GetWalSize (const char *name, int *width, int *height)
 {
 	char			path[MAX_QPATH];
 	miptex_t		*mt;
+	int				len;
 	
 	Com_sprintf (path, sizeof(path), "textures/%s.wal", name);
 
 	if (Mod_CheckWalSizeList(name, width, height)) /* check if already in list */
 		return;
 
-	ri.FS_LoadFile (path, (void **)&mt); /* load .wal file  */
+	len = ri.FS_LoadFile (path, (void **)&mt); /* load .wal file  */
+
+	/* (one shorter than its header is none) */
+	if (mt && len < (int)sizeof(*mt))
+	{
+		ri.FS_FreeFile ((void *)mt);
+		mt = NULL;
+	}
 	if (!mt)
    {
       /* set null value to tell us to get actual size of texture */

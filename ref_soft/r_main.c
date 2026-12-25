@@ -179,7 +179,9 @@ unsigned int	d_zrowbytes;
 unsigned int	d_zwidth;
 
 
-byte	r_notexture_buffer[1024];
+/* (as large as the water's drawers take every picture to be) */
+#define NOTEXTURE 64
+byte	r_notexture_buffer[sizeof(image_t) + NOTEXTURE*NOTEXTURE*(64+16+4+1)/64];
 
 /*
 ==================
@@ -194,19 +196,20 @@ void	R_InitTextures (void)
 // create a simple checkerboard texture for the default
 	r_notexture_mip = (image_t *)&r_notexture_buffer;
 	
-	r_notexture_mip->width = r_notexture_mip->height = 16;
+	r_notexture_mip->width = r_notexture_mip->height = NOTEXTURE;
 	r_notexture_mip->pixels[0] = &r_notexture_buffer[sizeof(image_t)];
-	r_notexture_mip->pixels[1] = r_notexture_mip->pixels[0] + 16*16;
-	r_notexture_mip->pixels[2] = r_notexture_mip->pixels[1] + 8*8;
-	r_notexture_mip->pixels[3] = r_notexture_mip->pixels[2] + 4*4;
+	r_notexture_mip->pixels[1] = r_notexture_mip->pixels[0] + NOTEXTURE*NOTEXTURE;
+	r_notexture_mip->pixels[2] = r_notexture_mip->pixels[1] + NOTEXTURE*NOTEXTURE/4;
+	r_notexture_mip->pixels[3] = r_notexture_mip->pixels[2] + NOTEXTURE*NOTEXTURE/16;
 	
 	for (m=0 ; m<4 ; m++)
 	{
 		dest = r_notexture_mip->pixels[m];
-		for (y=0 ; y< (16>>m) ; y++)
-			for (x=0 ; x< (16>>m) ; x++)
+		for (y=0 ; y< (NOTEXTURE>>m) ; y++)
+			for (x=0 ; x< (NOTEXTURE>>m) ; x++)
 			{
-				if (  (y< (8>>m) ) ^ (x< (8>>m) ) )
+				/* (squares of eight) */
+				if (((y << m) ^ (x << m)) & 8)
 
 					*dest++ = 0;
 				else

@@ -600,6 +600,9 @@ void Mod_LoadTexinfo (lump_t *l)
 			out->image = r_notexture_mip; // texture not found
 			out->flags = 0;
 		}
+		/* (water is drawn from 64 by 64 of its picture) */
+		if ((out->flags & SURF_WARP) && (out->image->width < 64 || out->image->height < 64))
+			out->image = r_notexture_mip;
 	}
 
 	// count animation frames
