@@ -124,16 +124,18 @@ menu_load() { # menu_load RUN DIR: RUN DIR FRAMES... runs host_soft on $WORK/DIR
 # was saved, and so is the rider. A door's slab with the player in its
 # solid is moved to where it is open, said so once, and the player, who
 # could not take a step before, walks)
-damaged() { # damaged RUN NAME COUNT: the core survives COUNT damaged copies of the pack's NAME, run by host_soft or (RUN ending in host_gl) on OpenGL
+damaged() { # damaged RUN NAME COUNT [DIR GAME]: the core survives COUNT damaged copies of the pack's NAME, run by host_soft or (RUN ending in host_gl) on OpenGL
    rm -rf "$WORK/damaged"
-   python3 $T/damaged_files.py "$WORK/data/baseq2/pak0.pak" "$2" "$3" "$WORK/damaged" 11 baseq2 > /dev/null || return 1
+   dir=${4:-data}; game=${5:-baseq2}
+   python3 $T/damaged_files.py "$WORK/$dir/$game/pak0.pak" "$2" "$3" "$WORK/damaged" 11 $game > /dev/null || return 1
    bad=""
    for d in "$WORK"/damaged/*; do
       case "$1" in
-         *host_gl) RHITEST_RENDERER=opengl timeout 60 "$1" "$WORK/damaged.rgba" 30 "$CORE" "$d/baseq2/pak0.pak" > /dev/null 2>&1 ;;
-         *) timeout 60 "$1" "$CORE" "$d/baseq2/pak0.pak" 60 320x240 320 240 > /dev/null 2>&1 ;;
+         *host_gl) RHITEST_RENDERER=opengl timeout 60 "$1" "$WORK/damaged.rgba" 30 "$CORE" "$d/$game/pak0.pak" > "$WORK/damaged.txt" 2>&1 ;;
+         *) timeout 60 "$1" "$CORE" "$d/$game/pak0.pak" 60 320x240 320 240 > "$WORK/damaged.txt" 2>&1 ;;
       esac
-      [ $? -le 1 ] || bad="$bad ${d##*/}"
+      # (a sanitizer ends it with the 1 of a picture that is empty)
+      { [ $? -le 1 ] && ! grep -a -q "Sanitizer\|runtime error" "$WORK/damaged.txt"; } || bad="$bad ${d##*/}"
    done
    rm -rf "$WORK/damaged"
    [ -z "$bad" ] || { echo "the core did not survive:$bad"; return 1; }
@@ -453,7 +455,7 @@ linux() {
    games Vulkan "$WORK/host_vulkan"
    # (a frontend with no context to give: the core falls back to software,
    # which draws no larger than 1920x1200 whatever resolution is set)
-   cc -O1 -Wall -Ilibretro-common/include $T/host_soft.c -o "$WORK/host_soft" -ldl || { fails=$((fails + 1)); return; }
+   cc -O1 -Wall -Ilibretro-common/include $T/host_soft.c -o "$WORK/host_soft" -ldl -lm || { fails=$((fails + 1)); return; }
    check "core in software, no context to be had: the room" "$WORK/host_soft" "$CORE" "$WORK/data/baseq2/pak0.pak" 60 960x544 960 544
    # The game's files, damaged (damaged_files.py): each loader holds what a
    # file says of itself against the file (qcommon/qcheck.h) and drops it.
@@ -686,6 +688,15 @@ linux() {
       return 0
    }
    check "core in software: Soldier of Fortune's scripts: a scene, whom it sends, and the level after it" sof_scene
+   # (each sound a tone of its own: that of one part of the level and then of
+   # another, what is heard there now and then, an engine near by, no clock
+   # too far off and no alarm not yet given; and the music, left and right)
+   python3 $T/make_pak.py "$WORK/sofsound" sofsound || fails=$((fails + 1))
+   check "core's sound: Soldier of Fortune's levels sound as they say, and their music" env RHITEST_AUDIO=1500 \
+      RHITEST_TONES=60:800,80:200,100:800,140:300,160:-60,180:-60,40:300,50:300 "$WORK/host_soft" "$CORE" "$WORK/sofsound/base/pak0.pak" 720 320x240 320 240
+   for f in sound/sound.ams sound/music/BOX.dms sound/music/BOX/lTension.adp; do
+      check "core in software: damaged $f is survived" damaged "$WORK/host_soft" $f 40 sofsound base
+   done
    python3 $T/make_pak.py "$WORK/h2base" h2base || fails=$((fails + 1))
    h2_base() {
       RHITEST_VERBOSE=1 "$WORK/host_soft" "$CORE" "$WORK/h2base/base/Htic2-0.pak" 120 960x544 960 544 > "$WORK/log.txt" 2>&1 || { tail -5 "$WORK/log.txt"; return 1; }
@@ -915,6 +926,7 @@ linux() {
       # (one that is no .m8 was looked for as one each time it was drawn)
       rm -rf "$WORK/sofscene/base/save"
       check "core in software: ...nor when a picture of theirs is up in a scene" env LD_PRELOAD="$WORK/alloc_count.so" "$WORK/host_soft" "$CORE" "$WORK/sofscene/base/pak0.pak" 400 960x544 960 544
+      check "core in software: ...nor with their music, and seventy things in view" env LD_PRELOAD="$WORK/alloc_count.so" "$WORK/host_soft" "$CORE" "$WORK/sofsound/base/pak0.pak" 720 320x240 320 240
       rm -rf "$WORK/sofscene/base/save"
       check "core on Vulkan: ...nor there" env LD_PRELOAD="$WORK/alloc_count.so" "$WORK/host_vulkan" "$WORK/core_alloc.rgba" 400 plain "$CORE" "$WORK/sofscene/base/pak0.pak"
       check "core on Vulkan: the core allocates nothing in a frame of play" env LD_PRELOAD="$WORK/alloc_count.so" "$WORK/host_vulkan" "$WORK/core_alloc.rgba" 240 plain "$CORE" "$WORK/data/baseq2/pak0.pak"

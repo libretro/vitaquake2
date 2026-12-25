@@ -345,6 +345,7 @@ void S_Render (void *out, int frames, qboolean as_float)
 
 	S_DeclickTake (frames, &letdown);
 	S_MixStreams (frames);
+	S_PaintSets (s_acc, frames, gain_of (s_music_volume));
 
 	/* The voices' samples are asked for before the first is mixed (see
 	 * SK_FETCH) */

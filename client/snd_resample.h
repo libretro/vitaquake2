@@ -32,6 +32,9 @@ void S_ResampleMono(short *out, const unsigned char *in, int inlength, int inwid
 
 /* the IMA's ADPCM, four bits a sample and the high ones first, to 16-bit
  * samples with the low byte first (as a .wav has them) */
+typedef struct { int value, at; } s_adpcm_t;	/* (all 0 as it begins) */
+/* (@samples from the @first on, each @apart from the one before) */
+void	S_AdpcmDecode (s_adpcm_t *st, short *out, int apart, const unsigned char *in, int first, int samples);
 void	S_AdpcmSamples (unsigned char *out, const unsigned char *in, int samples);
 
 /* --- streams (music, cinematics) --- */

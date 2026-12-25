@@ -64,6 +64,7 @@ CLIENT = \
 	$(CORE_DIR)/client/snd_mix.c \
 	$(CORE_DIR)/client/snd_resample.c \
 	$(CORE_DIR)/client/snd_sample.c \
+	$(CORE_DIR)/client/snd_sets.c \
 	$(CORE_DIR)/client/qmenu.c \
 	$(CORE_DIR)/client/cl_newfx.c
 
@@ -73,6 +74,7 @@ QCOMMON = \
 	$(CORE_DIR)/qcommon/ghoul.c \
 	$(CORE_DIR)/qcommon/ghoulkit.c \
 	$(CORE_DIR)/qcommon/ghoulpeople.c \
+	$(CORE_DIR)/qcommon/soundsets.c \
 	$(CORE_DIR)/qcommon/cmodel.c \
 	$(CORE_DIR)/qcommon/common.c \
 	$(CORE_DIR)/qcommon/crc.c \

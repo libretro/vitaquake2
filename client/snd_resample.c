@@ -984,7 +984,7 @@ void S_OutputFloat(float *out, const int *acc, int frames, int from, int to)
    }
 }
 
-void S_AdpcmSamples (unsigned char *out, const unsigned char *in, int samples)
+void S_AdpcmDecode (s_adpcm_t *st, short *out, int apart, const unsigned char *in, int first, int samples)
 {
 	static const short	steps[89] = {
 		7, 8, 9, 10, 11, 12, 13, 14, 16, 17, 19, 21, 23, 25, 28, 31, 34, 37, 41,
@@ -995,9 +995,9 @@ void S_AdpcmSamples (unsigned char *out, const unsigned char *in, int samples)
 		7845, 8630, 9493, 10442, 11487, 12635, 13899, 15289, 16818, 18500,
 		20350, 22385, 24623, 27086, 29794, 32767 };
 	static const signed char	turns[8] = { -1, -1, -1, -1, 2, 4, 6, 8 };
-	int		i, code, step, change, value = 0, at = 0;
+	int		i, code, step, change, value = st->value, at = st->at;
 
-	for (i=0 ; i<samples ; i++)
+	for (i=first ; i<first+samples ; i++, out+=apart)
 	{
 		code = in[i >> 1];
 		code = (i & 1) ? code & 15 : code >> 4;
@@ -1013,6 +1013,21 @@ void S_AdpcmSamples (unsigned char *out, const unsigned char *in, int samples)
 		value = value > 32767 ? 32767 : value < -32768 ? -32768 : value;
 		at += turns[code & 7];
 		at = at < 0 ? 0 : at > 88 ? 88 : at;
+		*out = (short)value;
+	}
+	st->value = value;
+	st->at = at;
+}
+
+void S_AdpcmSamples (unsigned char *out, const unsigned char *in, int samples)
+{
+	s_adpcm_t	st = { 0, 0 };
+	short		value;
+	int			i;
+
+	for (i=0 ; i<samples ; i++)
+	{
+		S_AdpcmDecode (&st, &value, 1, in, i, 1);
 		out[i*2] = (unsigned char)(value & 255);
 		out[i*2 + 1] = (unsigned char)((value >> 8) & 255);
 	}

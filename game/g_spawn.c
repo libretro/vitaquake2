@@ -296,6 +296,11 @@ ED_CallSpawn(edict_t *ent)
 	/* (Heretic II's own, or Soldier of Fortune's) */
 	if ((h2_active && H2_Spawn(ent)) || (sof_active && SF_Spawn(ent)))
 	{
+		if (sof_active && ent->inuse)
+		{
+			SF_MoverSounds(ent);
+		}
+
 		return;
 	}
 
@@ -322,6 +327,12 @@ ED_CallSpawn(edict_t *ent)
 		{
 			/* found it */
 			s->spawn(ent);
+
+			if (sof_active && ent->inuse)
+			{
+				SF_MoverSounds(ent);
+			}
+
 			return;
 		}
 	}

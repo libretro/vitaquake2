@@ -999,6 +999,8 @@ SF_ShootAt(edict_t *self, vec3_t start, vec3_t dir)
 	}
 
 	gi.sound(self, CHAN_WEAPON, gi.soundindex((char *)arm->noise), 1, ATTN_NORM, 0);
+	SF_Noise(start);
+	SF_Danger((self->enemy && self->enemy->client) ? self->enemy : NULL);
 
 	if (arm->kind == ARMS_LAUNCHER)
 	{

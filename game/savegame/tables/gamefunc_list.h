@@ -1139,6 +1139,8 @@
 {"SF_ActivateUse", (byte *)SF_ActivateUse},
 {"SF_ArmorUse", (byte *)SF_ArmorUse},
 {"SF_HolsterUse", (byte *)SF_HolsterUse},
+{"SF_AreaUse", (byte *)SF_AreaUse},
+{"SF_SoundGenUse", (byte *)SF_SoundGenUse},
 {"SF_HealthUse", (byte *)SF_HealthUse},
 {"SF_SpawnerUse", (byte *)SF_SpawnerUse},
 {"SF_ScriptUse", (byte *)SF_ScriptUse},

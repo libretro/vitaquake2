@@ -954,6 +954,7 @@ SF_View(edict_t *ent)
 	float a;
 	int i;
 
+	SF_SoundsFrame(ent);
 	ps->stats[STAT_H2_CAMERA] = 0;
 	ps->pmove.pm_flags &= ~PMF_NO_PREDICTION;
 
@@ -2235,8 +2236,11 @@ SF_RunScript(int slot)
 			case OP_NOTHING1:
 			case OP_DROP_SOUND:
 			case OP_DROP_PATH:
-			case OP_MUSIC:
 				SF_Pop(&run);
+				break;
+			case OP_MUSIC:
+				a = SF_Pop(&run);
+				SF_Music(SF_Int(&a));
 				break;
 			case OP_NOTHING2:
 				SF_Pop(&run);

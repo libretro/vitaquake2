@@ -267,6 +267,8 @@ SF_ExplosionUse(edict_t *self, edict_t *other, edict_t *activator)
 	gi.positioned_sound(self->s.origin, g_edicts, CHAN_AUTO,
 			gi.soundindex(va("impact/explosion/exp%d.wav", 1 + randk() % 3)), 1, ATTN_NORM, 0);
 
+	SF_Noise(self->s.origin);
+
 	if (!(self->spawnflags & 2))
 	{
 		T_RadiusDamage(self, (activator && activator->inuse) ? activator : self,

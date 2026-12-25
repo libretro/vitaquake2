@@ -93,7 +93,15 @@ extern	cvar_t	*s_music_volume;
 /* snd_sample.c: @s loaded, or what plays for it; NULL if there is nothing */
 sfx_t *S_LoadSound (sfx_t *s);
 
+/* how many samples there are in an .adp of so many bytes: after its rate, two
+ * a byte, and at its end what is not of the sound */
+#define S_AdpcmLength(size)	(((size) - 4)*2 - 40)
+
 /* snd_main.c */
+/* What goes on sounding is made anew each frame: the voice of @sfx is as loud
+ * as all that is asked of it in one (0-255 << 8) */
+void S_LoopVoice (sfx_t *sfx, int left, int right);
+void S_SpatializeOrigin (vec3_t origin, float master_vol, float dist_mult, int *left_vol, int *right_vol);
 void S_IssuePlaysound (playsound_t *ps);
 /* Ends @v where it is; what it was putting out is let down, not cut */
 void S_VoiceEnd (s_voice_t *v);
@@ -105,6 +113,15 @@ qboolean S_Muted (void);
 void S_MixReset (void);
 /* Cinematics' sound: @samples frames as they come from the file */
 void S_MixRaw (int samples, int rate, int width, int channels, const byte *data);
+
+/* snd_sets.c: Soldier of Fortune's sets of sounds and music. Its sounds are
+ * registered and its music loaded with a level's */
+void S_RegisterSets (void);
+void S_FreeSets (void);
+/* once a frame, with the entities' loops */
+void S_UpdateSets (vec3_t listener);
+/* Adds @frames of the music to @acc at @gain (0-256) */
+void S_PaintSets (int *acc, int frames, int gain);
 
 /* What the platform layer calls: @frames of sound into @out, 16-bit or
  * float stereo pairs. Once a call of the frame loop. */

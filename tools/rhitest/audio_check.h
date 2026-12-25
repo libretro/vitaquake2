@@ -9,6 +9,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <stdint.h>
+#include <string.h>
+#include <math.h>
 
 static unsigned long audio_frames;
 static int           audio_peak, audio_step, audio_last[2];
@@ -21,10 +23,60 @@ static unsigned long audio_quiet, audio_quiet_most;
 /* (of every sample: two runs that read no clock have the same) */
 static unsigned      audio_hash = 2166136261u;
 
+/* RHITEST_TONES="hz:least,...": the tones listened for, each as loud as it is
+ * over a second (Goertzel's filter) and the loudest it was in either ear; one
+ * with less than 0 is to be no louder than that */
+#define AUDIO_TONES 8
+static struct { double hz, least, turn, s[2][2], most[2]; } audio_tones[AUDIO_TONES];
+static int audio_tone_count = -1;
+
+static void audio_listen(const int16_t *data, size_t frames)
+{
+   static unsigned at;
+   const unsigned  second = 44100;
+   int             t, c;
+   size_t          i;
+   if (audio_tone_count < 0)
+   {
+      const char *s = getenv("RHITEST_TONES");
+      for (audio_tone_count = 0; s && *s && audio_tone_count < AUDIO_TONES; audio_tone_count++)
+      {
+         sscanf(s, "%lf:%lf", &audio_tones[audio_tone_count].hz, &audio_tones[audio_tone_count].least);
+         audio_tones[audio_tone_count].turn = 2.0 * cos(6.283185307179586 * audio_tones[audio_tone_count].hz / second);
+         s = strchr(s, ',');
+         s = s ? s + 1 : s;
+      }
+   }
+   for (t = 0; t < audio_tone_count; t++)
+      for (c = 0; c < 2; c++)
+      {
+         double   a = audio_tones[t].s[c][0], b = audio_tones[t].s[c][1], w = audio_tones[t].turn, n;
+         unsigned k = at;
+         for (i = 0; i < frames; i++)
+         {
+            n = data[i * 2 + c] + w * a - b;
+            b = a;
+            a = n;
+            if (++k == second)
+            {
+               double loud = sqrt(fabs(a * a + b * b - w * a * b)) * 2.0 / second;
+               if (loud > audio_tones[t].most[c])
+                  audio_tones[t].most[c] = loud;
+               a = b = 0.0;
+               k = 0;
+            }
+         }
+         audio_tones[t].s[c][0] = a;
+         audio_tones[t].s[c][1] = b;
+      }
+   at = (unsigned)((at + frames) % second);
+}
+
 static void audio_take(const int16_t *data, size_t frames)
 {
    size_t i;
    int    c;
+   audio_listen(data, frames);
    for (i = 0; i < frames; i++)
    {
       for (c = 0; c < 2; c++)
@@ -84,6 +136,20 @@ static int audio_report(const char *who, double rate, double fps, unsigned runs)
       {
          fprintf(stderr, "%s: the level took %.0f ms to be in play\n", who, ms);
          fails++;
+      }
+   }
+   {
+      int t;
+      for (t = 0; t < audio_tone_count; t++)
+      {
+         double left = audio_tones[t].most[0], right = audio_tones[t].most[1], loud = left > right ? left : right;
+         printf("tone of %g Hz: %.0f left, %.0f right\n", audio_tones[t].hz, left, right);
+         if (audio_tones[t].least < 0.0 ? loud > -audio_tones[t].least : loud < audio_tones[t].least)
+         {
+            fprintf(stderr, "%s: the tone of %g Hz is %s\n", who, audio_tones[t].hz,
+                  audio_tones[t].least < 0.0 ? "there" : "not there");
+            fails++;
+         }
       }
    }
    /* (RHITEST_LUMPY: what the frontend last refused may still be waiting

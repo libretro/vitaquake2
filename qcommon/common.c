@@ -22,6 +22,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include <libretro_file.h>
 
 #include "qcommon.h"
+#include "soundsets.h"
 #include "../client/qmenu.h"
 #include <setjmp.h>
 
@@ -1663,6 +1664,7 @@ void Qcommon_Shutdown (void)
 	FS_Shutdown ();
 	CM_Shutdown ();
 	Ghoul_Shutdown ();
+	SoundSets_Free ();
 	Cmd_Shutdown ();
 	Cvar_Shutdown ();
 	Key_Shutdown ();

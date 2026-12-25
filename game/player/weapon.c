@@ -119,6 +119,11 @@ PlayerNoise(edict_t *who, vec3_t where, int type)
 		return;
 	}
 
+	if (sof_active && (type != PNOISE_SELF))
+	{
+		SF_Noise(where);
+	}
+
 	if (!who->mynoise)
 	{
 		noise = G_Spawn();

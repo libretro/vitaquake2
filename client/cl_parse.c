@@ -188,6 +188,7 @@ void CL_RegisterSounds (void)
 			break;
 		cl.sound_precache[i] = S_RegisterSound (cl.configstrings[CS_SOUNDS+i]);
 	}
+	S_RegisterSets ();
 	S_EndRegistration ();
 }
 

@@ -356,6 +356,8 @@ typedef struct
 	float scale; /* (Heretic II: how large a fire or a puff of smoke is) */
 	char *pain_target; /* (Heretic II: what a hurt monster sets off) */
 	int noweapons;
+	char *soundname, *musicset;
+	int startmusic;
 	char *does[7]; /* (moveaction, waitaction1 to 6) */
 	char *script, *scripttarget; /* (Heretic II: h2_script.c) */
 	char *parm[SF_PARMS];
@@ -1139,6 +1141,13 @@ qboolean SF_SpawnPerson(edict_t *ent);
 qboolean SF_CanBeTold(const edict_t *ent);
 void SF_Told(edict_t *ent);
 void SF_Released(edict_t *ent);
+void SF_LevelSounds(const char *music, int start);
+void SF_MoverSounds(edict_t *ent);
+void SF_Noise(const vec3_t where);
+void SF_Music(int piece);
+void SF_Danger(edict_t *player);
+void SF_SoundsFrame(edict_t *ent);
+qboolean SF_SpawnSound(edict_t *ent);
 void SF_ClearScripts(void);
 void SF_RunScripts(void);
 void SF_LevelScript(const char *name);

@@ -134,12 +134,12 @@ static byte *adp_samples (const byte *file, int size, wavinfo_t *info)
 
 	memset (info, 0, sizeof(*info));
 	info->loopstart = -1;
-	if (size < 4 + 40)
+	if (S_AdpcmLength (size) <= 0)
 		return NULL;
 	info->rate = (int)wav_u32 (file);
 	info->channels = 1;
 	info->width = 2;
-	info->samples = (size - 4)*2 - 40;
+	info->samples = S_AdpcmLength (size);
 	if (info->rate < 1000 || info->rate > 96000)
 		return NULL;
 	out = (byte *)Z_Malloc (info->samples*2);

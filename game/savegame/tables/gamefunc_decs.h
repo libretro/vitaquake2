@@ -1141,6 +1141,8 @@ extern void SF_ExplosionUse ( edict_t * self , edict_t * other , edict_t * activ
 extern void SF_ActivateUse ( edict_t * self , edict_t * other , edict_t * activator ) ;
 extern void SF_ArmorUse ( edict_t * self , edict_t * other , edict_t * activator ) ;
 extern void SF_HolsterUse ( edict_t * self , edict_t * other , edict_t * activator ) ;
+extern void SF_AreaUse ( edict_t * self , edict_t * other , edict_t * activator ) ;
+extern void SF_SoundGenUse ( edict_t * self , edict_t * other , edict_t * activator ) ;
 extern void SF_HealthUse ( edict_t * self , edict_t * other , edict_t * activator ) ;
 extern void SF_SpawnerUse ( edict_t * self , edict_t * other , edict_t * activator ) ;
 extern void SF_ScriptUse ( edict_t * self , edict_t * other , edict_t * activator ) ;

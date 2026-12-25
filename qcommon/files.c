@@ -238,7 +238,7 @@ static int		fs_miss_count;
 static qboolean FS_MissKind (const char *name)
 {
 	static const char *kinds[] = { ".wal", ".pcx", ".tga", ".jpg", ".png",
-		".md2", ".sp2", ".wav", ".ogg", ".bsp", ".cin" };
+		".md2", ".sp2", ".wav", ".ogg", ".bsp", ".cin", ".m32", ".ghb", ".ifl", ".adp" };
 	size_t	len = strlen (name);
 	int		i;
 
@@ -247,7 +247,7 @@ static qboolean FS_MissKind (const char *name)
 	for (i = 0; i < (int)(sizeof(kinds) / sizeof(kinds[0])); i++)
 		if (!Q_strcasecmp ((char *)name + len - 4, (char *)kinds[i]))
 			return true;
-	return false;
+	return !Q_strcasecmp ((char *)name + len - 3, ".m8");
 }
 
 /* The name's slot, or the empty one it would take */
@@ -451,6 +451,12 @@ static int FS_LoadFileAsIs (char *path, void **buffer)
 		}
 		*buffer = buf;
 		return len;
+	}
+	/* (a directory opens, and is as long as no file is) */
+	if (h && len < 0)
+	{
+		rfclose (h);
+		h = NULL;
 	}
 	if (!h)
 	{

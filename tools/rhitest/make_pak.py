@@ -26,7 +26,7 @@ import struct
 import sys
 
 # (Soldier of Fortune's layout)
-SOF_MODES = ('sof', 'sofbare', 'sofman', 'sofpast', 'soffoe', 'sofscene')
+SOF_MODES = ('sof', 'sofbare', 'sofman', 'sofpast', 'soffoe', 'sofscene', 'sofsound')
 
 
 def pcx(width, height, pixels, palette):
@@ -336,6 +336,45 @@ def scene():
         ('push', 3), (29, b'\x08'), (20,))
 
 
+def adp(rate, seconds, hertz):
+    """A tone in the IMA's ADPCM as Soldier of Fortune has it, and at its end
+    what is not of it."""
+    import math
+    steps = [7, 8, 9, 10, 11, 12, 13, 14, 16, 17, 19, 21, 23, 25, 28, 31, 34, 37, 41, 45, 50, 55, 60, 66, 73, 80, 88, 97,
+             107, 118, 130, 143, 157, 173, 190, 209, 230, 253, 279, 307, 337, 371, 408, 449, 494, 544, 598, 658, 724, 796,
+             876, 963, 1060, 1166, 1282, 1411, 1552, 1707, 1878, 2066, 2272, 2499, 2749, 3024, 3327, 3660, 4026, 4428,
+             4871, 5358, 5894, 6484, 7132, 7845, 8630, 9493, 10442, 11487, 12635, 13899, 15289, 16818, 18500, 20350,
+             22385, 24623, 27086, 29794, 32767]
+    value, at, codes = 0, 0, []
+    for i in range(int(rate * seconds)):
+        step = steps[at]
+        off = int(6000 * math.sin(2 * math.pi * hertz * i / rate)) - value
+        code, off = (8, -off) if off < 0 else (0, off)
+        change = step >> 3
+        for bit in (4, 2, 1):
+            part = step * bit >> 2
+            if off >= part:
+                code, off, change = code | bit, off - part, change + part
+        value = max(-32768, min(32767, value - change if code & 8 else value + change))
+        at = max(0, min(88, at + (-1, -1, -1, -1, 2, 4, 6, 8)[code & 7]))
+        codes.append(code)
+    codes += [7, 15] * 20
+    return struct.pack('<I', rate) + bytes(a << 4 | b for a, b in zip(codes[::2], codes[1::2]))
+
+
+def sound_sets(groups):
+    """sound/sound.ams: a group is of sets, a set a name, what goes on, what
+    is heard now and then, and how far."""
+    waves = sorted({w for sets in groups for s in sets for w in [s[1]] + s[2] if w})
+    out = struct.pack('<B4I', 11, len(waves), *(len(sets) for sets in groups))
+    out += b''.join(w.encode() + b'\0' for w in waves)
+    for sets in groups:
+        for name, loop, others, distance in sets:
+            out += name.encode() + b'\0\1\3' + struct.pack('<2fhH', 0.5, 1.0, waves.index(loop) if loop else -1, len(others))
+            out += b''.join(struct.pack('<H', waves.index(w)) for w in others) + struct.pack('<f2B', distance, 200, 200)
+    return out
+
+
 def sof_scene():
     """What sofscene's room is run by: a scene in which line 1 of box.sp is
     said and line 2 four seconds after; then line 3, a credit (4), and what
@@ -642,6 +681,20 @@ def box_map(mode=''):
                                             b'"angle" "180"' if mode == 'soffoe' else b'"angle" "0"\n"spawnflags" "6"')
                                         + b'\n}\n{\n"classname" "trigger_relay"\n"origin" "0 0 0"\n"targetname" "said"\n"message" "The man is dead."')
             assert b'm_irq_msoldier2b' in entities
+        if mode == 'sofsound':
+            # (two parts of a level, one gone to after another; what is
+            # heard near the player, and what is too far; and a hum less)
+            entities = entities.replace(b'{\n"classname" "worldspawn"\n', b'{\n"classname" "worldspawn"\n"musicset" "BOX"\n', 1)
+            entities = entities.replace(b'"classname" "target_speaker"', b'"classname" "info_notnull"')
+            entities = entities.rstrip(b'\0') + b''.join(
+                b'{\n"classname" "func_ambientset"\n"origin" "0 0 0"\n"targetname" "%s"\n"soundname" "%s"\n}\n'
+                b'{\n"classname" "trigger_once"\n"model" "*1"\n"origin" "-164 0 0"\n"target" "%s"\n"delay" "%d"\n}\n' % (name, of, name, when)
+                for name, of, when in ((b'one', b'ROOM', 1), (b'two', b'Yard', 6))) + b''.join(
+                b'{\n"classname" "environ_soundgen"\n"origin" "%s"\n"soundname" "%s"\n"spawnflags" "%d"\n}\n' % what
+                for what in ((b'-64 60 -20', b'Engine', 0), (b'110 -60 -20', b'Clock', 0), (b'-64 0 -20', b'Alarm', 1))) + b''.join(
+                # (...and more in view than is sorted without room for it)
+                b'{\n"classname" "misc_iraq_pottery"\n"origin" "%d %d 20"\n}\n' % (60 + n % 5 * 12, n // 5 * 12 - 80)
+                for n in range(70)) + b'\0'
         if mode == 'sofscene':
             # (somebody who goes to the first corner when he is told, does
             # what there is to do there, and goes on to the last)
@@ -1101,6 +1154,19 @@ def main():
                 b'INDEX %d\r\n{\r\n   REFERENCE L%d\r\n   TEXT_ENGLISH "%s"\r\n}\r\n' % (n, n, text) for n, text in (
                     (1, b'SAM: Say "hello" to him.'), (2, b'JOHN: This is said and no more.'), (3, b'It is over.'),
                     (4, b'50;50;3;1;0.5;255;255;255;console/conchars')))
+        if mode == 'sofsound':
+            files['sound/sound.ams'] = sound_sets([
+                [('Empty', None, [], 0.0), ('Room', 'amb/room.wav', ['amb/drip.wav'], 0.0), ('Yard', 'amb/yard.wav', [], 0.0)],
+                [('Engine', 'amb/engine.wav', [], 300.0), ('Clock', 'amb/clock.wav', [], 60.0), ('Alarm', 'amb/alarm.wav', [], 300.0)],
+                []])
+            for name, hertz in (('room', 60), ('drip', 80), ('yard', 100), ('engine', 140), ('clock', 160), ('alarm', 180)):
+                files['sound/amb/%s.wav' % name] = wav(22050, 0.5, hertz)
+            pieces = [('Tension', 1), ('Action', 3)]
+            files['sound/music/BOX.dms'] = struct.pack('<2BH5B', 11, len(pieces), 0, 120, 50, 200, 160, 255) + b''.join(
+                b''.join(b'sound/music/BOX/%s%s.adp\0' % (ear, name.encode()) for ear in (b'l', b'r'))
+                + struct.pack('<4B8x', kind, 0, 0, 200) for name, kind in pieces)
+            for name, hertz in (('lTension', 40), ('rTension', 50), ('lAction', 120), ('rAction', 120)):
+                files['sound/music/BOX/%s.adp' % name] = adp(22050, 2.0, hertz)
         if mode != 'sofbare':
             crate = 'ghoul/objects/iraq/pottery/pottery'
             files[crate + '.ghb'] = ghb('POTTERY', 24.0)

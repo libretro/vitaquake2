@@ -21,6 +21,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include <libretro_file.h>
 
 #include "server.h"
+#include "../qcommon/soundsets.h"
 
 /*
 =============================================================================
@@ -641,7 +642,8 @@ void SV_BuildClientFrame (client_t *client)
 
 					VectorSubtract (org, ent->s.origin, delta);
 					len = VectorLength (delta);
-					if (len > 400)
+					/* (a set of sounds is heard as far as it says) */
+					if (len > (ent->s.modelindex4 == SOUNDSETS_ENTITY ? SOUNDSETS_REACH : 400))
 						continue;
 				}
 			}

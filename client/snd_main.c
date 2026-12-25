@@ -11,6 +11,7 @@
 #include "client.h"
 #include "snd_loc.h"
 #include "snd_kernel.h"
+#include "../qcommon/soundsets.h"
 
 /* only begin attenuating sound volumes when outside the FULLVOLUME range */
 #define		SOUND_FULLVOLUME	80
@@ -145,6 +146,7 @@ void S_Shutdown (void)
 		return;
 
 	S_StopAllSounds ();
+	S_FreeSets ();
 	sound_started = false;
 
 	Cmd_RemoveCommand ("play");
@@ -382,7 +384,7 @@ static s_voice_t *S_PickVoice (int entnum, int entchannel)
 /* How loud, from 0 to @master_vol << 8, something at @origin is on each
  * side: in 256ths of a volume step, so what is far off fades out and
  * does not drop from one level to the next */
-static void S_SpatializeOrigin (vec3_t origin, float master_vol, float dist_mult, int *left_vol, int *right_vol)
+void S_SpatializeOrigin (vec3_t origin, float master_vol, float dist_mult, int *left_vol, int *right_vol)
 {
 	vec_t		dot, dist, lscale, rscale, scale;
 	vec3_t		source_vec;
@@ -659,13 +661,46 @@ static void S_SpatializeLoop (entity_state_t *ent, int *left, int *right)
 	S_SpatializeOrigin (ent->origin, volume, fade, left, right);
 }
 
+void S_LoopVoice (sfx_t *sfx, int left, int right)
+{
+	int			k, master = S_MasterVolume ();
+	s_voice_t	*v = NULL;
+
+	/* the voice it has, or a new one */
+	for (k = 0; k < S_MAX_VOICES; k++)
+		if (s_voices[k].autosound && s_voices[k].sfx == sfx)
+		{
+			v = &s_voices[k];
+			break;
+		}
+	if (!v)
+	{
+		v = S_PickVoice (0, 0);
+		if (!v)
+			return;
+		v->autosound = true;
+		v->sfx = sfx;
+		/* (the same place in it whenever it starts, as the clock
+		 * has it) */
+		v->pos = (int)(s_time % (unsigned)sfx->length);
+	}
+	if (v->seen)
+	{
+		left += v->vol[0];
+		right += v->vol[1];
+	}
+	v->seen = true;
+	v->vol[0] = left > 255 * 256 ? 255 * 256 : left;
+	v->vol[1] = right > 255 * 256 ? 255 * 256 : right;
+	v->target[0] = (v->vol[0] * master) >> 8;
+	v->target[1] = (v->vol[1] * master) >> 8;
+}
+
 static void S_AddLoopSounds (void)
 {
-	int			i, j, k;
+	int			i, j;
 	int			sounds[MAX_EDICTS];
 	int			left, right, left_total, right_total;
-	int			master = S_MasterVolume ();
-	s_voice_t	*v;
 	sfx_t		*sfx;
 	int			num;
 	entity_state_t	*ent;
@@ -677,7 +712,8 @@ static void S_AddLoopSounds (void)
 	{
 		num = (cl.frame.parse_entities + i) & (MAX_PARSE_ENTITIES - 1);
 		ent = &cl_parse_entities[num];
-		sounds[i] = ent->sound;
+		/* (what stands for a set of sounds is snd_sets.c's) */
+		sounds[i] = cl.sof && ent->modelindex4 == SOUNDSETS_ENTITY ? 0 : ent->sound;
 	}
 
 	for (i = 0; i < cl.frame.num_entities && i < MAX_EDICTS; i++)
@@ -711,30 +747,7 @@ static void S_AddLoopSounds (void)
 		if (left_total == 0 && right_total == 0)
 			continue;		/* not audible */
 
-		/* the voice it has, or a new one */
-		v = NULL;
-		for (k = 0; k < S_MAX_VOICES; k++)
-			if (s_voices[k].autosound && s_voices[k].sfx == sfx)
-			{
-				v = &s_voices[k];
-				break;
-			}
-		if (!v)
-		{
-			v = S_PickVoice (0, 0);
-			if (!v)
-				return;
-			v->autosound = true;
-			v->sfx = sfx;
-			/* (the same place in it whenever it starts, as the clock
-			 * has it) */
-			v->pos = (int)(s_time % (unsigned)sfx->length);
-		}
-		v->seen = true;
-		v->vol[0] = left_total > 255 * 256 ? 255 * 256 : left_total;
-		v->vol[1] = right_total > 255 * 256 ? 255 * 256 : right_total;
-		v->target[0] = (v->vol[0] * master) >> 8;
-		v->target[1] = (v->vol[1] * master) >> 8;
+		S_LoopVoice (sfx, left_total, right_total);
 	}
 }
 
@@ -790,6 +803,7 @@ void S_Update (vec3_t origin, vec3_t forward, vec3_t right, vec3_t up)
 	}
 
 	S_AddLoopSounds ();
+	S_UpdateSets (listener_origin);
 
 	/* a looping sound no entity makes any more falls silent, and its
 	 * voice goes when it has */

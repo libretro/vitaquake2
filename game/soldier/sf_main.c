@@ -47,6 +47,7 @@ SF_Spawn(edict_t *ent)
 	if (!strcmp(ent->classname, "worldspawn"))
 	{
 		SF_ClearScripts();
+		SF_LevelSounds(st.musicset, st.startmusic);
 		SF_LevelScript(st.script);
 		ent->style = st.noweapons ? SF_UNARMED : 0;
 		return false;
@@ -81,6 +82,6 @@ SF_Spawn(edict_t *ent)
 		return false;
 	}
 
-	return SF_SpawnScript(ent) || SF_SpawnProp(ent) || SF_SpawnPerson(ent) || SF_SpawnItem(ent) || SF_SpawnWorld(ent);
+	return SF_SpawnScript(ent) || SF_SpawnSound(ent) || SF_SpawnProp(ent) || SF_SpawnPerson(ent) || SF_SpawnItem(ent) || SF_SpawnWorld(ent);
 }
 

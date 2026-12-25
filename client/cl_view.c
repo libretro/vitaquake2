@@ -443,10 +443,34 @@ V_RenderView
 
 ==================
 */
-void V_RenderView( float stereo_separation )
+/* What has the same model and skin together, and as it came among itself.
+ * (The C library's qsort allocates for more than a few, and does not say in
+ * what order it leaves what is the same.) Returns where they are now. */
+static entity_t *V_SortEntities (entity_t *in, int count)
 {
 	extern int entitycmpfnc( const entity_t *, const entity_t * );
+	static entity_t	other[MAX_ENTITIES];
+	entity_t	*out = other, *swap;
+	int			run, i, a, b, mid, end;
 
+	for (run=1 ; run<count ; run*=2)
+	{
+		for (i=0 ; i<count ; i=end)
+		{
+			mid = i + run < count ? i + run : count;
+			end = mid + run < count ? mid + run : count;
+			for (a=i, b=mid ; a<mid || b<end ; out++)
+				*out = (b == end || (a < mid && entitycmpfnc (&in[a], &in[b]) <= 0)) ? in[a++] : in[b++];
+		}
+		swap = in;
+		in = out - count;
+		out = swap;
+	}
+	return in;
+}
+
+void V_RenderView( float stereo_separation )
+{
 	if (cls.state != ca_active)
 		return;
 
@@ -527,7 +551,7 @@ void V_RenderView( float stereo_separation )
 		cl.refdef.rdflags = cl.frame.playerstate.rdflags;
 
 		// sort entities for better cache locality
-        qsort( cl.refdef.entities, cl.refdef.num_entities, sizeof( cl.refdef.entities[0] ), (int (*)(const void *, const void *))entitycmpfnc );
+		cl.refdef.entities = V_SortEntities (cl.refdef.entities, cl.refdef.num_entities);
 	}
 
 	re.RenderFrame (&cl.refdef);

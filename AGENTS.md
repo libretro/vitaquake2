@@ -614,3 +614,9 @@ somebody do is an order (`sf_script.h`) by its number in `sf_acts.c`, and
 he goes on with what he was at when he has none left. A script says a line
 by its number in `strip/*.sp`, and ends a level by naming the next one and
 putting up a menu. One that makes no sense stops, and says where.
+
+What is heard of a level is in sets by name (`sound/sound.ams`,
+`qcommon/soundsets.c`): of a part of it, of a thing in it, and of a door.
+The game says which there are and where (`sf_sound.c`), and the client plays
+them on the voices everything else has (`client/snd_sets.c`). Its music
+(`sound/music/*.dms`) is there too, decoded as it is played.
