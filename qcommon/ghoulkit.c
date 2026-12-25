@@ -400,13 +400,36 @@ qboolean GhoulKit_Bolt (const char *name, const char *held, const char *bolt, in
 
 /*
 =================
+GhoulKit_Cut
+
+Where somebody loses a limb: a place in his space, of him or of what he
+loses. False: he cannot.
+=================
+*/
+qboolean GhoulKit_Cut (const char *name, int limb, qboolean own, int frame, float *at)
+{
+	const ghoul_t	*g;
+	float			m[4][3];
+	int				node;
+
+	if (!IsPerson (name) || (node = GhoulKit_PersonCut (name, limb, own)) < 0)
+		return false;
+	g = GhoulKit_PersonBody (name);
+	if (!g || !GhoulKit_Bolt (name, NULL, g->nodes[node].name, frame, m))
+		return false;
+	VectorCopy (m[3], at);
+	return true;
+}
+
+/*
+=================
 GhoulKit_Hit
 
 Which part of somebody a line goes into first, and how far along it that
 is (0 to 1): NULL, it goes past him. The line is in his model's space.
 =================
 */
-const char *GhoulKit_Hit (const char *name, int frame, const float *start, const float *end, float *at)
+const char *GhoulKit_Hit (const char *name, int frame, int skin, const float *start, const float *end, float *at)
 {
 	static ghoulkit_t	k;
 	const ghoul_t		*g;
@@ -449,6 +472,10 @@ const char *GhoulKit_Hit (const char *name, int frame, const float *start, const
 
 		mesh = g->surfs[i].mesh;
 		if (mesh < (int)sizeof(k.off)*8 && (k.off[mesh >> 3] & (1 << (mesh & 7))))
+			continue;
+		/* (nor is he hit where he has lost something) */
+		if (k.ground >= 0 && (!strncmp (g->meshes[mesh].name, "_CAP_", 5) || !strncmp (g->meshes[mesh].name, "GZ_", 3)
+			|| ((skin & PERSON_LOSS) && !GhoulKit_Has (skin, g->meshes[mesh].name))))
 			continue;
 		if (!Ghoul_Seen (g, &g->meshes[mesh], frame))
 			continue;

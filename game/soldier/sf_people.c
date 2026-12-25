@@ -22,7 +22,7 @@ qboolean GhoulKit_Bolt(const char *name, const char *held, const char *bolt,
 qboolean GhoulKit_Event(const char *name, int sequence, int n, float *ms,
 		const char **type, const char **what);
 qboolean GhoulKit_Step(const char *name, int frame, float *step);
-const char *GhoulKit_Hit(const char *name, int frame, const float *start,
+const char *GhoulKit_Hit(const char *name, int frame, int skin, const float *start,
 		const float *end, float *at);
 
 /* (the skin's: ghoulkit.h) */
@@ -329,11 +329,12 @@ static const sf_place_t sf_places[] = {
 #define FLAG_FIRM 128
 #define FLAG_LIES 65536
 #define FLAG_UNARMED 131072
+#define FLAG_THROWS 524288
 
 enum
 {
 	DO_STAND, DO_WALK, DO_RUN, DO_AIM, DO_FIRE, DO_RELOAD, DO_SIDE, DO_PAIN,
-	DO_FLEE, DO_COWER, DO_ACT, DO_PATH, DO_DIE, DO_LIE
+	DO_FLEE, DO_COWER, DO_ACT, DO_PATH, DO_DIE, DO_LIE, DO_THROW
 };
 
 /* (of an entity's fields, those they have no other use for) */
@@ -352,6 +353,7 @@ enum
 #define P_LEG(ent) ((ent)->volume)			/* 0: on his way to a corner; else what he does there */
 #define P_SITS(ent) ((ent)->count)			/* (a dog: it does) */
 #define P_SPOKE(ent) ((ent)->fly_sound_debounce_time)
+#define P_THREW(ent) ((ent)->touch_debounce_time)	/* not before that again */
 
 enum { PART_NONE, PART_HEAD, PART_BODY, PART_ARM, PART_LEG };
 
@@ -772,10 +774,152 @@ SF_OnPath(edict_t *self, float ahead, qboolean over)
 	}
 }
 
+/* who has something in his other hand, if his level lets him throw it */
+static const struct { const char *classname; int kind; } sf_throwers[] = {
+	{ "m_irq_msoldier1", THROWN_GRENADE },
+	{ "m_irq_mrepguard1a", THROWN_GRENADE },
+	{ "m_irq_mrepguard1b", THROWN_GRENADE },
+	{ "m_irq_mbrute1a", THROWN_GRENADE },
+	{ "m_irq_mbodyguard", THROWN_GRENADE },
+	{ "m_afr_msoldier1a", THROWN_GRENADE },
+	{ "m_afr_msoldier1b", THROWN_GRENADE },
+	{ "m_afr_msoldier3", THROWN_GRENADE },
+	{ "m_afr_msniper", THROWN_GRENADE },
+	{ "m_x_romulan", THROWN_GRENADE },
+	{ "m_kos_mgrunt1", THROWN_GRENADE },
+	{ "m_kos_mgrunt2", THROWN_GRENADE },
+	{ "m_kos_msniper1a", THROWN_GRENADE },
+	{ "m_kos_msniper1b", THROWN_GRENADE },
+	{ "m_kos_mcomtroop", THROWN_GRENADE },
+	{ "m_kos_mbrute1a", THROWN_GRENADE },
+	{ "m_kos_mbrute1b", THROWN_GRENADE },
+	{ "m_cas_mraider2a", THROWN_GRENADE },
+	{ "m_cas_mbrute", THROWN_GRENADE },
+	{ "m_cas_ffemale", THROWN_FLASHPACK },
+	{ "m_sib_mtrooper2", THROWN_FLASHPACK },
+	{ "m_sib_mguard1", THROWN_FLASHPACK },
+	{ "m_sib_mguard3", THROWN_FLASHPACK },
+	{ "m_sib_mguard4", THROWN_FLASHPACK }
+};
+
+static int
+SF_Throws(const edict_t *self)
+{
+	int i;
+
+	for (i = 0; (P_FLAGS(self) & FLAG_THROWS) && (i < (int)(sizeof(sf_throwers) / sizeof(sf_throwers[0]))); i++)
+	{
+		if (!strcmp(sf_throwers[i].classname, self->classname))
+		{
+			return sf_throwers[i].kind;
+		}
+	}
+
+	return -1;
+}
+
+/* Over what is between them, and a little short: it rolls. False: there is
+ * no way there, or somebody is by it who should not be. */
+static qboolean
+SF_ThrowAt(edict_t *self, vec3_t start, vec3_t velocity)
+{
+	edict_t *who = NULL;
+	vec3_t v, apex;
+	trace_t tr;
+	float d, up, t, speed;
+
+	VectorSubtract(self->enemy->s.origin, start, v);
+	up = v[2];
+	v[2] = 0;
+	d = VectorNormalize(v);
+
+	if ((d < 200) || (d > 1000) || (up > 200))
+	{
+		return false;
+	}
+
+	while ((who = findradius(who, self->enemy->s.origin, 175)) != NULL)
+	{
+		if ((who != self) && SF_Person(who) && (who->health > 0) && !SF_IsFoe(self, who))
+		{
+			return false;
+		}
+	}
+
+	/* (at 45 degrees, or as much more as he is above) */
+	d *= 0.85f;
+	speed = (float)sqrt(sv_gravity->value * d * d / ((d - ((up > d * 0.6f) ? d * 0.6f : up)) * 2));
+	speed = (speed > 700) ? 700 : speed;
+	VectorScale(v, speed, velocity);
+	velocity[2] = speed;
+	t = velocity[2] / sv_gravity->value;
+	VectorMA(start, t, velocity, apex);
+	apex[2] = start[2] + velocity[2] * t * 0.5f;
+	tr = gi.trace(start, NULL, NULL, apex, self, MASK_SOLID);
+
+	if (tr.fraction < 1)
+	{
+		return false;
+	}
+
+	tr = gi.trace(apex, NULL, NULL, self->enemy->s.origin, self, MASK_SOLID);
+	return tr.fraction > 0.8f;
+}
+
+/* (they do not all do it at once) */
+static qboolean
+SF_OneFlies(void)
+{
+	int i;
+
+	for (i = game.maxclients + 1; i < globals.num_edicts; i++)
+	{
+		const edict_t *ent = &g_edicts[i];
+
+		if (ent->inuse && ent->classname && ((!strcmp(ent->classname, "sf_thrown") && ent->owner && !ent->owner->client) ||
+					(SF_Person(ent) && (P_DOES(ent) == DO_THROW))))
+		{
+			return true;
+		}
+	}
+
+	return false;
+}
+
+static void
+SF_LetGo(edict_t *self)
+{
+	int kind = SF_Throws(self);
+	vec3_t start, velocity, forward, right, up;
+	float m[4][3];
+
+	if ((kind < 0) || !self->enemy)
+	{
+		return;
+	}
+
+	AngleVectors(self->s.angles, forward, right, up);
+	VectorMA(self->s.origin, 20, up, start);
+
+	if (GhoulKit_Bolt(self->model, NULL, "WBOLT_HAND_L", self->s.frame, m))
+	{
+		VectorMA(self->s.origin, m[3][0], forward, start);
+		VectorMA(start, -m[3][1], right, start);
+		VectorMA(start, m[3][2], up, start);
+	}
+
+	if (SF_ThrowAt(self, start, velocity))
+	{
+		SF_Lob(self, kind, start, velocity);
+		gi.sound(self, CHAN_WEAPON, gi.soundindex("weapons/gren/throw.wav"), 0.6f, ATTN_NORM, 0);
+	}
+}
+
 /* what is next when something is done */
 static void
 SF_Decide(edict_t *self)
 {
+	vec3_t start, velocity;
 	const sf_arm_t *arm = SF_Arm(self);
 	int side;
 
@@ -836,6 +980,19 @@ SF_Decide(edict_t *self)
 	{
 		SF_PersonAttack(self);
 		return;
+	}
+
+	if ((SF_Throws(self) >= 0) && (level.time > P_THREW(self)) && !(randk() % 5) && !SF_OneFlies())
+	{
+		VectorCopy(self->s.origin, start);
+		start[2] += 30;
+
+		if (SF_ThrowAt(self, start, velocity))
+		{
+			P_THREW(self) = level.time + 8 + random() * 8;
+			SF_Do(self, DO_THROW, "STD_TGRENADE_N_A_N CCH_TLOBGRENADE_N_A_N", 0);
+			return;
+		}
 	}
 
 	/* (nobody who can help it stays where he is) */
@@ -933,7 +1090,7 @@ SF_Bullet(edict_t *self, vec3_t start, vec3_t aim, int damage, int kick,
 			return;
 		}
 
-		if (!SF_Person(tr.ent) || (tr.ent->health <= 0))
+		if (!SF_Person(tr.ent) || ((tr.ent->health <= 0) && SF_IsBeast(SF_Person(tr.ent))))
 		{
 			break;
 		}
@@ -952,7 +1109,7 @@ SF_Bullet(edict_t *self, vec3_t start, vec3_t aim, int damage, int kick,
 		b[2] = DotProduct(v, up);
 		VectorScale(a, size, a);
 		VectorScale(b, size, b);
-		part = GhoulKit_Hit(tr.ent->model, tr.ent->s.frame, a, b, &at);
+		part = GhoulKit_Hit(tr.ent->model, tr.ent->s.frame, tr.ent->s.skinnum, a, b, &at);
 
 		if (!part)
 		{
@@ -1025,6 +1182,8 @@ SF_ShotPerson(edict_t *self, edict_t *who, const char *part, int damage,
 		int kick, vec3_t dir, vec3_t point, int mod)
 {
 	const sf_person_t *is = SF_Person(who);
+	/* (buckshot, a slug and the like) */
+	qboolean heavy = (damage >= 100) || (kick >= 5);
 	vec3_t normal;
 
 	VectorNegate(dir, normal);
@@ -1078,6 +1237,12 @@ SF_ShotPerson(edict_t *self, edict_t *who, const char *part, int damage,
 	if (damage > who->health + 150)
 	{
 		damage = who->health + 150;
+	}
+
+	if (!SF_IsBeast(is))
+	{
+		/* (who has not noticed is hurt twice as much: T_Damage) */
+		SF_Wound(who, part, (self->client && !who->enemy && (who->health > 0)) ? damage * 2 : damage, dir, point, heavy);
 	}
 
 	T_Damage(who, self, self, dir, point, normal, damage, kick, DAMAGE_BULLET, mod);
@@ -1421,6 +1586,10 @@ SF_Advance(edict_t *self, float *step)
 		{
 			P_STUCK(self) = 1; /* (the sequence knows when) */
 			SF_PersonFire(self);
+		}
+		else if (!Q_stricmp(type, "throw") && (P_DOES(self) == DO_THROW))
+		{
+			SF_LetGo(self);
 		}
 		else if (!Q_stricmp(type, "fire") && (P_DOES(self) == DO_ACT))
 		{
@@ -2009,9 +2178,10 @@ SF_PersonThink(edict_t *self)
 			break;
 
 		case DO_RELOAD:
+		case DO_THROW:
 		case DO_PAIN:
 
-			if (self->enemy && (P_DOES(self) == DO_RELOAD))
+			if (self->enemy && (P_DOES(self) != DO_PAIN))
 			{
 				ai_charge(self, 0);
 			}
@@ -2186,6 +2356,27 @@ SF_LoseWeapon(edict_t *self)
 	SF_SpawnItem(drop);
 }
 
+/* was that something that goes off, and more than enough */
+static qboolean
+SF_TearsApart(const edict_t *self)
+{
+	switch (meansOfDeath & ~MOD_FRIENDLY_FIRE)
+	{
+		case MOD_GRENADE:
+		case MOD_G_SPLASH:
+		case MOD_ROCKET:
+		case MOD_R_SPLASH:
+		case MOD_HANDGRENADE:
+		case MOD_HG_SPLASH:
+		case MOD_EXPLOSIVE:
+		case MOD_BARREL:
+		case MOD_BOMB:
+			return (self->health < -50) && !SF_IsBeast(SF_Person(self));
+		default:
+			return false;
+	}
+}
+
 void
 SF_PersonDie(edict_t *self, edict_t *inflictor, edict_t *attacker, int damage,
 		vec3_t point)
@@ -2193,8 +2384,14 @@ SF_PersonDie(edict_t *self, edict_t *inflictor, edict_t *attacker, int damage,
 	const char *list;
 	qboolean behind;
 
+	/* (a body can still be blown to pieces) */
 	if (self->deadflag == DEAD_DEAD)
 	{
+		if (SF_TearsApart(self))
+		{
+			SF_TearApart(self, inflictor ? inflictor->s.origin : point);
+		}
+
 		return;
 	}
 
@@ -2221,7 +2418,13 @@ SF_PersonDie(edict_t *self, edict_t *inflictor, edict_t *attacker, int damage,
 	}
 
 	SF_LoseWeapon(self);
-	self->s.skinnum = SKIN_NOWEAPON | SKIN_DEAD;
+	self->s.skinnum = (self->s.skinnum & ~SKIN_PAIN) | SKIN_NOWEAPON | SKIN_DEAD;
+
+	if (SF_TearsApart(self))
+	{
+		SF_TearApart(self, inflictor ? inflictor->s.origin : point);
+		return;
+	}
 
 	if (SF_IsBeast(SF_Person(self)))
 	{
@@ -2555,6 +2758,11 @@ SF_SpawnPerson(edict_t *ent)
 	P_CLIP(ent) = sf_arms[who->weapon].clip;
 	P_STUCK(ent) = 0;
 	P_HITIN(ent) = PART_NONE;
+
+	if (SF_Throws(ent) >= 0)
+	{
+		SF_PrecacheThrown(SF_Throws(ent));
+	}
 
 	/* (that which others have deleted when they die is set off by theirs) */
 	if (ent->killtarget)

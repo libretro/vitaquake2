@@ -497,12 +497,14 @@ static void GL_DrawGhoul (const rghoul_t *r, int piece, float backlerp)
 	int					frame, i, j, n, bound = -1;
 	float				alpha = (currententity->flags & RF_TRANSLUCENT) ? currententity->alpha : 1.0f;
 
+	if (!R_GhoulAny (r, piece, currententity->skinnum))
+		return;
 	AngleVectors (currententity->angles, vectors[0], vectors[1], vectors[2]);
 	VectorSubtract (r_newrefdef.vieworg, currententity->origin, delta);
 	viewer[0] = DotProduct (delta, vectors[0]);
 	viewer[1] = -DotProduct (delta, vectors[1]);
 	viewer[2] = DotProduct (delta, vectors[2]);
-	frame = R_GhoulPose (r, piece, currententity->frame, currententity->oldframe, backlerp, viewer);
+	frame = R_GhoulPose (r, piece, currententity->frame, currententity->oldframe, backlerp, viewer, currententity->skinnum);
 	R_GhoulScale (r, piece, currententity->scale);
 	VectorSubtract (currententity->oldorigin, currententity->origin, delta);
 	move[0] = DotProduct (delta, vectors[0]) * backlerp;
@@ -522,7 +524,7 @@ static void GL_DrawGhoul (const rghoul_t *r, int piece, float backlerp)
 
 		if (!R_GhoulSeen (r, piece, s->mesh, frame, currententity->skinnum) || a <= 0)
 			continue;
-		image = R_GhoulImage (r, piece, s->material, frame, currententity->skinnum);
+		image = R_GhoulImage (r, piece, s->mesh, s->material, frame, currententity->skinnum);
 		for (j=0 ; j<3 ; j++)
 		{
 			light[j] = shadelight[j] + m->glow;

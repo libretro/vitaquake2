@@ -705,7 +705,7 @@ void CL_ParseTEnt (void)
 	int		magnitude;
 
 	type = MSG_ReadByte (&net_message);
-	if (cl.sof && type >= TE_SF_EFFECT && type <= TE_SF_ON)
+	if (cl.sof && type >= TE_SF_EFFECT && type <= TE_SF_CHUNKS)
 	{
 		if (type == TE_SF_EFFECT)
 			CL_ParseEffect ();
@@ -713,6 +713,8 @@ void CL_ParseTEnt (void)
 			CL_ParseImpact ();
 		else if (type == TE_SF_HELD)
 			CL_ParseHeld ();
+		else if (type == TE_SF_CHUNKS)
+			CL_ParseChunks ();
 		else
 			CL_ParseEffectOn ();
 		return;
@@ -1760,6 +1762,8 @@ void CL_AddTEnts (void)
 	CL_AddExplosions ();
 	CL_AddLasers ();
 	CL_AddEffects ();
+	if (cl.sof)
+		CL_AddChunks ();
 	// PMM - set up sustain
 	CL_ProcessSustain();
 }

@@ -308,6 +308,7 @@ void CL_PrepRefresh (void)
 	CL_RegisterTEntModels ();
 	CL_RegisterH2Effects ();
 	CL_RegisterEffects ();
+	CL_RegisterChunks ();
 
 	num_cl_weaponmodels = 1;
 	strcpy(cl_weaponmodels[0], "weapon.md2");

@@ -1190,6 +1190,9 @@ extern void SF_FireballTouch ( edict_t * self , edict_t * other , cplane_t * pla
 extern void SF_SlugTouch ( edict_t * self , edict_t * other , cplane_t * plane , csurface_t * surf ) ;
 extern void SF_HalfTouch ( edict_t * self , edict_t * other , cplane_t * plane , csurface_t * surf ) ;
 extern void SF_KnifeTouch ( edict_t * self , edict_t * other , cplane_t * plane , csurface_t * surf ) ;
+extern void SF_LimbTouch ( edict_t * self , edict_t * other , cplane_t * plane , csurface_t * surf ) ;
+extern void SF_BreakPain ( edict_t * self , edict_t * other , float kick , int damage ) ;
+extern void SF_PropDie ( edict_t * self , edict_t * inflictor , edict_t * attacker , int damage , vec3_t point ) ;
 extern void SF_ThrownDie ( edict_t * self , edict_t * inflictor , edict_t * attacker , int damage , vec3_t point ) ;
 extern void SF_HealthUse ( edict_t * self , edict_t * other , edict_t * activator ) ;
 extern void SF_SpawnerUse ( edict_t * self , edict_t * other , edict_t * activator ) ;

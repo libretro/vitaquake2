@@ -364,8 +364,8 @@ SF_ClaymoreGoOff(edict_t *self)
 }
 
 /* something leaves a hand, or a weapon */
-void
-SF_Throw(edict_t *owner, int kind, vec3_t start, vec3_t angles)
+static edict_t *
+SF_Leaves(edict_t *owner, int kind, vec3_t start, vec3_t angles)
 {
 	const sf_thrown_t *is = &sf_thrown[kind];
 	vec3_t forward, right, up;
@@ -418,6 +418,22 @@ SF_Throw(edict_t *owner, int kind, vec3_t start, vec3_t angles)
 	it->think = SF_ThrownThink;
 	it->nextthink = level.time + is->first;
 	gi.linkentity(it);
+	return it;
+}
+
+void
+SF_Throw(edict_t *owner, int kind, vec3_t start, vec3_t angles)
+{
+	SF_Leaves(owner, kind, start, angles);
+}
+
+/* ...just so */
+void
+SF_Lob(edict_t *owner, int kind, vec3_t start, vec3_t velocity)
+{
+	edict_t *it = SF_Leaves(owner, kind, start, owner->s.angles);
+
+	VectorCopy(velocity, it->velocity);
 }
 
 /* ---------------------------------------------------------------- burning */

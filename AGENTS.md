@@ -647,6 +647,15 @@ and what it is. What is thrown, laid down or burns is in `sf_equip.c`, and
 what of it a player has is used as Quake II's inventory is. New items go at
 the end of `sf_items`: a saved game knows them by their place.
 
+What somebody has lost and where he is hurt is in his skin number
+(`PERSON_LOST`, `PERSON_WOUND` in `ghoulkit.h`): his model has a stump for
+every end of a limb and wounds over all of it, and `ghoulgore.c` tells by
+their names which go with what he wears. A limb that flies is an entity with
+his model and the limb as its root. `lock_gorezones`, `lock_sever` and
+`lock_blood` leave it all out. What breaks - a pane, a crate, the things in
+`sf_breaks` - is one message too (`SF_Chunks`): the client has the pieces
+(`client/cl_chunks.c`), in room set aside, and nothing knows of them.
+
 An animal is one of the people (`sf_people`) with jaws or horns for a
 weapon: its body says which, and only what differs is asked for by that.
 How large a model is is told in 32nds in `modelindex2` (`SF_Resize`), which

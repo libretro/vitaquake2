@@ -53,6 +53,7 @@ CLIENT = \
 	$(CORE_DIR)/client/cl_h2fx.c \
 	$(CORE_DIR)/client/cl_fx.c \
 	$(CORE_DIR)/client/cl_eft.c \
+	$(CORE_DIR)/client/cl_chunks.c \
 	$(CORE_DIR)/client/sofmenu.c \
 	$(CORE_DIR)/client/cl_parse.c \
 	$(CORE_DIR)/client/cl_pred.c \
@@ -76,6 +77,7 @@ QCOMMON = \
 	$(CORE_DIR)/qcommon/ghoul.c \
 	$(CORE_DIR)/qcommon/ghoulkit.c \
 	$(CORE_DIR)/qcommon/ghoulpeople.c \
+	$(CORE_DIR)/qcommon/ghoulgore.c \
 	$(CORE_DIR)/qcommon/soundsets.c \
 	$(CORE_DIR)/qcommon/cmodel.c \
 	$(CORE_DIR)/qcommon/common.c \

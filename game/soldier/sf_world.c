@@ -22,25 +22,31 @@ void
 SF_BreakDie(edict_t *self, edict_t *inflictor, edict_t *attacker,
 		int damage /* unused */, vec3_t point /* unused */)
 {
-	vec3_t at;
+	vec3_t at, dir;
 
 	if (!self)
 	{
 		return;
 	}
 
-	VectorMA(self->absmin, 0.5, self->size, at);
-	gi.positioned_sound(at, g_edicts, CHAN_AUTO, gi.soundindex((self->style == SF_GLASS) ?
-			"impact/glassbreak/gbmed.wav" : "impact/break/wood.wav"), 1, ATTN_NORM, 0);
+	SF_Middle(self, at);
+	VectorClear(dir);
 
-	/* (splinters, till there are its own) */
-	gi.WriteByte(svc_temp_entity);
-	gi.WriteByte(TE_SPLASH);
-	gi.WriteByte(32);
-	gi.WritePosition(at);
-	gi.WriteDir(vec3_origin);
-	gi.WriteByte((self->style == SF_GLASS) ? 2 : 4);
-	gi.multicast(at, MULTICAST_PVS);
+	if (attacker && (attacker != self))
+	{
+		VectorSubtract(attacker->s.origin, at, dir);
+		VectorNormalize(dir);
+	}
+
+	if (self->style > 0)
+	{
+		SF_ChunksOf(self, dir, self->count, self->count ? self->mass : 0, self->style, self->sounds);
+	}
+	else
+	{
+		gi.positioned_sound(at, g_edicts, CHAN_AUTO, gi.soundindex("impact/break/wood.wav"), 1, ATTN_NORM, 0);
+	}
+
 	self->takedamage = DAMAGE_NO;
 
 	if (self->dmg)
@@ -63,6 +69,23 @@ SF_BreakUse(edict_t *self, edict_t *other, edict_t *activator)
 	SF_BreakDie(self, other, activator, self->health, vec3_origin);
 }
 
+/* (some of it comes off as it is shot at) */
+void
+SF_BreakPain(edict_t *self, edict_t *other, float kick, int damage)
+{
+	vec3_t dir;
+
+	if (level.time < self->pain_debounce_time)
+	{
+		return;
+	}
+
+	self->pain_debounce_time = level.time + 0.5f;
+	VectorSubtract(other->s.origin, self->s.origin, dir);
+	VectorNormalize(dir);
+	SF_ChunksOf(self, dir, 5, 1, self->style, self->sounds);
+}
+
 static void
 SF_func_breakable_brush(edict_t *ent)
 {
@@ -70,6 +93,7 @@ SF_func_breakable_brush(edict_t *ent)
 	ent->solid = SOLID_BSP;
 	gi.setmodel(ent, ent->model);
 	ent->style = st.material;
+	ent->sounds = st.surfacetype;
 	ent->dmg_radius = ent->volume;
 
 	if (!ent->health)
@@ -86,9 +110,13 @@ SF_func_breakable_brush(edict_t *ent)
 	{
 		ent->takedamage = DAMAGE_YES;
 		ent->die = SF_BreakDie;
+
+		if (ent->spawnflags & 2)
+		{
+			ent->pain = SF_BreakPain;
+		}
 	}
 
-	gi.soundindex("impact/glassbreak/gbmed.wav");
 	gi.soundindex("impact/break/wood.wav");
 	gi.linkentity(ent);
 }

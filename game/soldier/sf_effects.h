@@ -17,7 +17,10 @@
  * which way that faces and which way the shot went. What the weapon in the
  * hand is seen to do is which weapon, which of its sequences and which event
  * of that: the client has the model. An effect may also begin on an entity,
- * and go along with it: its number and the entity's. */
+ * and go along with it: its number and the entity's. What breaks flies as
+ * chunks: from where, which way (or none), how many, how large (1 to 3; 4: tiny), what
+ * of (client/cl_chunks.c), what surface that sounds like, and how far off to
+ * each side. */
 
 #ifndef SF_EFFECTS_H
 #define SF_EFFECTS_H
@@ -29,6 +32,7 @@
 #define TE_SF_IMPACT		201
 #define TE_SF_HELD			202
 #define TE_SF_ON			203
+#define TE_SF_CHUNKS		204
 
 #define IMPACT_MATERIALS	43
 #define IMPACT_WATER		10

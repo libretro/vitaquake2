@@ -437,6 +437,12 @@ void CL_RegisterH2Effects (void);
 void CL_RegisterEffects (void);
 void CL_FreeEffects (void);
 void CL_AddEffects (void);
+
+/* cl_chunks.c */
+void CL_RegisterChunks (void);
+void CL_ParseChunks (void);
+void CL_AddChunks (void);
+void CL_GlassShards (const vec3_t at, const vec3_t normal);
 void CL_ParseEffect (void);
 void CL_ParseImpact (void);
 void CL_ParseHeld (void);

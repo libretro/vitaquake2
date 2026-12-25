@@ -26,7 +26,7 @@ import struct
 import sys
 
 # (Soldier of Fortune's layout)
-SOF_MODES = ('sof', 'sofbare', 'sofman', 'sofpast', 'soffoe', 'sofscene', 'sofsound', 'sofeffect', 'sofequip', 'sofmission', 'sofdog', 'sofmenu', 'sofpage')
+SOF_MODES = ('sof', 'sofbare', 'sofman', 'sofpast', 'soffoe', 'sofscene', 'sofsound', 'sofeffect', 'sofequip', 'sofmission', 'sofdog', 'sofmenu', 'sofpage', 'sofhead', 'sofarm', 'sofblown', 'sofgren', 'sofbreak')
 
 
 def pcx(width, height, pixels, palette):
@@ -688,14 +688,28 @@ def box_map(mode=''):
         entities = entities.replace(b'"origin" "-64 -100 -30"', b'"origin" "-120 -100 40"')
         entities = entities.replace(b'"classname" "misc_teleporter_dest"', b'"classname" "item_ammo_sp_pistol"')
         entities = entities.replace(b'"angle" "20"', b'"angle" "0"')
-        if mode in ('sofman', 'sofpast', 'soffoe'):
+        if mode in ('sofman', 'sofpast', 'soffoe', 'sofhead', 'sofarm', 'sofgren'):
             # (somebody before the player, whose death is told of: with his
             # back to him, or - soffoe - facing him, and he has seen him)
             entities = entities.replace(b'"classname" "misc_iraq_pottery"\n"origin" "40 30 -40"',
                                         b'"classname" "m_irq_msoldier2b"\n"origin" "40 0 -30"\n"killtarget" "said"\n' + (
-                                            b'"angle" "180"' if mode == 'soffoe' else b'"angle" "0"\n"spawnflags" "6"')
+                                            b'"angle" "180"' if mode == 'soffoe' else b'"angle" "180"\n"spawnflags" "524288"' if mode == 'sofgren' else b'"angle" "0"\n"spawnflags" "6"')
                                         + b'\n}\n{\n"classname" "trigger_relay"\n"origin" "0 0 0"\n"targetname" "said"\n"message" "The man is dead."')
             assert b'm_irq_msoldier2b' in entities
+        if mode == 'sofgren':
+            # (one of those who throw, across the room, where the panel was)
+            entities = entities.replace(b'"classname" "func_breakable_brush"', b'"classname" "info_notnull"')
+            entities = entities.replace(b'"classname" "m_irq_msoldier2b"\n"origin" "40 0 -30"', b'"classname" "m_irq_mrepguard1b"\n"origin" "108 0 -26"')
+            entities = entities.replace(b'"origin" "-64 0 -40"\n"angle" "0"', b'"origin" "-108 0 -40"\n"angle" "0"')
+            assert b'-108 0 -40' in entities
+        if mode in ('sofhead', 'sofarm'):
+            # (at the player's feet: what takes a limb off)
+            entities = entities.rstrip(b'\0') + b'{\n"classname" "item_weapon_pistol2"\n"origin" "-64 0 -40"\n}\n\0'
+        if mode == 'sofblown':
+            # (a man where the player's grenade goes off)
+            entities = entities.rstrip(b'\0') + (
+                b'{\n"classname" "item_equip_grenade"\n"origin" "-64 0 -40"\n}\n'
+                b'{\n"classname" "m_irq_msoldier2b"\n"origin" "90 0 -26"\n"angle" "0"\n"spawnflags" "6"\n"health" "10"\n}\n\0')
         if mode == 'sofsound':
             # (two parts of a level, one gone to after another; what is
             # heard near the player, and what is too far; and a hum less)
@@ -982,11 +996,13 @@ def sof_menus():
     return files
 
 
-def ghb(texture, size, bolts=(), sequences=(('BOX', ()),), place=(0.0, 0.0, 0.0)):
+def ghb(texture, size, bolts=(), sequences=(('BOX', ()),), place=(0.0, 0.0, 0.0), parts=None):
     """A model of Soldier of Fortune's: a box that grows by half over the
     second half of a sequence, one frame to a chunk; with a node for each of
     the bolts. A sequence is a name and what happens in it, and when; what
-    goes by STD_W in it goes 5 units a frame, by its QUAKE_ORIGIN."""
+    goes by STD_W in it goes 5 units a frame, by its QUAKE_ORIGIN. Its parts,
+    if it is not one box: a name, a texture and two corners of each, 0 to 1."""
+    parts = parts or (('BOX', texture, (0, 0, 0), (1, 1, 1)),)
     def string(text):
         return struct.pack('<I', len(text)) + text.encode()
 
@@ -994,29 +1010,34 @@ def ghb(texture, size, bolts=(), sequences=(('BOX', ()),), place=(0.0, 0.0, 0.0)
         return b'\x01' + value
 
     unit = struct.pack('<16f', *(1.0 if i % 5 == 0 else 0.0 for i in range(16))) + struct.pack('<I', 1)
-    frames, corners, points = 4 * len(sequences), [], [(x, y, z) for z in (0, 1) for y in (0, 1) for x in (0, 1)]
-    indexes = []
-    for a, b, c, d in ((0, 2, 3, 1), (4, 5, 7, 6), (0, 1, 5, 4), (2, 6, 7, 3), (0, 4, 6, 2), (1, 3, 7, 5)):
-        first = len(corners)
-        corners += [(p, p, -1 - uv) for uv, p in enumerate((a, b, c, d))]
-        # (a fan of four, and no triangles by themselves)
-        indexes += [-4, first, first + 1, first + 2, first + 3]
-    indexes += [0, 0]
+    frames, corners, points = 4 * len(sequences), [], [
+        (hi[0] if x else lo[0], hi[1] if y else lo[1], hi[2] if z else lo[2])
+        for _, _, lo, hi in parts for z in (0, 1) for y in (0, 1) for x in (0, 1)]
+    indexes, lists = [], []
+    for part in range(len(parts)):
+        at = len(indexes)
+        for a, b, c, d in ((0, 2, 3, 1), (4, 5, 7, 6), (0, 1, 5, 4), (2, 6, 7, 3), (0, 4, 6, 2), (1, 3, 7, 5)):
+            first = len(corners)
+            corners += [(part * 8 + p, part * 8 + p, -1 - uv) for uv, p in enumerate((a, b, c, d))]
+            # (a fan of four, and no triangles by themselves)
+            indexes += [-4, first, first + 1, first + 2, first + 3]
+        indexes += [0, 0]
+        lists.append((at, len(indexes) - at))
     chunk_data, chunks = bytearray(), bytearray()
     for frame in range(frames):
         at = len(chunk_data)
         bits, value = 0, 0
         for p in points:
             for axis in range(3):
-                value |= (p[axis] * 255) << bits
+                value |= int(p[axis] * 255) << bits
                 bits += 8
         chunk_data += value.to_bytes(bits // 8, 'little') + bytes(4)
         normals = len(chunk_data)
         chunk_data += bytes(4 for _ in points) + bytes(4)
         width = size * (1.5 if frame % 4 >= 2 else 1.0)
         chunks += struct.pack('<II6f3B2I', frame, 1, *([width / 255] * 3 + [-width / 2 + v for v in place] + [8] * 3 + [at, normals]))
-    sections = [struct.pack('<3I', 0, 0, 1), b'', struct.pack('<8f', 0, 0, 1, 0, 1, 1, 0, 1), b'',
-                struct.pack('<3h', 0, 0, len(indexes)), struct.pack('<%dh' % len(indexes), *indexes),
+    sections = [b''.join(struct.pack('<3I', part, part, 1) for part in range(len(parts))), b'', struct.pack('<8f', 0, 0, 1, 0, 1, 1, 0, 1), b'',
+                b''.join(struct.pack('<3h', part, *lists[part]) for part in range(len(parts))), struct.pack('<%dh' % len(indexes), *indexes),
                 b''.join(struct.pack('<3h', *c) for c in corners), b'', b'', b'']
     static, offsets = bytearray(), []
     for section in sections:
@@ -1024,16 +1045,18 @@ def ghb(texture, size, bolts=(), sequences=(('BOX', ()),), place=(0.0, 0.0, 0.0)
         offsets.append(len(static))
         static += section
     box = struct.pack('<6f', *([v - size * 0.75 for v in place] + [v + size * 0.75 for v in place]))
-    slot = string(texture) + string('') + bytes((1, 0, 1, 1)) + const(b'\0') + const(unit) + b'\x01'
     a = string('rhitest') + struct.pack('<II', frames, len(sequences))
     for number, (name, events) in enumerate(sequences):
         a += struct.pack('<3ff', 0, 0, 0, 50.0) + string(name) + struct.pack('<I', len(events))
         for ms, kind, what in events:
             a += struct.pack('<fi', ms, -1) + string(kind) + string(what)
         a += struct.pack('<II', number * 4, 4)
-    a += struct.pack('<I', 1) + string('BOX') + bytes(6) + struct.pack('<I', 2) + slot + string('') + string('') + bytes(4)
-    a += const(b'\0') + const(unit) + b'\x01'
-    a += const(struct.pack('<3f', 1, 1, 1)) * 2 + b''.join(const(struct.pack('<f', v)) for v in (0, 0, 0, 1))
+    a += struct.pack('<I', len(parts))
+    for name, picture, _, _ in parts:
+        a += string(name) + bytes(6) + struct.pack('<I', 2)
+        a += string(picture) + string('') + bytes((1, 0, 1, 1)) + const(b'\0') + const(unit) + b'\x01'
+        a += string('') + string('') + bytes(4) + const(b'\0') + const(unit) + b'\x01'
+        a += const(struct.pack('<3f', 1, 1, 1)) * 2 + b''.join(const(struct.pack('<f', v)) for v in (0, 0, 0, 1))
     a += bytes(2) + box
     a += struct.pack('<II', 0x05DC159C, len(bolts))
     for name, bolt in bolts:
@@ -1047,9 +1070,10 @@ def ghb(texture, size, bolts=(), sequences=(('BOX', ()),), place=(0.0, 0.0, 0.0)
                 a += struct.pack('<16f', *(matrix[:13] + [bolt[1] - (frame % 4) * 5.0 * walks] + matrix[14:])) + bytes(4)
             continue
         a += const(struct.pack('<16f', *matrix) + bytes(4))
-    a += struct.pack('<IIII', 0x05DC159D, 0, 0x05DC159E, 1)
-    a += string('BOX') + string('') + b'\x01\x01' + bytes(5) + bytes(24) + bytes(4) + const(unit) + bytes(2) + box
-    a += struct.pack('<i13I', -1, 1, 1, 1, 0, 4, 0, 1, len(indexes), len(corners), len(points), 0, len(points), offsets[0])
+    a += struct.pack('<IIII', 0x05DC159D, 0, 0x05DC159E, len(parts))
+    for name, _, _, _ in parts:
+        a += string(name) + string('') + b'\x01\x01' + bytes(5) + bytes(24) + bytes(4) + const(unit) + bytes(2) + box
+    a += struct.pack('<i13I', -1, 1, 1, len(parts), 0, 4, 0, len(parts), len(indexes), len(corners), len(points), 0, len(points), offsets[0])
     a += struct.pack('<9I', *offsets[1:]) + bytes(2) + box + struct.pack('<12f', *([1] * 6 + [0] * 3 + [1 / 256] * 3))
     a += b'\x01' + struct.pack('<III', len(points), len(points), frames) + struct.pack('<%dI' % frames, *range(frames))
     a += struct.pack('<III', len(chunk_data), 0, frames) + chunks
@@ -1313,6 +1337,20 @@ def main():
                 ('READY_A', ()), ('IDLE_A', ()), ('FIRE1_A', ((50.0, 'fire', ''),) + (
                     ((50.0, 'effect', 'rhitest/flash flash'),) if mode == 'sofeffect' else ())),
                 ('RELOAD_A', ((0.0, 'sound', '/weapons/gpistol/reloadout'),)), ('DONE_A', ()), ('DRYFIRE_1HAND', ())))
+            if mode in ('sofblown', 'sofgren'):
+                files['sound/weapons/gren/throw.wav'] = wav(22050, 0.4, 230)
+                files['ghoul/items/projectiles/grenade.ghb'] = ghb('BOX', 4.0)
+                files['ghoul/items/projectiles/box.tga'] = tga(32, 32, lambda x, y: (90, 90, 90))
+            if mode in ('sofhead', 'sofarm'):
+                files['ghoul/weapon/inview/pistol2/pistol2.ghb'] = files[gun + '.ghb']
+                files['ghoul/weapon/inview/pistol2/pistol1.tga'] = tga(32, 32, lambda x, y: (200, 200, 60))
+                files['ghoul/enemy/bolt/w_pistol2.ghb'] = ghb('B', 4.0)
+            if mode == 'sofbreak':
+                # (what the panel comes apart into)
+                for size in ('sm', 'med', 'lrg'):
+                    files['ghoul/objects/generic/chunks_glass/glass_%s.ghb' % size] = ghb('GLASS', 12.0, parts=[
+                        ('GLASS0%d' % n, 'GLASS', (0, 0, 0), (1, 1, 1)) for n in (1, 2, 3)])
+                files['ghoul/objects/generic/chunks_glass/glass.tga'] = tga(32, 32, lambda x, y: (0, 255, 255))
             if mode == 'sofequip':
                 rifle = 'ghoul/weapon/inview/sniperrifle/'
                 files[rifle + 'sniperrifle.ghb'] = ghb('PISTOL1', 2.0, place=(-4.0, -12.0, -5.0), sequences=[
@@ -1341,11 +1379,25 @@ def main():
             # (a man: a box that stands on the ground, with a gun. sofpast:
             # that box is not one of his parts)
             man = 'ghoul/enemy/meso/'
-            files[man + 'meso.ghb'] = ghb('B', 48.0, [('QUAKE_GROUND', (0.0, 0.0, -24.0)), ('QUAKE_ORIGIN', (0.0, 0.0, 0.0)), ('WBOLT_HAND_R', (0.0, -28.0, 0.0))], (
-                ('STD_ISTAND_N_MRS_2', ()), ('STD_R_N_MRS_2', ()), ('STD_A_FWD_MS_2', ()), ('STD_F_FWD_M_2', ((0.0, 'fire', ''),)),
-                ('STD_L_N_MS_2', ()), ('STD_SUNHURT_BK_MRS_2', ()), ('STD_STOKNEES_2BK_N_N', ()), ('STD_WNORMAL_N_PK_A', ()), ('STD_WFAST_N_A_N', ()), ('STD_IWAVE_N_A_A', ())))
+            bolts = [('QUAKE_GROUND', (0.0, 0.0, -24.0)), ('QUAKE_ORIGIN', (0.0, 0.0, 0.0)), ('WBOLT_HAND_R', (0.0, -28.0, 0.0))]
+            parts = None
+            if mode in ('sofhead', 'sofarm', 'sofblown'):
+                # (what is shot at is a head, or an arm where one would be:
+                # its stump is red, the arm's own end blue)
+                limb, cut = ('LBICEP', '_T') if mode == 'sofarm' else ('HEAD', '')
+                parts = [('_CHEST', 'B', (0, 0, 0), (1, 1, 0.7)), ('_' + limb + cut, 'LIMB', (0.2, 0.2, 0.75), (0.8, 0.8, 1)),
+                         ('_CAP_CHEST_' + limb + cut, 'STUMP', (0.3, 0.3, 0.7), (0.7, 0.7, 0.74)),
+                         ('_CAP_%s_CHEST%s' % (limb, cut), 'END', (0.2, 0.2, 0.7), (0.8, 0.8, 0.74))]
+                bolts += [('GBOLT_CAP_CHEST_' + limb, (0.0, 0.0, 10.0)), ('GBOLT_CAP_%s_CHEST' % limb, (0.0, 0.0, 10.0))]
+                for name, colour in (('limb', (230, 200, 40)), ('stump', (255, 0, 0)), ('end', (0, 0, 255))):
+                    files[man + name + '.tga'] = tga(32, 32, lambda x, y: colour)
+            files[man + 'meso.ghb'] = ghb('B', 48.0, bolts, parts=parts, sequences=(
+                ('STD_ISTAND_N_MRS_2', ()), ('STD_R_N_MRS_2', ()), ('STD_A_FWD_MS_2', ()),
+                ('STD_F_FWD_M_2', ((0.0, 'fire', ''),)),
+                ('STD_L_N_MS_2', ()), ('STD_SUNHURT_BK_MRS_2', ()), ('STD_STOKNEES_2BK_N_N', ()), ('STD_WNORMAL_N_PK_A', ()), ('STD_WFAST_N_A_N', ()), ('STD_IWAVE_N_A_A', ()))
+                + ((('STD_TGRENADE_N_A_N', ((50.0, 'throw', ''),)),) if mode == 'sofgren' else ()))
             files[man + 'b.tga'] = tga(32, 32, lambda x, y: (120, 160, 90))
-            files[man + 'irqsoldier2b_poff.gsq'] = b'#everyone_poff\r\n'
+            files[man + ('irqrepgdb' if mode == 'sofgren' else 'irqsoldier2b') + '_poff.gsq'] = b'#everyone_poff\r\n'
             files[man + 'everyone_poff.gsq'] = b'box\r\n' if mode == 'sofpast' else b'_crewhead\r\n'
             files['ghoul/enemy/bolt/w_machinegun.ghb'] = ghb('B', 8.0, [('TO_WBOLT_HAND_R', (0.0, 0.0, 0.0))])
             files['ghoul/enemy/bolt/b.tga'] = tga(32, 32, lambda x, y: (40, 40, 40))

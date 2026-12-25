@@ -29,12 +29,12 @@ void R_GhoulKeep (const rghoul_t *r);
 
 /* the picture a piece's material wears in a frame, with a skin number;
  * NULL: none, it has a colour */
-struct image_s *R_GhoulImage (const rghoul_t *r, int piece, int material, int frame, int skin);
+struct image_s *R_GhoulImage (const rghoul_t *r, int piece, int mesh, int material, int frame, int skin);
 
 /* a piece's corners between two frames, in the model's space, seen from
  * viewer (there too): the frame it is in itself is returned, and they are
  * there until the next one is asked for */
-int R_GhoulPose (const rghoul_t *r, int piece, int frame, int oldframe, float backlerp, const float *viewer);
+int R_GhoulPose (const rghoul_t *r, int piece, int frame, int oldframe, float backlerp, const float *viewer, int skin);
 #define r_ghoulxyz		ghoul_xyz
 #define r_ghoulnormal	ghoul_normal
 
@@ -44,7 +44,9 @@ int R_GhoulPose (const rghoul_t *r, int piece, int frame, int oldframe, float ba
 float R_GhoulGunScale (float fov_y);
 void R_GhoulScale (const rghoul_t *r, int piece, float scale);
 
-/* is a mesh of it to be drawn */
+/* is a mesh of it to be drawn; is there any of a piece. (A skin number that
+ * is no person's may be of one mesh, times 256 and from 1.) */
+qboolean R_GhoulAny (const rghoul_t *r, int piece, int skin);
 qboolean R_GhoulSeen (const rghoul_t *r, int piece, int mesh, int frame, int skin);
 
 #endif

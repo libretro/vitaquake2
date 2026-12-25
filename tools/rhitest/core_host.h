@@ -108,10 +108,17 @@ static void RETRO_CALLCONV core_video(const void *data, unsigned width, unsigned
 static void RETRO_CALLCONV core_audio(int16_t l, int16_t r) { (void)l; (void)r; }
 static size_t RETRO_CALLCONV core_audio_batch(const int16_t *d, size_t frames) { audio_take(d, frames); return frames; }
 static void RETRO_CALLCONV core_poll(void) { }
+/* RHITEST_PAD="run:button:runs", as host_soft has it, but one only */
 static int16_t RETRO_CALLCONV core_input(unsigned port, unsigned device, unsigned index, unsigned id)
 {
-   (void)port; (void)device; (void)index; (void)id;
-   return 0;
+   const char *script = getenv("RHITEST_PAD");
+   unsigned at, button, held;
+
+   (void)index;
+   if (!script || port || device != RETRO_DEVICE_JOYPAD || sscanf(script, "%u:%u:%u", &at, &button, &held) != 3
+         || core_runs < at || core_runs >= at + held || button >= 15)
+      return 0;
+   return id == RETRO_DEVICE_ID_JOYPAD_MASK ? (int16_t)(1 << button) : id == button;
 }
 
 /* Runs @core on @game for @frames frames with @environment; in the

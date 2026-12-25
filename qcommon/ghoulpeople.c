@@ -140,6 +140,8 @@ static struct
 {
 	char	name[MAX_QPATH];
 	byte	off[sizeof(((ghoulkit_t *)0)->off)];
+	unsigned	can;
+	short	stump[LIMBS + 1], end[LIMBS + 1];
 } kept[KEPT_PEOPLE];
 static int	next_kept;
 
@@ -151,6 +153,18 @@ const byte *GhoulKit_PersonOff (const char *name)
 		if (!strcmp (kept[i].name, name))
 			return kept[i].off;
 	return NULL;
+}
+
+/* Where somebody's limb is cut - a node of his model, of his or of its own -
+ * or -1, he cannot lose it. */
+int GhoulKit_PersonCut (const char *name, int limb, qboolean own)
+{
+	int		i;
+
+	for (i=0 ; i<KEPT_PEOPLE ; i++)
+		if (!strcmp (kept[i].name, name))
+			return (kept[i].can & (1u << limb)) ? (own ? kept[i].end[limb] : kept[i].stump[limb]) : -1;
+	return -1;
 }
 
 /* where a thing is worn that is not told of */
@@ -318,6 +332,37 @@ static void add_piece (ghoulkit_t *k, char *word, float scale)
 	k->numpieces++;
 }
 
+/* the limb a thing is on, by the place it has there */
+static int piece_limb (const char *place)
+{
+	int		right = place[0] ? place[strlen (place) - 1] == 'R' : 0;
+
+	return strstr (place, "HEAD") || strstr (place, "MOUTH") ? LIMB_HEAD : strstr (place, "HAND") ? LIMB_FOREARM_L + right :
+		strstr (place, "THIGH") ? LIMB_LEG_L + right : strstr (place, "CALF") ? LIMB_CALF_L + right : 0;
+}
+
+/* bone, and what hangs about it */
+static void add_torn (ghoulkit_t *k, int limb)
+{
+	ghoulpiece_t	*p = &k->pieces[k->numpieces];
+	const char		*file = limb == LIMB_HEAD ? "g_neck_torn_anim2" : limb <= LIMB_ARM_R ? "g_arm_torn_anim1" : "g_bone_anim1";
+	const char		*own = limb == LIMB_HEAD ? "TO_GBOLT_CAP_CHEST_HEAD" : limb == LIMB_ARM_L ? "TO_GBOLT_CAP_CHEST_LBICEP" :
+		limb == LIMB_ARM_R ? "TO_GBOLT_CAP_CHEST_RBICEP" : "TO_GBOLT";
+
+	if (k->numpieces == GHOUL_PIECES)
+		return;
+	memset (p, 0, sizeof(*p));
+	p->host = k->stump[limb];
+	p->g = Ghoul_Load (va ("ghoul/enemy/bolt/%s.ghb", file));
+	p->own = p->g ? Ghoul_FindNode (p->g, own) : -1;
+	if (p->own < 0)
+		return;
+	p->scale = 1;
+	p->limb = limb;
+	p->torn = true;
+	k->numpieces++;
+}
+
 /*
 =================
 GhoulKit_OpenPerson
@@ -369,8 +414,14 @@ qboolean GhoulKit_OpenPerson (ghoulkit_t *k, const char *name)
 		head -= *text == '|';
 	read_looks (k, text);
 
+	add_skin (k, "C", "c_blood");
+	GhoulKit_Gore (k, woman);
+
 	if (!GhoulKit_PersonOff (name) && strlen (name) < MAX_QPATH)
 	{
+		kept[next_kept].can = k->can;
+		memcpy (kept[next_kept].stump, k->stump, sizeof(k->stump));
+		memcpy (kept[next_kept].end, k->end, sizeof(k->end));
 		strcpy (kept[next_kept].name, name);
 		memcpy (kept[next_kept].off, k->off, sizeof(k->off));
 		next_kept = (next_kept + 1) % KEPT_PEOPLE;
@@ -386,6 +437,11 @@ qboolean GhoulKit_OpenPerson (ghoulkit_t *k, const char *name)
 		else if (which & (1 << i++))
 			add_piece (k, word + 1, woman || strstr (path, "/ecto/") ? 1.125f : 1.14286f);
 	}
+	for (i=1 ; i<k->numpieces ; i++)
+		k->pieces[i].limb = piece_limb (k->pieces[0].g->nodes[k->pieces[i].host].name);
+	for (i=1 ; i<=LIMBS ; i++)
+		if (k->can & (1u << i))
+			add_torn (k, i);
 	return true;
 }
 

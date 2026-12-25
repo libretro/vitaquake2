@@ -719,12 +719,14 @@ static void R_AliasDrawGhoulPiece (const rghoul_t *r, int piece)
 	float			alpha = (refsoft_currententity->flags & RF_TRANSLUCENT) ? refsoft_currententity->alpha : 1.0f;
 	float			gun = (refsoft_currententity->flags & RF_WEAPONMODEL) ? R_GhoulGunScale (r_refsoft_newrefdef.fov_y) : 1.0f;
 
+	if (!R_GhoulAny (r, piece, refsoft_currententity->skinnum))
+		return;
 	VectorSubtract (r_refsoft_origin, refsoft_currententity->origin, delta);
 	viewer[0] = DotProduct (delta, s_alias_forward);
 	viewer[1] = -DotProduct (delta, s_alias_right);
 	viewer[2] = DotProduct (delta, s_alias_up);
 	frame = R_GhoulPose (r, piece, refsoft_currententity->frame, refsoft_currententity->oldframe,
-		refsoft_currententity->backlerp, viewer);
+		refsoft_currententity->backlerp, viewer, refsoft_currententity->skinnum);
 	R_GhoulScale (r, piece, refsoft_currententity->scale);
 	VectorSubtract (refsoft_currententity->oldorigin, refsoft_currententity->origin, delta);
 	move[0] = DotProduct (delta, s_alias_forward) * refsoft_currententity->backlerp;
@@ -764,7 +766,7 @@ static void R_AliasDrawGhoulPiece (const rghoul_t *r, int piece)
 
 		if (!R_GhoulSeen (r, piece, s->mesh, frame, refsoft_currententity->skinnum) || a < 0.05f)
 			continue;
-		image = R_GhoulImage (r, piece, s->material, frame, refsoft_currententity->skinnum);
+		image = R_GhoulImage (r, piece, s->mesh, s->material, frame, refsoft_currententity->skinnum);
 		if (image)
 		{
 			r_affinetridesc.pskin = image->pixels[0];

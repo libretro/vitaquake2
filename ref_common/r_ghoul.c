@@ -74,6 +74,20 @@ static int R_GhoulFaces (const char *texture, char (*names)[MAX_QPATH], int max)
 	return 3;
 }
 
+static int R_GhoulWounds (char (*names)[MAX_QPATH], int max)
+{
+	static const char	*kinds[3] = { "sing", "multi", "mass" };
+	int					i;
+
+	for (i=0 ; i<9 && i<max ; i++)
+	{
+		Com_sprintf (names[i], MAX_QPATH, "ghoul/comskin/gz_%s%i.tga", kinds[i/3], i%3 + 1);
+		if (ri.FS_LoadFile (names[i], NULL) < 0)
+			return i;
+	}
+	return i;
+}
+
 qboolean R_GhoulOpen (rghoul_t *r, const char *name)
 {
 	char		dir[MAX_QPATH], *slash;
@@ -104,6 +118,9 @@ qboolean R_GhoulOpen (rghoul_t *r, const char *name)
 				texture = r->kit.pieces[i].skin;
 			if (r->kit.person && !i && !Q_stricmp ((char *)g->mats[j].name, "F"))
 				r->count[m] = R_GhoulFaces (texture, r->names + r->numimages, RGHOUL_IMAGES - r->numimages);
+			/* (wounds: three of each of three kinds) */
+			if (r->kit.person && !i && !Q_stricmp ((char *)g->mats[j].name, "GZ"))
+				r->count[m] = R_GhoulWounds (r->names + r->numimages, RGHOUL_IMAGES - r->numimages);
 			if (!r->count[m] && texture[0])
 				r->count[m] = R_GhoulList (dir, texture, r->names + r->numimages, RGHOUL_IMAGES - r->numimages);
 			for (k=0 ; k<r->count[m] ; k++)
@@ -112,6 +129,11 @@ qboolean R_GhoulOpen (rghoul_t *r, const char *name)
 
 		GhoulKit_AddBox (&r->kit, i, r->mins, r->maxs);
 	}
+	/* (one picture: with holes in it if one of those that wear it has them) */
+	for (i=0 ; i<r->numimages ; i++)
+		for (j=0 ; j<i ; j++)
+			if (r->solid[i] != r->solid[j] && !strcmp (r->names[i], r->names[j]))
+				r->solid[i] = r->solid[j] = false;
 	return true;
 }
 
@@ -123,14 +145,19 @@ void R_GhoulKeep (const rghoul_t *r)
 		Ghoul_Load (r->kit.pieces[i].g->name);
 }
 
-struct image_s *R_GhoulImage (const rghoul_t *r, int piece, int material, int frame, int skin)
+struct image_s *R_GhoulImage (const rghoul_t *r, int piece, int mesh, int material, int frame, int skin)
 {
 	const ghoulmat_t	*m = &r->kit.pieces[piece].g->mats[material];
 	int					i;
 
 	/* (a person's number is of his face, and of what R_GhoulSeen knows) */
 	if (r->kit.person)
-		skin = piece || Q_stricmp ((char *)m->name, "F") ? 0 : skin >> 1;
+	{
+		i = piece ? 0 : GhoulKit_HowBad (&r->kit, mesh, skin);
+		skin = i ? (i - 1)*3 + mesh % 3 : piece || Q_stricmp ((char *)m->name, "F") ? 0 : (skin >> 1) & 3;
+	}
+	else
+		skin &= 255;
 	material += r->firstmat[piece];
 	if (material >= RGHOUL_MATERIALS || !r->count[material])
 		return NULL;
@@ -167,11 +194,20 @@ qboolean R_GhoulSeen (const rghoul_t *r, int piece, int mesh, int frame, int ski
 {
 	const ghoul_t	*g = r->kit.pieces[piece].g;
 
-	if (!piece && mesh < (int)sizeof(r->kit.off)*8 && (r->kit.off[mesh >> 3] & (1 << (mesh & 7))))
+	if (r->kit.person && !GhoulKit_Shown (&r->kit, piece, mesh, skin))
+		return false;
+	if (!r->kit.person && skin >> 8)
+		return !piece && mesh == (skin >> 8) - 1;
+	if (!r->kit.person && !piece && mesh < (int)sizeof(r->kit.off)*8 && (r->kit.off[mesh >> 3] & (1 << (mesh & 7))))
 		return false;
 	if (r->kit.person && (skin & PERSON_NOWEAPON) && !Q_strncasecmp (strrchr (g->name, '/'), "/w_", 3))
 		return false;
 	return Ghoul_Seen (g, &g->meshes[mesh], frame);
+}
+
+qboolean R_GhoulAny (const rghoul_t *r, int piece, int skin)
+{
+	return !piece || !r->kit.person || GhoulKit_Shown (&r->kit, piece, 0, skin);
 }
 
 /*
@@ -222,7 +258,22 @@ static void R_GhoulSprite (const ghoul_t *g, const ghoulsurf_t *s, int frame, co
 	}
 }
 
-int R_GhoulPose (const rghoul_t *r, int piece, int frame, int oldframe, float backlerp, const float *viewer)
+/* where a limb was cut off, in the model's space */
+static qboolean R_GhoulEnd (const rghoul_t *r, int limb, int frame, float *at)
+{
+	const ghoul_t	*g = r->kit.pieces[0].g;
+	float			m[4][3], n[4][3];
+	int				j;
+
+	if (limb > LIMBS || r->kit.end[limb] < 0 || !GhoulKit_Place (&r->kit, 0, frame, m))
+		return false;
+	Ghoul_NodeMatrix (g, &g->nodes[r->kit.end[limb]], frame, n);
+	for (j=0 ; j<3 ; j++)
+		at[j] = n[3][0]*m[0][j] + n[3][1]*m[1][j] + n[3][2]*m[2][j] + m[3][j];
+	return true;
+}
+
+int R_GhoulPose (const rghoul_t *r, int piece, int frame, int oldframe, float backlerp, const float *viewer, int skin)
 {
 	const ghoul_t	*g = r->kit.pieces[piece].g;
 	const ghoul_t	*first = r->kit.pieces[0].g;
@@ -253,6 +304,14 @@ int R_GhoulPose (const rghoul_t *r, int piece, int frame, int oldframe, float ba
 				now[i][j] += (old[i][j] - now[i][j])*backlerp;
 	}
 
+	/* (a limb by itself turns about where it was cut) */
+	if (r->kit.person && PERSON_ROOT (skin))
+	{
+		float	cut[3];
+
+		if (moved && R_GhoulEnd (r, PERSON_ROOT (skin), frame, cut))
+			VectorSubtract (now[3], cut, now[3]);
+	}
 	Ghoul_Corners (g, own, ownold, backlerp, r_ghoulxyz, r_ghoulnormal);
 	VectorCopy (viewer, eye);
 	if (moved)

@@ -397,6 +397,13 @@ linux() {
    effects "core on OpenGL" "$WORK/eft_gl.rgba"
    check "core on Vulkan: Soldier of Fortune's effects" "$WORK/host_vulkan" "$WORK/eft_vk.rgba" 200 plain "$CORE" "$WORK/sofeffect/base/pak0.pak"
    effects "core on Vulkan" "$WORK/eft_vk.rgba"
+   # (an arm that is shot off somebody, and what is under it)
+   python3 $T/make_pak.py "$WORK/sofarm" sofarm || fails=$((fails + 1))
+   check "core on OpenGL: an arm flies" env RHITEST_PAD=150:13:20 RHITEST_RENDERER=opengl "$WORK/host_gl" "$WORK/arm_gl.rgba" 170 "$CORE" "$WORK/sofarm/base/pak0.pak"
+   check "core on OpenGL: ...his stump is seen" colour "$WORK/arm_gl.rgba" 960 544 255 0 0 2500 3500
+   check "core on OpenGL: ...and the arm's own end" colour "$WORK/arm_gl.rgba" 960 544 0 0 255 3000 4500
+   check "core on Vulkan: an arm flies" env RHITEST_PAD=150:13:20 "$WORK/host_vulkan" "$WORK/arm_vk.rgba" 170 plain "$CORE" "$WORK/sofarm/base/pak0.pak"
+   check "core on Vulkan: ...as on OpenGL" same "$WORK/arm_gl.rgba" "$WORK/arm_vk.rgba" 960 544 1.0 0.01
    # (a page of Soldier of Fortune's menus, before and after the context is
    # lost)
    python3 $T/make_pak.py "$WORK/sofpage" sofpage || fails=$((fails + 1))
@@ -695,6 +702,30 @@ linux() {
       return 0
    }
    check "core in software: Soldier of Fortune's people: one is shot, one is missed, and one shoots" sof_people
+   # (what is shot off somebody: his head is gone, and red where it was;
+   # an arm flies, blue where it was on him; a grenade leaves nothing of him; and one of
+   # them throws one, which is heard)
+   for m in sofhead sofarm sofblown sofgren sofbreak; do python3 $T/make_pak.py "$WORK/$m" $m || fails=$((fails + 1)); done
+   sof_seen() { # sof_seen MODE PAD FRAMES R G B LEAST [MOST]...: so much of these colours is there
+      mode=$1 pad=$2 frames=$3; shift 3
+      rm -rf "$WORK/$mode/base/save"
+      RHITEST_PAD=$pad RHITEST_PICTURE="$WORK/seen.rgba" "$WORK/host_soft" "$CORE" "$WORK/$mode/base/pak0.pak" $frames 960x544 960 544 > "$WORK/log.txt" 2>&1 || { tail -5 "$WORK/log.txt"; return 1; }
+      while [ $# -ge 5 ]; do
+         colour "$WORK/seen.rgba" 960 544 $1 $2 $3 $4 $5 || return 1
+         shift 5
+      done
+   }
+   check "core in software: Soldier of Fortune's people: one with his head on" sof_seen sofhead 1:7:1 119 255 206 49 14000 16000 255 0 0 0 0
+   check "core in software: ...it is shot off him" sof_seen sofhead 150:13:20 300 255 206 49 0 0 255 0 0 2000 3500 96 152 96 90000 120000
+   check "core in software: ...an arm flies" sof_seen sofarm 150:13:20 170 255 206 49 6000 9000 0 0 255 800 2000 255 0 0 2000 3500
+   check "core in software: ...a grenade leaves nothing of him" sof_seen sofblown 120:7:4 420 96 152 96 0 100 255 206 49 0 0
+   check "core in software: ...one stands where none was thrown" sof_seen sofblown 1:7:1 420 96 152 96 20000 23000
+   check "core's sound: ...and one of them throws one" env RHITEST_AUDIO=1500 RHITEST_TONES=230:300 "$WORK/host_soft" "$CORE" "$WORK/sofgren/base/pak0.pak" 1000 320x240 320 240
+   check "core in software: a pane comes apart into pieces that fly" sof_seen sofbreak 120:13:40 156 0 255 255 10000 20000
+   check "core in software: ...and is whole till then" sof_seen sofbreak 1:7:1 156 0 255 255 0 0
+   for of in "ghoul/enemy/meso/meso.ghb sofarm" "ghoul/objects/generic/chunks_glass/glass_med.ghb sofbreak"; do
+      check "core in software: damaged ${of% *} is survived" damaged "$WORK/host_soft" ${of% *} 40 ${of#* } base
+   done
    # (a scene that is saved and loaded in the middle: every line of it is
    # said once, its picture is up, the man goes from corner to corner, and
    # the next level is there when he has; and one beside it is cut short)
@@ -1019,6 +1050,9 @@ linux() {
       # a picture's names is looked for once)
       check "core in software: ...nor in one of Soldier of Fortune's, shooting" env RHITEST_PAD=120:13:150 LD_PRELOAD="$WORK/alloc_count.so" "$WORK/host_soft" "$CORE" "$WORK/sof/base/pak0.pak" 300 960x544 960 544
       check "core in software: ...nor when somebody is shot there" env RHITEST_PAD=250:13:150 LD_PRELOAD="$WORK/alloc_count.so" "$WORK/host_soft" "$CORE" "$WORK/sofman/base/pak0.pak" 330 960x544 960 544
+      check "core in software: ...nor when an arm is shot off" env RHITEST_PAD=150:13:150 LD_PRELOAD="$WORK/alloc_count.so" "$WORK/host_soft" "$CORE" "$WORK/sofarm/base/pak0.pak" 330 960x544 960 544
+      check "core in software: ...nor when a grenade goes off by somebody" env RHITEST_PAD=120:7:4 LD_PRELOAD="$WORK/alloc_count.so" "$WORK/host_soft" "$CORE" "$WORK/sofblown/base/pak0.pak" 420 960x544 960 544
+      check "core in software: ...nor when a pane comes apart" env RHITEST_PAD=120:13:40 LD_PRELOAD="$WORK/alloc_count.so" "$WORK/host_soft" "$CORE" "$WORK/sofbreak/base/pak0.pak" 260 960x544 960 544
       # (one that is no .m8 was looked for as one each time it was drawn)
       rm -rf "$WORK/sofscene/base/save"
       check "core in software: ...nor when a picture of theirs is up in a scene" env LD_PRELOAD="$WORK/alloc_count.so" "$WORK/host_soft" "$CORE" "$WORK/sofscene/base/pak0.pak" 400 960x544 960 544

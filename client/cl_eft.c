@@ -1805,6 +1805,8 @@ void CL_ParseImpact (void)
 		else
 		{
 			fx->quiet[k] = fx->now + 0.3;
+			if (k == DOES_GLASS)
+				CL_GlassShards (at, normal);
 			if (k != DOES_GLASS && k != DOES_COMPUTER)
 				FX_Start (fx->does[DOES_SPARK], at, normal);
 		}

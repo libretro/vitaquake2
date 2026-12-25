@@ -11,8 +11,13 @@
  * may be left out) the one its first piece is taken from instead. Under
  * ghoul/enemy the kit is somebody of ghoulpeople.c's. */
 
-#define GHOUL_PIECES	10
+#define GHOUL_PIECES	20
 #define GHOUL_SKINS		12
+#define GHOUL_PARTS		512		/* meshes of the first piece that are told apart */
+
+/* what somebody may lose */
+enum { LIMB_HEAD = 1, LIMB_ARM_L, LIMB_ARM_R, LIMB_FOREARM_L, LIMB_FOREARM_R, LIMB_LEG_L, LIMB_LEG_R, LIMB_CALF_L, LIMB_CALF_R };
+#define LIMBS			9
 
 typedef struct
 {
@@ -21,6 +26,8 @@ typedef struct
 								 * nodes of either; -1: as it is */
 	float		scale;
 	char		skin[GHOUL_NAME];	/* its picture, if not its own */
+	int			limb;			/* (a person's) it is on, or 0 */
+	qboolean	torn;			/* it is what is seen when that is gone */
 } ghoulpiece_t;
 
 typedef struct
@@ -33,9 +40,13 @@ typedef struct
 								 * off, and looks the same larger and further */
 	char		skins[GHOUL_SKINS][2][GHOUL_NAME];	/* a material and its picture */
 	int			numskins;
-	byte		off[64];		/* the first piece's meshes that are not there */
+	byte		off[GHOUL_PARTS/8];	/* the first piece's meshes that are not there */
 	qboolean	person;
 	int			ground;			/* the node that is on the ground, or -1 */
+	/* (ghoulgore.c) */
+	byte		part[GHOUL_PARTS];	/* what a mesh is of a person */
+	unsigned	can;			/* 1 << limb: he may lose it */
+	short		stump[LIMBS + 1], end[LIMBS + 1];	/* nodes where it is cut: his, its own */
 } ghoulkit_t;
 
 extern float	ghoul_xyz[GHOUL_MAX_CORNERS][3];
@@ -60,6 +71,25 @@ const byte *GhoulKit_PersonOff (const char *name);		/* of one opened before, or 
 #define PERSON_NOWEAPON	1
 #define PERSON_DEAD		2		/* the face's */
 #define PERSON_PAIN		4
+/* then a bit for each limb that is gone; the limb that is all there is of
+ * him; and how bad he is hurt in ten places: 0 to 3, the arms and legs but
+ * whether */
+#define PERSON_LOST(limb)	(1u << ((limb) + 2))
+#define PERSON_LOSS			0xff8u	/* any */
+#define PERSON_ROOT_SHIFT	12
+#define PERSON_ROOT(skin)	(((unsigned)(skin) >> PERSON_ROOT_SHIFT) & 15)
+enum { WOUND_HEAD_F, WOUND_HEAD_B, WOUND_CHEST_F, WOUND_CHEST_B, WOUND_GUT_F, WOUND_GUT_B,
+	WOUND_ARM_L, WOUND_ARM_R, WOUND_LEG_L, WOUND_LEG_R, WOUNDS };
+#define PERSON_WOUND_SHIFT(w)	(16 + ((w) < WOUND_ARM_L ? (w)*2 : 6 + (w)))
+#define PERSON_WOUND(skin, w)	((w) < WOUND_ARM_L ? ((unsigned)(skin) >> PERSON_WOUND_SHIFT (w)) & 3 : \
+								(((unsigned)(skin) >> PERSON_WOUND_SHIFT (w)) & 1)*2)
+
+void	GhoulKit_Gore (ghoulkit_t *k, qboolean woman);
+qboolean GhoulKit_Shown (const ghoulkit_t *k, int piece, int mesh, unsigned skin);
+int		GhoulKit_HowBad (const ghoulkit_t *k, int mesh, unsigned skin);
+int		GhoulKit_LimbOf (const char *mesh);
+qboolean GhoulKit_Has (unsigned skin, const char *mesh);
+int		GhoulKit_PersonCut (const char *name, int limb, qboolean own);
 
 /* the room a piece takes in the model's space, added to a box */
 void	GhoulKit_AddBox (const ghoulkit_t *k, int piece, float *mins, float *maxs);

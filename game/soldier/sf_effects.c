@@ -107,6 +107,79 @@ SF_EffectOn(int effect, edict_t *who)
 	gi.multicast(who->s.origin, MULTICAST_PVS);
 }
 
+/* Something is in pieces: around a place, away from it or that way. */
+void
+SF_Chunks(vec3_t at, vec3_t dir, int count, int size, int kind, int surface, const vec3_t room)
+{
+	int i;
+
+	gi.WriteByte(svc_temp_entity);
+	gi.WriteByte(TE_SF_CHUNKS);
+	gi.WritePosition(at);
+	gi.WriteDir(dir);
+	gi.WriteByte(count);
+	gi.WriteByte(size);
+	gi.WriteByte(kind);
+	gi.WriteByte((surface < 0) ? 0 : surface);
+
+	for (i = 0; i < 3; i++)
+	{
+		gi.WriteByte((room[i] > 255) ? 255 : (int)room[i]);
+	}
+
+	/* (the middle of what is set into a wall may see nobody) */
+	gi.multicast(at, (gi.pointcontents(at) & CONTENTS_SOLID) ? MULTICAST_ALL : MULTICAST_PVS);
+}
+
+/* the middle of an entity; of one with a brush model, turned as that is */
+void
+SF_Middle(edict_t *ent, vec3_t at)
+{
+	vec3_t v, forward, right, up;
+
+	VectorMA(ent->mins, 0.5f, ent->size, v);
+	VectorCopy(ent->s.origin, at);
+
+	if (ent->solid != SOLID_BSP)
+	{
+		VectorAdd(at, v, at);
+		return;
+	}
+
+	AngleVectors(ent->s.angles, forward, right, up);
+	VectorMA(at, v[0], forward, at);
+	VectorMA(at, -v[1], right, at);
+	VectorMA(at, v[2], up, at);
+}
+
+/* ...that was an entity (no count: as many as it is large) */
+void
+SF_ChunksOf(edict_t *ent, vec3_t dir, int count, int size, int kind, int surface)
+{
+	float room = ent->size[0] * ent->size[1] * ent->size[2];
+	vec3_t at, half;
+
+	if (kind <= 0)
+	{
+		return;
+	}
+
+	if (!count)
+	{
+		count = (int)(((room > 200000) ? 200000 : room) / 9000 + 2);
+		count = (count < 10) ? 10 : (count > 20) ? 20 : count;
+	}
+
+	if (!size)
+	{
+		size = (room > 250000) ? 3 : (room > 40000) ? 2 : 1;
+	}
+
+	SF_Middle(ent, at);
+	VectorScale(ent->size, 0.5f, half);
+	SF_Chunks(at, dir, count, size, kind, surface, half);
+}
+
 /* a shot goes into what is not somebody */
 void
 SF_Impact(trace_t *tr, vec3_t dir, int damage)
@@ -195,6 +268,7 @@ SF_PrecacheEffects(void)
 	SF_EffectIndex("gore/bloodcloud_s");
 	SF_EffectIndex("gore/bloodpool");
 	SF_EffectIndex("armorhit");
+	SF_PrecacheGore();
 	SF_EffectIndex("weapons/world/rocketexplode");
 	SF_EffectIndex("weapons/world/rockettrail_p");
 	SF_EffectIndex("weapons/world/rockettrail2");

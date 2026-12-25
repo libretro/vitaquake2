@@ -20,6 +20,123 @@ typedef struct
 	float size; /* (0: as it is) */
 } sf_prop_t;
 
+/* what breaks: after how much, what it sounds like and is in pieces of, how
+ * many (0: by how large it is) and how large ones */
+typedef struct
+{
+	const char *classname;
+	short health;
+	byte surface, kind, count, size;
+} sf_break_t;
+
+static const sf_break_t sf_breaks[] = {
+	{ "misc_bosnia_searchlight", 1000, 28, 9, 0, 0 },
+	{ "misc_castle_armor", 500, 28, 9, 0, 0 },
+	{ "misc_castle_bust", 1000, 18, 16, 0, 0 },
+	{ "misc_castle_cannon", 1000, 28, 9, 0, 0 },
+	{ "misc_castle_chair", 500, 15, 18, 0, 0 },
+	{ "misc_castle_chair_big", 500, 15, 18, 0, 0 },
+	{ "misc_castle_globe", 1000, 0, 25, 0, 0 },
+	{ "misc_castle_hedge", 500, 15, 18, 25, 1 },
+	{ "misc_castle_tree", 1000, 15, 18, 35, 2 },
+	{ "misc_generic_barbwire_coil", 500, 28, 0, 15, 1 },
+	{ "misc_generic_barrel_burning", 260, 28, 9, 0, 2 },
+	{ "misc_generic_barrel_chemical", 260, 28, 9, 0, 0 },
+	{ "misc_generic_bench", 250, 14, 17, 10, 2 },
+	{ "misc_generic_bookshelf", 500, 14, 17, 0, 3 },
+	{ "misc_generic_broom", 60, 14, 17, 0, 1 },
+	{ "misc_generic_bunk", 500, 28, 8, 0, 2 },
+	{ "misc_generic_car_american", 2000, 28, 8, 0, 1 },
+	{ "misc_generic_car_european", 2000, 28, 8, 0, 1 },
+	{ "misc_generic_car_honda", 2000, 28, 8, 0, 1 },
+	{ "misc_generic_car_sports", 2000, 28, 8, 0, 1 },
+	{ "misc_generic_cart", 1000, 28, 8, 0, 1 },
+	{ "misc_generic_cash_register", 500, 28, 8, 0, 1 },
+	{ "misc_generic_chair_legs", 400, 28, 8, 0, 1 },
+	{ "misc_generic_chair_office", 600, 28, 11, 0, 1 },
+	{ "misc_generic_chunks_brick", 50, 20, 2, 0, 1 },
+	{ "misc_generic_comp_keyboard", 100, 28, 25, 0, 1 },
+	{ "misc_generic_comp_monitor", 250, 38, 25, 0, 1 },
+	{ "misc_generic_comp_monitor2", 250, 38, 25, 0, 1 },
+	{ "misc_generic_crate_fish", 500, 14, 17, 0, 1 },
+	{ "misc_generic_desk_phone", 50, 28, 25, 0, 1 },
+	{ "misc_generic_fan_big", 500, 28, 11, 0, 1 },
+	{ "misc_generic_faucet", 150, 28, 11, 0, 1 },
+	{ "misc_generic_fire_extinguisher", 150, 28, 9, 0, 1 },
+	{ "misc_generic_fire_hydrant", 500, 28, 9, 0, 1 },
+	{ "misc_generic_fish", 150, 35, 32, 0, 1 },
+	{ "misc_generic_fish_dead", 150, 35, 32, 0, 1 },
+	{ "misc_generic_flag_pole", 500, 28, 9, 0, 1 },
+	{ "misc_generic_forklift", 2000, 28, 9, 0, 1 },
+	{ "misc_generic_garbage_bag", 100, 0, 25, 0, 1 },
+	{ "misc_generic_heap", 200, 0, 17, 0, 1 },
+	{ "misc_generic_orange_cone", 500, 21, 31, 5, 2 },
+	{ "misc_generic_palette_jack", 1000, 28, 11, 15, 1 },
+	{ "misc_generic_paper_blowing", 25, 0, 0, 0, 1 },
+	{ "misc_generic_phone_booth", 1000, 28, 11, 0, 1 },
+	{ "misc_generic_pillow", 100, 21, 31, 4, 1 },
+	{ "misc_generic_plant_potted", 200, 0, 11, 0, 1 },
+	{ "misc_generic_plant_tall", 200, 0, 0, 0, 1 },
+	{ "misc_generic_radar_dish", 5000, 28, 9, 0, 1 },
+	{ "misc_generic_radio", 100, 28, 9, 0, 1 },
+	{ "misc_generic_security_camera", 200, 28, 9, 10, 1 },
+	{ "misc_generic_shovel", 200, 28, 9, 0, 1 },
+	{ "misc_generic_shrub", 200, 0, 0, 0, 1 },
+	{ "misc_generic_sink", 200, 17, 15, 0, 1 },
+	{ "misc_generic_sofa", 2000, 0, 0, 0, 1 },
+	{ "misc_generic_sofa_chair", 1000, 0, 0, 0, 1 },
+	{ "misc_generic_speaker", 100, 28, 9, 0, 1 },
+	{ "misc_generic_sword", 150, 28, 9, 0, 1 },
+	{ "misc_generic_sword_large", 150, 28, 9, 0, 1 },
+	{ "misc_tokyo_samurai_suit", 1000, 28, 10, 10, 2 },
+	{ "misc_tokyo_samurai_suit_small", 1000, 28, 10, 10, 1 },
+	{ "misc_generic_table1", 400, 14, 17, 0, 1 },
+	{ "misc_generic_table2", 1000, 28, 9, 0, 1 },
+	{ "misc_generic_table_round", 400, 14, 17, 0, 1 },
+	{ "misc_generic_tank_gas", 8, 28, 9, 0, 3 },
+	{ "misc_generic_tank_propane", 8, 28, 9, 0, 0 },
+	{ "misc_generic_toilet", 200, 21, 31, 0, 2 },
+	{ "misc_generic_trash_ashtray", 100, 28, 9, 0, 1 },
+	{ "misc_generic_trashcan_barrel", 200, 28, 9, 0, 1 },
+	{ "misc_generic_tv_ceiling", 300, 28, 9, 0, 0 },
+	{ "misc_generic_tv_wall", 300, 28, 9, 0, 0 },
+	{ "misc_generic_urinal", 200, 21, 31, 0, 1 },
+	{ "misc_generic_urinal_cake", 100, 21, 15, 0, 4 },
+	{ "misc_generic_urn", 25, 37, 23, 20, 1 },
+	{ "misc_generic_waste_basket_wire", 150, 28, 9, 0, 1 },
+	{ "misc_generic_wet_floor_sign", 150, 0, 0, 0, 1 },
+	{ "misc_iraq_basket", 50, 15, 18, 0, 0 },
+	{ "misc_iraq_cart_camel", 300, 15, 18, 0, 0 },
+	{ "misc_iraq_fruit_melon", 50, 27, 0, 0, 0 },
+	{ "misc_iraq_fruit_orange", 50, 12, 0, 0, 0 },
+	{ "misc_iraq_fruit_stand", 125, 15, 18, 0, 0 },
+	{ "misc_iraq_partition", 400, 0, 0, 0, 0 },
+	{ "misc_iraq_pottery", 25, 4, 0, 0, 0 },
+	{ "misc_iraq_tree_palm", 1000, 15, 18, 0, 0 },
+	{ "misc_newyork_burned_car", 10000, 28, 10, 20, 1 },
+	{ "misc_newyork_gumball", 1000, 28, 11, 10, 1 },
+	{ "misc_newyork_trashcan", 300, 28, 10, 10, 1 },
+	{ "misc_siberia_carton3", 10000, 28, 9, 10, 1 },
+	{ "misc_siberia_flag", 500, 0, 0, 0, 0 },
+	{ "misc_siberia_searchlight", 10000, 28, 9, 10, 1 },
+	{ "misc_siberia_snowcat", 10000, 28, 9, 20, 1 },
+	{ "misc_tokyo_bowl", 100, 14, 17, 6, 1 },
+	{ "misc_tokyo_fan", 50, 14, 14, 13, 4 },
+	{ "misc_tokyo_gong", 1000, 28, 11, 10, 1 },
+	{ "misc_tokyo_plant_bonsai", 100, 14, 17, 10, 1 },
+	{ "misc_tokyo_samurai_suit_small", 1000, 28, 10, 10, 1 },
+	{ "misc_tokyo_shoe", 100, 14, 17, 4, 1 },
+	{ "misc_tokyo_stone_light", 1000, 17, 15, 10, 1 },
+	{ "misc_uganda_chainsaw", 500, 28, 9, 10, 1 },
+	{ "misc_uganda_cow_head", 100, 27, 0, 0, 0 },
+	{ "misc_uganda_gore_pile", 300, 27, 0, 0, 0 },
+	{ "misc_uganda_gutted_cow", 1000, 27, 32, 20, 1 },
+	{ "misc_uganda_hook", 1000, 28, 9, 10, 1 },
+	{ "misc_uganda_rocket_core", 500, 28, 9, 11, 1 },
+	{ "misc_uganda_rocket_engine", 500, 28, 9, 20, 1 },
+	{ "misc_uganda_side_o_beef", 500, 27, 32, 14, 1 }
+};
+
 static const sf_prop_t sf_props[] = {
 	{ "light_generic_alley_wall", "ghoul/objects/light/alley_wall/light.ghb" },
 	{ "light_generic_caged", "ghoul/objects/light/caged/caged.ghb" },
@@ -259,6 +376,93 @@ SF_Resize(edict_t *ent, float size)
 	ent->s.modelindex2 = (int)(size * 32 + 0.5f);
 }
 
+void
+SF_PropDie(edict_t *self, edict_t *inflictor, edict_t *attacker, int damage, vec3_t point)
+{
+	const sf_break_t *b = NULL;
+	vec3_t dir, up = { 0, 0, 1 };
+	int i, blast = 0;
+	float radius = 0;
+
+	self->takedamage = DAMAGE_NO;
+
+	for (i = 0; i < (int)(sizeof(sf_breaks) / sizeof(sf_breaks[0])); i++)
+	{
+		if (!strcmp(sf_breaks[i].classname, self->classname))
+		{
+			b = &sf_breaks[i];
+		}
+	}
+
+	VectorSubtract(attacker->s.origin, self->s.origin, dir);
+	VectorNormalize(dir);
+
+	if (b)
+	{
+		SF_ChunksOf(self, dir, b->count, b->size, b->kind, b->surface);
+	}
+
+	/* (one that has gas in it, or worse) */
+	if (!strcmp(self->classname, "misc_generic_barrel_chemical") && (self->spawnflags & 4))
+	{
+		blast = 350;
+		radius = 128;
+	}
+	else if (!strncmp(self->classname, "misc_generic_tank_", 18))
+	{
+		blast = 100;
+		radius = 100;
+	}
+
+	if (blast)
+	{
+		SF_Effect(SF_EffectIndex("weapons/world/airexplode"), self->s.origin, up, NULL);
+		SF_Noise(self->s.origin);
+		SF_Blast(self, attacker, self, self->s.origin, (float)blast, 0, radius, MOD_BARREL);
+	}
+
+	G_UseTargets(self, attacker);
+
+	if (self->inuse)
+	{
+		G_FreeEdict(self);
+	}
+}
+
+/* (1: it does not, but for a few that only then do) */
+static void
+SF_CanBreak(edict_t *ent)
+{
+	qboolean only = !strcmp(ent->classname, "misc_generic_barbwire_coil") || !strcmp(ent->classname, "misc_generic_barrel_burning");
+	int i;
+
+	for (i = 0; i < (int)(sizeof(sf_breaks) / sizeof(sf_breaks[0])); i++)
+	{
+		if (strcmp(sf_breaks[i].classname, ent->classname) || (((ent->spawnflags & 1) != 0) != only))
+		{
+			continue;
+		}
+
+		if (!ent->health)
+		{
+			ent->health = sf_breaks[i].health;
+
+			if (!strcmp(ent->classname, "misc_generic_barrel_chemical") && (ent->spawnflags & 4))
+			{
+				ent->health = 1;
+			}
+		}
+
+		ent->takedamage = DAMAGE_YES;
+		ent->die = SF_PropDie;
+
+		if (!strncmp(ent->classname, "misc_generic_tank_", 18) || !strcmp(ent->classname, "misc_generic_barrel_chemical"))
+		{
+			SF_EffectIndex("weapons/world/airexplode");
+		}
+	}
+}
+
 qboolean
 SF_SpawnProp(edict_t *ent)
 {
@@ -321,6 +525,7 @@ SF_SpawnProp(edict_t *ent)
 		ent->use = SF_ShowUse;
 	}
 
+	SF_CanBreak(ent);
 	gi.linkentity(ent);
 	return true;
 }
