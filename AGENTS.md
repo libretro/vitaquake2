@@ -239,8 +239,9 @@ read as changed from the moment they are made).
 Textures do not each get memory of their own from the driver: Vulkan
 places them in blocks of device memory and Direct3D 12 in heaps
 (`pool_take`, `pool_give`, 16 MB each), where a level made hundreds of
-allocations. What a texture leaves is kept by its size for the next of
-that size. Render targets keep their own.
+allocations. What a texture leaves joins the free places beside it and
+goes to whatever fits (`ref_gl/rhi/rhi_pool.h`, `tools/rhitest/pool.c`).
+Render targets keep their own.
 
 A change of level writes the level left and the server's and game's
 state, and brings the autosave slot up to date with those four files

@@ -331,6 +331,8 @@ games() { # games NAME HOST...: every game module in the core starts, saves and 
 
 linux() {
    CORE=${CORE_SO:-$ROOT/vitaquake2_libretro.so}
+   cc -std=c89 -pedantic -Wall -Wextra -Werror -Wno-long-long -O1 $INC $T/pool.c -o "$WORK/pool" || { fails=$((fails + 1)); return; }
+   check "textures' places in the GPU's memory" "$WORK/pool"
    references || { echo "FAIL  linux: OpenGL's pictures could not be made (libOSMesa?)"; fails=$((fails + 1)); return; }
    cc -O1 -Wall -D__LIBRETRO__ -DHAVE_VULKAN $INC $T/host_vulkan.c $T/scene.c $T/qgl_defs.c ref_gl/rhi/rhi_qgl.c \
       ref_gl/rhi/rhi_vulkan.c -o "$WORK/host_vulkan" -ldl -lm || { fails=$((fails + 1)); return; }

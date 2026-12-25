@@ -21,6 +21,7 @@
 #include <string.h>
 
 #include "rhi.h"
+#include "rhi_pool.h"
 
 #define COBJMACROS
 #define CINTERFACE
@@ -55,27 +56,9 @@ typedef struct d3d12_texture
    UINT64 offset, size;
 } d3d12_texture;
 
-/* Textures' memory: heaps that textures are placed in, where each was a
- * committed resource with a heap of its own - hundreds of them for a
- * level. A level's textures are of a few sizes, so what one leaves is
- * kept by size for the next of that size; a heap with nothing left in it
- * starts over. */
-#define POOL_BLOCK  ((UINT64)16 << 20)
-#define POOL_BLOCKS 64
-#define POOL_HOLES  1024
-
-typedef struct
-{
-   ID3D12Heap *heap;
-   unsigned live;
-   UINT64 used;
-} d3d12_block;
-
-typedef struct
-{
-   unsigned block;
-   UINT64 offset, size;
-} d3d12_hole;
+/* Textures' memory: heaps that textures are placed in (rhi_pool.h), where
+ * each was a committed resource with a heap of its own - hundreds of them
+ * for a level. */
 
 typedef struct d3d12_staging
 {
@@ -143,9 +126,8 @@ static struct
    UINT64 fence_value;
    HANDLE fence_event;
    d3d12_texture textures[RHI_MAX_TEXTURES];
-   d3d12_block blocks[POOL_BLOCKS];
-   d3d12_hole holes[POOL_HOLES];
-   unsigned hole_count;
+   ID3D12Heap *heaps[RHI_POOL_BLOCKS];
+   rhi_pool pool;
    d3d12_slot slots[MAX_SYNC];
    d3d12_target targets[MAX_SYNC];
    /* the level's geometry, and what it is written in on its way there */
@@ -297,82 +279,42 @@ typedef struct device_slots
    heap_slot_fn slot[26];
 } device_slots;
 
-/* A place of @size at @alignment in the heaps: a hole of that size, the
- * end of a heap with room, or a new heap. */
+/* A place of @size at @alignment in the heaps, or in a new one */
 static bool pool_take(UINT64 size, UINT64 alignment, unsigned *block, UINT64 *offset)
 {
-   unsigned i;
-   if (!size || size > POOL_BLOCK / 4 || !alignment)
+   unsigned i, at;
+   uint64_t place;
+   if (!size || size > RHI_POOL_BLOCK / 4 || !alignment)
       return false;
-   for (i = 0; i < dx.hole_count; i++)
+   if (!rhi_pool_take(&dx.pool, ~(uint64_t)0, size, alignment, &at, &place))
    {
-      const d3d12_hole *h = &dx.holes[i];
-      if (h->size == size && !(h->offset % alignment))
+      D3D12_HEAP_DESC desc;
+      for (i = 0; i < RHI_POOL_BLOCKS && dx.heaps[i]; i++)
+         ;
+      if (i == RHI_POOL_BLOCKS)
+         return false;
+      memset(&desc, 0, sizeof(desc));
+      desc.SizeInBytes = RHI_POOL_BLOCK;
+      heap_properties(&desc.Properties, D3D12_HEAP_TYPE_DEFAULT);
+      desc.Alignment = D3D12_DEFAULT_RESOURCE_PLACEMENT_ALIGNMENT;
+      desc.Flags = D3D12_HEAP_FLAG_ALLOW_ONLY_NON_RT_DS_TEXTURES;
+      if (FAILED(ID3D12Device_CreateHeap(dx.device, &desc, &IID_ID3D12Heap, (void **)&dx.heaps[i])))
       {
-         *block = h->block + 1;
-         *offset = h->offset;
-         dx.blocks[h->block].live++;
-         dx.holes[i] = dx.holes[--dx.hole_count];
-         return true;
+         dx.heaps[i] = NULL;
+         return false;
       }
+      rhi_pool_add(&dx.pool, i);
+      if (!rhi_pool_take(&dx.pool, ~(uint64_t)0, size, alignment, &at, &place))
+         return false;
    }
-   for (i = 0; i < POOL_BLOCKS; i++)
-   {
-      d3d12_block *b = &dx.blocks[i];
-      UINT64 at;
-      if (!b->heap)
-      {
-         D3D12_HEAP_DESC desc;
-         memset(&desc, 0, sizeof(desc));
-         desc.SizeInBytes = POOL_BLOCK;
-         heap_properties(&desc.Properties, D3D12_HEAP_TYPE_DEFAULT);
-         desc.Alignment = D3D12_DEFAULT_RESOURCE_PLACEMENT_ALIGNMENT;
-         desc.Flags = D3D12_HEAP_FLAG_ALLOW_ONLY_NON_RT_DS_TEXTURES;
-         if (FAILED(ID3D12Device_CreateHeap(dx.device, &desc, &IID_ID3D12Heap, (void **)&b->heap)))
-         {
-            b->heap = NULL;
-            return false;
-         }
-         b->used = 0;
-         b->live = 0;
-      }
-      at = (b->used + alignment - 1) / alignment * alignment;
-      if (at + size > POOL_BLOCK)
-         continue;
-      b->used = at + size;
-      b->live++;
-      *block = i + 1;
-      *offset = at;
-      return true;
-   }
-   return false;
+   *block = at + 1;
+   *offset = place;
+   return true;
 }
 
 static void pool_give(unsigned block, UINT64 offset, UINT64 size)
 {
-   d3d12_block *b = &dx.blocks[block - 1];
-   unsigned i;
-   if (b->live && --b->live)
-   {
-      /* (a list that is full forgets the place until its heap empties) */
-      if (dx.hole_count < POOL_HOLES)
-      {
-         d3d12_hole *h = &dx.holes[dx.hole_count++];
-         h->block = block - 1;
-         h->offset = offset;
-         h->size = size;
-      }
-      return;
-   }
-   /* the heap's last: it starts over */
-   b->used = 0;
-   for (i = 0; i < dx.hole_count; )
-   {
-      if (dx.holes[i].block == block - 1)
-         dx.holes[i] = dx.holes[--dx.hole_count];
-      else
-         i++;
-   }
+   rhi_pool_give(&dx.pool, block - 1, offset, size);
 }
 
 /* A texture to draw with: placed in the heaps when it fits them, a
@@ -395,7 +337,7 @@ static bool texture_make(d3d12_texture *t, unsigned width, unsigned height, unsi
    if (info.SizeInBytes != ~(UINT64)0 && pool_take(info.SizeInBytes, info.Alignment, &t->block, &t->offset))
    {
       t->size = info.SizeInBytes;
-      if (SUCCEEDED(ID3D12Device_CreatePlacedResource(dx.device, dx.blocks[t->block - 1].heap, t->offset, &desc,
+      if (SUCCEEDED(ID3D12Device_CreatePlacedResource(dx.device, dx.heaps[t->block - 1], t->offset, &desc,
                   D3D12_RESOURCE_STATE_COPY_DEST, NULL, &IID_ID3D12Resource, (void **)&t->resource)))
          return true;
       t->resource = NULL;
@@ -1079,8 +1021,8 @@ static void d3d12_destroy(void)
       RELEASE(dx.orphans[i].resource);
    free(dx.orphans);
    /* (the heaps after everything placed in them) */
-   for (i = 0; i < POOL_BLOCKS; i++)
-      RELEASE(dx.blocks[i].heap);
+   for (i = 0; i < RHI_POOL_BLOCKS; i++)
+      RELEASE(dx.heaps[i]);
    free(dx.srv_free);
    RELEASE(dx.fixed);
    buffer_free(&dx.fixed_staging);

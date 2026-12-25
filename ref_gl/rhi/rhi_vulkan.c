@@ -22,6 +22,7 @@
 #include <libretro_vulkan.h>
 
 #include "rhi.h"
+#include "rhi_pool.h"
 #include "shaders/q2_spv.inc"
 
 #define MAX_SYNC 8
@@ -74,28 +75,14 @@ typedef struct vk_image
    VkDeviceSize offset, size;
 } vk_image;
 
-/* Textures' memory: blocks of device memory that textures are placed in,
- * where each had an allocation of its own - hundreds of calls into the
- * driver for a level, and a count drivers cap. A level's textures are of
- * a few sizes, so what one leaves is kept by size for the next of that
- * size; a block with nothing left in it starts over. */
-#define POOL_BLOCK  ((VkDeviceSize)16 << 20)
-#define POOL_BLOCKS 64
-#define POOL_HOLES  1024
-
+/* Textures' memory: blocks of device memory that textures are placed in
+ * (rhi_pool.h), where each had an allocation of its own - hundreds of calls
+ * into the driver for a level, and a count drivers cap. */
 typedef struct
 {
    VkDeviceMemory memory;
    unsigned type;
-   unsigned live;
-   VkDeviceSize used;
 } vk_block;
-
-typedef struct
-{
-   unsigned block;
-   VkDeviceSize offset, size;
-} vk_hole;
 
 typedef struct vk_texture
 {
@@ -167,9 +154,8 @@ static struct
    VkSampler samplers[RHI_SAMPLER_COUNT];
    VkDescriptorSet sampler_sets[RHI_SAMPLER_COUNT];
    vk_texture textures[RHI_MAX_TEXTURES];
-   vk_block blocks[POOL_BLOCKS];
-   vk_hole holes[POOL_HOLES];
-   unsigned hole_count;
+   vk_block blocks[RHI_POOL_BLOCKS];
+   rhi_pool pool;
    vk_sync sync[MAX_SYNC];
    vk_target targets[MAX_SYNC];
    /* the level's geometry, and what it is written in on its way there */
@@ -244,105 +230,65 @@ static void buffer_free(vk_buffer *b)
    memset(b, 0, sizeof(*b));
 }
 
-/* A place for @req in the blocks: a hole of its size, the end of a block
- * with room, or a new block. */
+/* A place for @req in the blocks, or in a new one */
 static bool pool_take(const VkMemoryRequirements *req, vk_image *im)
 {
-   unsigned i, type = ~0u, pass;
-   if (req->size > POOL_BLOCK / 4 || !req->alignment)
+   unsigned i, type = ~0u, pass, block, room = RHI_POOL_BLOCKS;
+   uint64_t fit = 0, offset;
+   if (req->size > RHI_POOL_BLOCK / 4 || !req->alignment)
       return false;
-   for (i = 0; i < vk.hole_count; i++)
-   {
-      const vk_hole *h = &vk.holes[i];
-      if (h->size == req->size && !(h->offset % req->alignment)
-            && (req->memoryTypeBits & (1u << vk.blocks[h->block].type)))
+   for (i = 0; i < RHI_POOL_BLOCKS; i++)
+      if (vk.blocks[i].memory)
       {
-         im->block = h->block + 1;
-         im->offset = h->offset;
-         im->size = h->size;
-         vk.holes[i] = vk.holes[--vk.hole_count];
-         vk.blocks[im->block - 1].live++;
-         return true;
+         if (req->memoryTypeBits & (1u << vk.blocks[i].type))
+            fit |= (uint64_t)1 << i;
       }
-   }
-   /* (the memory an image would be given by itself: on the device if any) */
-   for (pass = 0; pass < 2 && type == ~0u; pass++)
-      for (i = 0; i < vk.memory.memoryTypeCount && type == ~0u; i++)
-         if ((req->memoryTypeBits & (1u << i)) && (pass
-                  || (vk.memory.memoryTypes[i].propertyFlags & VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT)))
-            type = i;
-   if (type == ~0u)
-      return false;
-   for (i = 0; i < POOL_BLOCKS; i++)
+      else if (room == RHI_POOL_BLOCKS)
+         room = i;
+   if (!rhi_pool_take(&vk.pool, fit, req->size, req->alignment, &block, &offset))
    {
-      vk_block *b = &vk.blocks[i];
-      VkDeviceSize at;
-      if (!b->memory)
+      VkMemoryAllocateInfo info;
+      /* (the memory an image would be given by itself: on the device if any) */
+      for (pass = 0; pass < 2 && type == ~0u; pass++)
+         for (i = 0; i < vk.memory.memoryTypeCount && type == ~0u; i++)
+            if ((req->memoryTypeBits & (1u << i)) && (pass
+                     || (vk.memory.memoryTypes[i].propertyFlags & VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT)))
+               type = i;
+      if (type == ~0u || room == RHI_POOL_BLOCKS)
+         return false;
+      memset(&info, 0, sizeof(info));
+      info.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
+      info.allocationSize = RHI_POOL_BLOCK;
+      info.memoryTypeIndex = type;
+      if (vk.f.AllocateMemory(vk.device, &info, NULL, &vk.blocks[room].memory) != VK_SUCCESS)
       {
-         VkMemoryAllocateInfo info;
-         memset(&info, 0, sizeof(info));
-         info.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
-         info.allocationSize = POOL_BLOCK;
-         info.memoryTypeIndex = type;
-         if (vk.f.AllocateMemory(vk.device, &info, NULL, &b->memory) != VK_SUCCESS)
-         {
-            b->memory = VK_NULL_HANDLE;
-            return false;
-         }
-         b->type = type;
-         b->used = 0;
-         b->live = 0;
+         vk.blocks[room].memory = VK_NULL_HANDLE;
+         return false;
       }
-      else if (b->type != type)
-         continue;
-      at = (b->used + req->alignment - 1) / req->alignment * req->alignment;
-      if (at + req->size > POOL_BLOCK)
-         continue;
-      b->used = at + req->size;
-      b->live++;
-      im->block = i + 1;
-      im->offset = at;
-      im->size = req->size;
-      return true;
+      vk.blocks[room].type = type;
+      rhi_pool_add(&vk.pool, room);
+      if (!rhi_pool_take(&vk.pool, (uint64_t)1 << room, req->size, req->alignment, &block, &offset))
+         return false;
    }
-   return false;
+   im->block = block + 1;
+   im->offset = offset;
+   im->size = req->size;
+   return true;
 }
 
 static void pool_give(vk_image *im)
 {
-   vk_block *b = &vk.blocks[im->block - 1];
-   unsigned i;
-   if (b->live && --b->live)
-   {
-      /* (a list that is full forgets the place until its block empties) */
-      if (vk.hole_count < POOL_HOLES)
-      {
-         vk_hole *h = &vk.holes[vk.hole_count++];
-         h->block = im->block - 1;
-         h->offset = im->offset;
-         h->size = im->size;
-      }
-      return;
-   }
-   /* the block's last: it starts over */
-   b->used = 0;
-   for (i = 0; i < vk.hole_count; )
-   {
-      if (vk.holes[i].block == im->block - 1)
-         vk.holes[i] = vk.holes[--vk.hole_count];
-      else
-         i++;
-   }
+   rhi_pool_give(&vk.pool, im->block - 1, im->offset, im->size);
 }
 
 static void pool_free(void)
 {
    unsigned i;
-   for (i = 0; i < POOL_BLOCKS; i++)
+   for (i = 0; i < RHI_POOL_BLOCKS; i++)
       if (vk.blocks[i].memory)
          vk.f.FreeMemory(vk.device, vk.blocks[i].memory, NULL);
    memset(vk.blocks, 0, sizeof(vk.blocks));
-   vk.hole_count = 0;
+   vk.pool.count = 0;
 }
 
 /* @pooled: a texture, placed in the blocks when it fits them */
