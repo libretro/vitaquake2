@@ -9,6 +9,9 @@
 #          take it: spirv-val, vkd3d-compiler (DXBC), dxv (DXIL; DXV=path).
 #          The deko3d renderer's are of the GLSL there is, and what uam
 #          and uam2 make of it where there is one (UAM=path, UAM2=path).
+#          Metal's AIR is read by the LLVM there is (llvm-dis, LLVM_DIS=path)
+#          and verified by the one it is the bitcode of (OPT35=path to the
+#          opt of LLVM 3.5, where one was built).
 # linux    a scene drawn through the qgl table as ref_gl draws, by OpenGL
 #          itself (Mesa, off screen) and by the Vulkan renderer (any Vulkan
 #          driver; lavapipe will do), under the validation layer when it
@@ -279,7 +282,8 @@ on_gpu() { # on_gpu NAME MODE MEAN APART RUN...: RUN PICTURE MODE runs the core 
 shaders() {
    cc -std=c89 -pedantic -Wall -Wextra -Werror -Wno-long-long -Itools/shadergen tools/shadergen/shadergen.c \
       tools/shadergen/spirv_gen.c tools/shadergen/dxbc_gen.c tools/shadergen/dxil_gen.c \
-      tools/shadergen/d3d9_gen.c tools/shadergen/vertex_ir.c -o "$WORK/shadergen" || { fails=$((fails + 1)); return; }
+      tools/shadergen/d3d9_gen.c tools/shadergen/air_gen.c tools/shadergen/vertex_ir.c -o "$WORK/shadergen" \
+      || { fails=$((fails + 1)); return; }
    check "shaders: the committed bytecode is the generator's" "$WORK/shadergen" check ref_gl/rhi/shaders
    check "shaders: the committed DKSH is of the committed GLSL" sh tools/shadergen/deko3d.sh check
    mkdir -p "$WORK/blobs"
@@ -292,6 +296,14 @@ shaders() {
    fi
    if [ -n "${DXV:-}" ]; then
       for f in "$WORK"/blobs/*.dxil; do check "shaders: dxv $(basename "$f")" "$DXV" "$f"; done
+   fi
+   # (Metal's: the bitcode in each library, for iOS and for macOS)
+   dis=${LLVM_DIS:-$(command -v llvm-dis || command -v llvm-dis-18 || command -v llvm-dis-17 || command -v llvm-dis-19 || true)}
+   if [ -n "$dis" ]; then
+      for f in "$WORK"/blobs/*.air.bc; do check "shaders: llvm-dis reads $(basename "$f")" "$dis" -o /dev/null "$f"; done
+   fi
+   if [ -n "${OPT35:-}" ]; then
+      for f in "$WORK"/blobs/*.air.bc; do check "shaders: LLVM 3.5 verifies $(basename "$f")" "$OPT35" -verify -o /dev/null "$f"; done
    fi
 }
 

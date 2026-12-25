@@ -1,7 +1,8 @@
 /*
  * The renderers' shaders, written as the bytecode each API takes: SPIR-V
  * for Vulkan, DXBC (shader model 4) for Direct3D 11, DXIL (shader model
- * 6.0) for Direct3D 12 and Direct3D 9's own. There is no shading-language
+ * 6.0) for Direct3D 12, Direct3D 9's own and AIR (in a library, for iOS
+ * and tvOS and for macOS) for Metal. There is no shading-language
  * source and no shader compiler: this program emits the instructions
  * themselves, and the core embeds what it writes (ref_gl/rhi/shaders/).
  *
@@ -43,10 +44,11 @@
  *            position + (corner.x * c10 + corner.y * c11) * size
  *            texcoord = corner + 1/16
  *
- *   shadergen update DIR    writes DIR/q2_spv.inc, q2_dxbc.inc, q2_dxil.inc
- *                           and q2_d3d9.inc
+ *   shadergen update DIR    writes DIR/q2_spv.inc, q2_dxbc.inc, q2_dxil.inc,
+ *                           q2_d3d9.inc and q2_air.inc
  *   shadergen check DIR     fails unless they are what it would write
  *   shadergen dump DIR      the shaders as loose binaries, for validators
+ *                           (Metal's: each library, and the bitcode in it)
  */
 #include "shadergen.h"
 #include "vertex_ir.h"
@@ -63,12 +65,14 @@ typedef struct blob
    unsigned count;
 } blob;
 
+/* (@what NULL: the arrays alone) */
 static int emit_text(char *text, size_t room, const char *what, const char *made, const blob *blobs, unsigned n, int as_words)
 {
    size_t at = 0;
    unsigned i, k;
-   at += sprintf(text + at, "/* %s. Written by tools/shadergen (%s): do not edit;\n"
-         " * change the generator and run `shadergen update`. */\n", what, made);
+   if (what)
+      at += sprintf(text + at, "/* %s. Written by tools/shadergen (%s): do not edit;\n"
+            " * change the generator and run `shadergen update`. */\n", what, made);
    for (k = 0; k < n; k++)
    {
       at += sprintf(text + at, "static const %s %s[%u] =\n{", as_words ? "uint32_t" : "unsigned char", blobs[k].name, blobs[k].count);
@@ -160,6 +164,57 @@ static int include(const char *dir, const char *file, const char *what, const ch
    return file_sync(dir, file, text, size, check);
 }
 
+/* Metal's: each library twice, for iOS and tvOS and for macOS, of which a
+ * build has one */
+#define AIR_SHADERS 5
+static unsigned char air_bytes[2][AIR_SHADERS][SLOT];
+
+static int include_air(const char *dir, int check, int dumping)
+{
+   static const char *const air_names[2][AIR_SHADERS] =
+   {
+      { "q2_vs_air", "q2_fs_air", "q2_vs_warp_air", "q2_vs_model_air", "q2_vs_particle_air" },
+      /* (dumped under these) */
+      { "q2_vs_ios_air", "q2_fs_ios_air", "q2_vs_warp_ios_air", "q2_vs_model_ios_air", "q2_vs_particle_ios_air" }
+   };
+   static char text[1 << 20];
+   blob blobs[2][AIR_SHADERS];
+   int ios, k, size;
+   for (ios = 0; ios < 2; ios++)
+      for (k = 0; k < AIR_SHADERS; k++)
+      {
+         unsigned char *at = air_bytes[ios][k];
+         blobs[ios][k].name = air_names[dumping ? ios : 0][k];
+         blobs[ios][k].data = at;
+         blobs[ios][k].count = k == 1 ? air_fragment(at, ios) : air_vertex_kind(at, k ? k - 1 : 0, ios);
+      }
+   if (dumping)
+   {
+      /* (and the bitcode by itself, the last of a library's parts: where
+       * it is and how much are the last two numbers of the header) */
+      include(dir, NULL, NULL, NULL, ".metallib", blobs[0], AIR_SHADERS, 0, 0, 1);
+      include(dir, NULL, NULL, NULL, ".metallib", blobs[1], AIR_SHADERS, 0, 0, 1);
+      for (ios = 0; ios < 2; ios++)
+         for (k = 0; k < AIR_SHADERS; k++)
+         {
+            const unsigned char *lib = air_bytes[ios][k];
+            blobs[ios][k].data = lib + (lib[72] | (lib[73] << 8) | (lib[74] << 16));
+            blobs[ios][k].count = lib[80] | (lib[81] << 8) | (lib[82] << 16);
+         }
+      include(dir, NULL, NULL, NULL, ".air.bc", blobs[0], AIR_SHADERS, 0, 0, 1);
+      include(dir, NULL, NULL, NULL, ".air.bc", blobs[1], AIR_SHADERS, 0, 0, 1);
+      return 0;
+   }
+   size = sprintf(text, "/* The Metal renderer's shaders as AIR, of Metal 1.1 (macOS 10.11, iOS 9, tvOS 9),\n"
+         " * a library a function. Written by tools/shadergen (air_gen.c): do not edit;\n"
+         " * change the generator and run `shadergen update`. */\n#if TARGET_OS_IPHONE\n");
+   size += emit_text(text + size, sizeof(text) - (size_t)size, NULL, NULL, blobs[1], AIR_SHADERS, 0);
+   size += sprintf(text + size, "#else\n");
+   size += emit_text(text + size, sizeof(text) - (size_t)size, NULL, NULL, blobs[0], AIR_SHADERS, 0);
+   size += sprintf(text + size, "#endif\n");
+   return file_sync(dir, "q2_air.inc", text, size, check);
+}
+
 int main(int argc, char **argv)
 {
    static const char *const names[4][SHADERS] =
@@ -215,5 +270,6 @@ int main(int argc, char **argv)
    }
    fails += include(argv[2], "q2_d3d9.inc", "The Direct3D 9 renderer's shaders, shader models 2.0 and 3.0", "d3d9_gen.c", ".d3dbc",
          blobs, 4, 1, check, dumping);
+   fails += include_air(argv[2], check, dumping);
    return fails ? 1 : 0;
 }
