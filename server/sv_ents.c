@@ -22,6 +22,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 
 #include "server.h"
 #include "../qcommon/soundsets.h"
+#include "../game/soldier/sf_effects.h"
 
 /*
 =============================================================================
@@ -584,7 +585,7 @@ void SV_BuildClientFrame (client_t *client)
 
 		// ignore ents without visible models unless they have an effect
 		if (!ent->s.modelindex && !ent->s.effects && !ent->s.sound
-			&& !ent->s.event)
+			&& !ent->s.event && ent->s.modelindex4 != SF_EFFECT_ENTITY)
 			continue;
 
 		// ignore if not touching a PV leaf
@@ -643,7 +644,8 @@ void SV_BuildClientFrame (client_t *client)
 					VectorSubtract (org, ent->s.origin, delta);
 					len = VectorLength (delta);
 					/* (a set of sounds is heard as far as it says) */
-					if (len > (ent->s.modelindex4 == SOUNDSETS_ENTITY ? SOUNDSETS_REACH : 400))
+					if (ent->s.modelindex4 != SF_EFFECT_ENTITY
+						&& len > (ent->s.modelindex4 == SOUNDSETS_ENTITY ? SOUNDSETS_REACH : 400))
 						continue;
 				}
 			}

@@ -503,6 +503,82 @@ drawn:
 R_DrawParticles
 ===============
 */
+/* The quads of the scene, as many at a time as have one picture and are
+ * drawn alike. */
+static void R_DrawQuads (void)
+{
+	/* (as many as GL_DrawPolygon has indexes for) */
+	enum { AT_ONCE = 4095/6 };
+	static const byte	corner[6] = { 0, 1, 2, 0, 2, 3 }, s[4] = { 0, 0, 1, 1 }, t[4] = { 0, 1, 1, 0 };
+	const scenequad_t	*q = r_newrefdef.quads, *end = q + r_newrefdef.num_quads, *first;
+
+	if (q == end)
+		return;
+	qglDepthMask (GL_FALSE);
+	qglEnable (GL_BLEND);
+	qglDisable (GL_ALPHA_TEST);
+	qglDisable (GL_CULL_FACE);
+	GL_TexEnv (GL_MODULATE);
+	qglEnableClientState (GL_COLOR_ARRAY);
+
+	while (q < end)
+	{
+		float	*pos = gVertexBuffer, *color = gColorBuffer, *tex = gTexCoordBuffer;
+		vec3_t	light = { 1, 1, 1 }, middle;
+		int		i, count = 0;
+
+		first = q;
+		if (q->flags & QUAD_LIT)
+		{
+			VectorAdd (q->xyz[0], q->xyz[2], middle);
+			VectorScale (middle, 0.5f, middle);
+			R_LightPoint (middle, light);
+			for (i=0 ; i<3 ; i++)
+				light[i] = light[i] > 1 ? 1 : light[i];
+		}
+		for ( ; q < end && q->image == first->image && (q->flags | QUAD_ALIKE) == (first->flags | QUAD_ALIKE)
+			&& count < AT_ONCE && (q == first || (q->flags & (QUAD_LIT | QUAD_ALIKE)) != QUAD_LIT) ; q++, count++)
+		{
+			float	a = q->rgba[3]/255.0f, by = (q->flags & QUAD_ADD ? a : 1)/255.0f;
+
+			for (i=0 ; i<6 ; i++)
+			{
+				int		c = corner[i];
+
+				*gVertexBuffer++ = q->xyz[c][0];
+				*gVertexBuffer++ = q->xyz[c][1];
+				*gVertexBuffer++ = q->xyz[c][2];
+				*gTexCoordBuffer++ = s[c];
+				*gTexCoordBuffer++ = t[c];
+				*gColorBuffer++ = q->rgba[0]*by*light[0];
+				*gColorBuffer++ = q->rgba[1]*by*light[1];
+				*gColorBuffer++ = q->rgba[2]*by*light[2];
+				*gColorBuffer++ = a;
+			}
+		}
+		GL_Bind (first->image->texnum);
+		if (first->flags & QUAD_ADD)
+			qglBlendFunc (GL_ONE, GL_ONE);
+		if (first->flags & QUAD_NODEPTH)
+			qglDisable (GL_DEPTH_TEST);
+		glVertexAttribPointerMapped (0, pos);
+		glVertexAttribPointerMapped (1, tex);
+		glVertexAttribPointerMapped (2, color);
+		GL_DrawPolygon (GL_TRIANGLES, count*6);
+		if (first->flags & QUAD_NODEPTH)
+			qglEnable (GL_DEPTH_TEST);
+		if (first->flags & QUAD_ADD)
+			qglBlendFunc (GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+	}
+
+	qglDisableClientState (GL_COLOR_ARRAY);
+	qglEnable (GL_CULL_FACE);
+	qglDisable (GL_BLEND);
+	qglColor4f (1, 1, 1, 1);
+	qglDepthMask (GL_TRUE);
+	GL_TexEnv (GL_REPLACE);
+}
+
 void R_DrawParticles (void)
 {
 	GL_DrawParticles( r_newrefdef.num_particles, r_newrefdef.particles, d_refgl_8to24table );
@@ -817,6 +893,8 @@ void R_RenderView (refdef_t *fd)
 	R_DrawParticles ();
 
 	R_DrawAlphaSurfaces ();
+
+	R_DrawQuads ();
 
 	R_Flash();
 }

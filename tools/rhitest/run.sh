@@ -141,6 +141,13 @@ damaged() { # damaged RUN NAME COUNT [DIR GAME]: the core survives COUNT damaged
    [ -z "$bad" ] || { echo "the core did not survive:$bad"; return 1; }
 }
 
+effects() { # effects NAME PICTURE: after a run on the "sofeffect" data
+   check "$1: ...one that stays" colour "$2" 960 544 0 255 255 14000 15000
+   check "$1: ...the trail of one that falls" colour "$2" 960 544 0 0 255 100 400
+   check "$1: ...what lies where it landed" colour "$2" 960 544 128 0 255 1200 1500
+   check "$1: ...and its mark there" colour "$2" 960 544 255 255 255 2800 3500
+}
+
 plays_same() { # plays_same RUN DIR: host_soft draws $WORK/DIR's data as it draws $WORK/data's
    want=$("$1" "$CORE" "$WORK/data/baseq2/pak0.pak" 120 320x240 320 240 2>&1 | grep "^picture hash") || return 1
    got=$("$1" "$CORE" "$WORK/$2/baseq2/pak0.pak" 120 320x240 320 240 2>&1 | grep "^picture hash") || return 1
@@ -377,6 +384,13 @@ linux() {
    check "core on OpenGL: Soldier of Fortune's own layout and models (.ghb)" env RHITEST_RENDERER=opengl "$WORK/host_gl" "$WORK/sof_gl.rgba" 120 "$CORE" "$WORK/sof/base/pak0.pak"
    check "core on Vulkan: Soldier of Fortune's own layout and models (.ghb)" "$WORK/host_vulkan" "$WORK/sof_vk.rgba" 120 plain "$CORE" "$WORK/sof/base/pak0.pak"
    check "core on Vulkan: ...is OpenGL's picture" same "$WORK/sof_gl.rgba" "$WORK/sof_vk.rgba" 960 544 1.0 0.01
+   # (its effects: one that stays, one that falls and leaves a trail, and
+   # what comes of it where it lands: something lying there and a mark)
+   python3 $T/make_pak.py "$WORK/sofeffect" sofeffect || fails=$((fails + 1))
+   check "core on OpenGL: Soldier of Fortune's effects" env RHITEST_RENDERER=opengl "$WORK/host_gl" "$WORK/eft_gl.rgba" 200 "$CORE" "$WORK/sofeffect/base/pak0.pak"
+   effects "core on OpenGL" "$WORK/eft_gl.rgba"
+   check "core on Vulkan: Soldier of Fortune's effects" "$WORK/host_vulkan" "$WORK/eft_vk.rgba" 200 plain "$CORE" "$WORK/sofeffect/base/pak0.pak"
+   effects "core on Vulkan" "$WORK/eft_vk.rgba"
    python3 $T/make_pak.py "$WORK/h2base" h2base || fails=$((fails + 1))
    check "core on OpenGL: Heretic II's own layout (base/Htic2-0.pak, no palette)" env RHITEST_RENDERER=opengl "$WORK/host_gl" "$WORK/core_h2bgl.rgba" 120 "$CORE" "$WORK/h2base/base/Htic2-0.pak"
    # (Heretic II is seen from behind its player: the player's model is in
@@ -699,6 +713,12 @@ linux() {
    for f in sound/sound.ams sound/music/BOX.dms sound/music/BOX/lTension.adp; do
       check "core in software: damaged $f is survived" damaged "$WORK/host_soft" $f 40 sofsound base
    done
+   python3 $T/make_pak.py "$WORK/sofeffect" sofeffect || fails=$((fails + 1))
+   check "core in software: Soldier of Fortune's effects" env RHITEST_PICTURE="$WORK/eft_soft.rgba" "$WORK/host_soft" "$CORE" "$WORK/sofeffect/base/pak0.pak" 200 960x544 960 544
+   effects "core in software" "$WORK/eft_soft.rgba"
+   for f in effects/rhitest/glow.eft effects/rhitest/drop.eft effects/rhitest/land.eft; do
+      check "core in software: damaged $f is survived" damaged "$WORK/host_soft" $f 40 sofeffect base
+   done
    python3 $T/make_pak.py "$WORK/h2base" h2base || fails=$((fails + 1))
    h2_base() {
       RHITEST_VERBOSE=1 "$WORK/host_soft" "$CORE" "$WORK/h2base/base/Htic2-0.pak" 120 960x544 960 544 > "$WORK/log.txt" 2>&1 || { tail -5 "$WORK/log.txt"; return 1; }
@@ -928,6 +948,7 @@ linux() {
       # (one that is no .m8 was looked for as one each time it was drawn)
       rm -rf "$WORK/sofscene/base/save"
       check "core in software: ...nor when a picture of theirs is up in a scene" env LD_PRELOAD="$WORK/alloc_count.so" "$WORK/host_soft" "$CORE" "$WORK/sofscene/base/pak0.pak" 400 960x544 960 544
+      check "core in software: ...nor with effects that come and go" env LD_PRELOAD="$WORK/alloc_count.so" "$WORK/host_soft" "$CORE" "$WORK/sofeffect/base/pak0.pak" 120 320x240 320 240
       check "core in software: ...nor with their music, and seventy things in view" env LD_PRELOAD="$WORK/alloc_count.so" "$WORK/host_soft" "$CORE" "$WORK/sofsound/base/pak0.pak" 720 320x240 320 240
       rm -rf "$WORK/sofscene/base/save"
       check "core on Vulkan: ...nor there" env LD_PRELOAD="$WORK/alloc_count.so" "$WORK/host_vulkan" "$WORK/core_alloc.rgba" 400 plain "$CORE" "$WORK/sofscene/base/pak0.pak"

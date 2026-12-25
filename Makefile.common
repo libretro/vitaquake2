@@ -52,6 +52,7 @@ CLIENT = \
 	$(CORE_DIR)/client/cl_ents.c \
 	$(CORE_DIR)/client/cl_h2fx.c \
 	$(CORE_DIR)/client/cl_fx.c \
+	$(CORE_DIR)/client/cl_eft.c \
 	$(CORE_DIR)/client/cl_parse.c \
 	$(CORE_DIR)/client/cl_pred.c \
 	$(CORE_DIR)/client/cl_scrn.c \
@@ -102,6 +103,7 @@ REFSOFT = \
 	$(CORE_DIR)/ref_soft/r_model.c \
 	$(CORE_DIR)/ref_soft/r_part.c \
 	$(CORE_DIR)/ref_soft/r_poly.c \
+	$(CORE_DIR)/ref_soft/r_quad.c \
 	$(CORE_DIR)/ref_soft/r_polyse.c \
 	$(CORE_DIR)/ref_soft/r_rast.c \
 	$(CORE_DIR)/ref_soft/r_scan.c \

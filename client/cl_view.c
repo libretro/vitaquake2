@@ -46,6 +46,9 @@ dlight_t	r_dlights[MAX_DLIGHTS];
 int			r_numentities;
 entity_t	r_entities[MAX_ENTITIES];
 
+static int		r_numquads;
+static scenequad_t	r_quads[MAX_QUADS];
+
 int			r_numparticles;
 particle_t	r_particles[MAX_PARTICLES];
 
@@ -66,6 +69,13 @@ void V_ClearScene (void)
 	r_numdlights = 0;
 	r_numentities = 0;
 	r_numparticles = 0;
+	r_numquads = 0;
+}
+
+/* room for one more, or NULL; it is the caller's to fill */
+scenequad_t *V_AddQuad (void)
+{
+	return r_numquads < MAX_QUADS ? &r_quads[r_numquads++] : NULL;
 }
 
 
@@ -278,6 +288,7 @@ void CL_PrepRefresh (void)
 
 	CL_RegisterTEntModels ();
 	CL_RegisterH2Effects ();
+	CL_RegisterEffects ();
 
 	num_cl_weaponmodels = 1;
 	strcpy(cl_weaponmodels[0], "weapon.md2");
@@ -544,6 +555,8 @@ void V_RenderView( float stereo_separation )
 		cl.refdef.num_entities = r_numentities;
 		cl.refdef.entities = r_entities;
 		cl.refdef.num_particles = r_numparticles;
+		cl.refdef.num_quads = cl_add_particles->value ? r_numquads : 0;
+		cl.refdef.quads = r_quads;
 		cl.refdef.particles = r_particles;
 		cl.refdef.num_dlights = r_numdlights;
 		cl.refdef.dlights = r_dlights;

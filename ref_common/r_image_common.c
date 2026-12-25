@@ -684,8 +684,13 @@ void LoadM32 (char *name, byte **pic, int *width, int *height)
 	int			len;
 	unsigned	w, h, ofs;
 
+	/* (a quad's: ref.h) */
+	char		kind = name[0];
+
 	*pic = NULL;
 
+	if (kind == '+' || kind == '-')
+		name++;
 	len = ri.FS_LoadFile (name, (void **)&raw);
 	if (!raw)
 		return;
@@ -702,6 +707,14 @@ void LoadM32 (char *name, byte **pic, int *width, int *height)
 			if (*pic)
 			{
 				memcpy (*pic, raw + ofs, w*h*4);
+				/* (what darkens is black, and there where it is light) */
+				for (ofs=0 ; kind == '-' && ofs<w*h*4 ; ofs+=4)
+				{
+					byte	*p = *pic + ofs;
+
+					p[3] = (byte)((p[0] + p[1] + p[2])/3);
+					p[0] = p[1] = p[2] = 0;
+				}
 				*width = (int)w;
 				*height = (int)h;
 			}

@@ -26,7 +26,7 @@ import struct
 import sys
 
 # (Soldier of Fortune's layout)
-SOF_MODES = ('sof', 'sofbare', 'sofman', 'sofpast', 'soffoe', 'sofscene', 'sofsound')
+SOF_MODES = ('sof', 'sofbare', 'sofman', 'sofpast', 'soffoe', 'sofscene', 'sofsound', 'sofeffect')
 
 
 def pcx(width, height, pixels, palette):
@@ -695,6 +695,15 @@ def box_map(mode=''):
                 # (...and more in view than is sorted without room for it)
                 b'{\n"classname" "misc_iraq_pottery"\n"origin" "%d %d 20"\n}\n' % (60 + n % 5 * 12, n // 5 * 12 - 80)
                 for n in range(70)) + b'\0'
+        if mode == 'sofeffect':
+            # (one that stays; one that falls, and is another where it lands;
+            # one there is no file of; and sparks)
+            entities = entities.rstrip(b'\0') + b''.join(
+                b'{\n"classname" "%s"\n"origin" "%s"\n"angle" "-1"\n%s}\n' % what for what in (
+                    (b'environ_effect_continual', b'0 34 0', b'"soundname" "rhitest/glow"\n'),
+                    (b'environ_effect_continual', b'60 0 0', b'"soundname" "rhitest/drop"\n'),
+                    (b'environ_fire', b'60 -60 -40', b''),
+                    (b'environ_sparkgen', b'100 60 -20', b'"delay" "0.3"\n"wait" "0.2"\n'))) + b'\0'
         if mode == 'sofscene':
             # (somebody who goes to the first corner when he is told, does
             # what there is to do there, and goes on to the last)
@@ -816,6 +825,35 @@ def m32(name, width, height, pixels):
     return (struct.pack('<I', 4) + name.encode().ljust(128, b'\0') + bytes(384)
             + struct.pack('<16I16I16I', *([width] + [0] * 15 + [height] + [0] * 15 + [968] + [0] * 15))
             + bytes(968 - 4 - 512 - 192) + bytes(pixels))
+
+
+def eft(*parts):
+    """One of Soldier of Fortune's effects (.eft, version 3), of a part each
+    for ("emit", picture, what it is as a dict), ("sound", name) and
+    ("mark", picture, size)."""
+    def floats(*v):
+        return struct.pack('<%df' % len(v), *v)
+    out = floats(3, 0, 5000, 5000, len(parts))
+    for part in parts:
+        name = part[1].encode().ljust(64, b'\0')
+        if part[0] == 'sound':
+            out += floats(1) + name + floats(0.01, 0.01, 1, 1)
+        elif part[0] == 'mark':
+            out += floats(3) + bytes(4) + name + floats(part[2], part[2], 0, 0) + struct.pack('<i', 1)
+        else:
+            is_ = dict(look=0, fall=0, size=8, color=(255, 255, 255), how=0x21, life=4000, hit='', trail='')
+            is_.update(part[2])
+            size, life = is_['size'], is_['life']
+            out += (floats(0, 3, 9, 9, 0, 0) + struct.pack('<4i', 0, 1, 0, 0) + bytes(36) + floats(64, 1, 0, 1, 0)
+                    + floats(7) + bytes(24) + bytes(16) + floats(is_['fall'], is_['fall'])
+                    + struct.pack('<i', is_['look']) + floats(*[size] * 8) + struct.pack('<i', 0) + floats(20, 20)
+                    + name + floats(life, life) + floats(*[c for c in is_['color'] for _ in range(2)])
+                    + floats(255, 255, 1, 0.5, 0, 0, 0, 0) + struct.pack('<i', is_['how']))
+            out += bytes(24) + floats(0.7) + is_['hit'].encode().ljust(64, b'\0')
+            out += floats(10) + is_['trail'].encode().ljust(64, b'\0') + bytes(48) + struct.pack('<2i', 0, 0)
+            out += floats(9, 9, 0) + floats(0, 0)
+        out += floats(0, 0)
+    return out + floats(5000, 5000)
 
 
 def bsp46(data):
@@ -1167,6 +1205,14 @@ def main():
                 + struct.pack('<4B8x', kind, 0, 0, 200) for name, kind in pieces)
             for name, hertz in (('lTension', 40), ('rTension', 50), ('lAction', 120), ('rAction', 120)):
                 files['sound/music/BOX/%s.adp' % name] = adp(22050, 2.0, hertz)
+        if mode == 'sofeffect':
+            files['textures/sprites/white.m32'] = m32('sprites/white', 32, 32, b'\xff' * 4096)
+            white = 'textures/sprites/white'
+            files['effects/rhitest/glow.eft'] = eft(('emit', white, dict(color=(0, 255, 255))), ('sound', 'world/hum.wav'))
+            files['effects/rhitest/drop.eft'] = eft(('emit', white + '.m32', dict(
+                color=(255, 0, 0), size=2, fall=-300, how=0x8031, hit='rhitest/land', trail='rhitest/trail')))
+            files['effects/rhitest/land.eft'] = eft(('emit', white, dict(color=(128, 0, 255), look=2)), ('mark', white, 14))
+            files['effects/rhitest/trail.eft'] = eft(('emit', white, dict(color=(0, 0, 255), size=1)))
         if mode != 'sofbare':
             crate = 'ghoul/objects/iraq/pottery/pottery'
             files[crate + '.ghb'] = ghb('POTTERY', 24.0)

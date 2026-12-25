@@ -257,7 +257,7 @@ void SWR_LightPoint (vec3_t p, vec3_t color)
 	for (lnum=0 ; lnum<r_refsoft_newrefdef.num_dlights ; lnum++)
 	{
 		dl = &r_refsoft_newrefdef.dlights[lnum];
-		VectorSubtract (refsoft_currententity->origin,
+		VectorSubtract (p,
 						dl->origin,
 						dist);
 		add = dl->intensity - VectorLength(dist);

@@ -406,6 +406,13 @@ static image_t *R_LoadM32 (char *name, imagetype_t type)
 			pic8[i] = pic[i*4+3] < 128 ? 255 : R_NearestColor (pic + i*4);
 		image = SWR_LoadPic (name, pic8, width, height, type);
 		free (pic8);
+		/* (a quad's is drawn in its own colours, and as much there as its
+		 * alpha says) */
+		if (name[0] == '+' || name[0] == '-')
+		{
+			image->rgb = (unsigned *)pic;
+			return image;
+		}
 		free (pic);
 		return image;
 	}

@@ -5,7 +5,8 @@
  *    host_soft CORE GAME FRAMES RESOLUTION MAX_WIDTH MAX_HEIGHT
  *
  * RESOLUTION is the core's resolution option.  Passes when the core
- * hands over frames with something drawn, no larger than the maximum. */
+ * hands over frames with something drawn, no larger than the maximum.
+ * RHITEST_PICTURE=FILE has the last of them put there, as RGBA. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -135,6 +136,8 @@ static bool RETRO_CALLCONV environment(unsigned cmd, void *data)
    return false;
 }
 
+static FILE *picture;	/* where this frame goes */
+
 static void RETRO_CALLCONV video(const void *data, unsigned w, unsigned h, size_t pitch)
 {
    unsigned x, y;
@@ -159,6 +162,14 @@ static void RETRO_CALLCONV video(const void *data, unsigned w, unsigned h, size_
          last_light[0] += row[x] >> 11;
          last_light[1] += (row[x] >> 5) & 63;
          last_light[2] += row[x] & 31;
+         if (picture)
+         {
+            unsigned r = row[x] >> 11, g = (row[x] >> 5) & 63, b = row[x] & 31;
+            putc((int)(r << 3 | r >> 2), picture);
+            putc((int)(g << 2 | g >> 4), picture);
+            putc((int)(b << 3 | b >> 2), picture);
+            putc(255, picture);
+         }
       }
    }
 }
@@ -327,8 +338,12 @@ int main(int argc, char **argv)
    {
       if (rhitest_alloc_arm && i == count - count / 4)
          rhitest_alloc_arm(1);
+      if (i == count - 1 && getenv("RHITEST_PICTURE"))
+         picture = fopen(getenv("RHITEST_PICTURE"), "wb");
       run();
    }
+   if (picture)
+      fclose(picture);
    if (rhitest_alloc_count)
    {
       unsigned long allocations = rhitest_alloc_count(NULL);

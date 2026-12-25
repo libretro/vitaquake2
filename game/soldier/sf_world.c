@@ -260,10 +260,9 @@ SF_ShakeUse(edict_t *self, edict_t *other, edict_t *activator)
 void
 SF_ExplosionUse(edict_t *self, edict_t *other, edict_t *activator)
 {
-	gi.WriteByte(svc_temp_entity);
-	gi.WriteByte(TE_EXPLOSION1);
-	gi.WritePosition(self->s.origin);
-	gi.multicast(self->s.origin, MULTICAST_PHS);
+	vec3_t up = { 0, 0, 1 };
+
+	SF_Effect(self->count, self->s.origin, up, NULL);
 	gi.positioned_sound(self->s.origin, g_edicts, CHAN_AUTO,
 			gi.soundindex(va("impact/explosion/exp%d.wav", 1 + randk() % 3)), 1, ATTN_NORM, 0);
 
@@ -591,6 +590,7 @@ SF_SpawnPoint(edict_t *ent)
 	else if (p->use == SF_ExplosionUse)
 	{
 		ent->health = ent->health ? ent->health : 150;
+		ent->count = SF_EffectIndex("weapons/world/airexplodemute");
 
 		for (i = 1; i <= 3; i++)
 		{

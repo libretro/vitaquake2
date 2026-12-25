@@ -624,3 +624,13 @@ What is heard of a level is in sets by name (`sound/sound.ams`,
 The game says which there are and where (`sf_sound.c`), and the client plays
 them on the voices everything else has (`client/snd_sets.c`). Its music
 (`sound/music/*.dms`) is there too, decoded as it is played.
+
+What burns, smokes, drips and sparks is an effect (`effects/*.eft`,
+`client/cl_eft.c`): emitters, sounds, lights and marks. The game names those
+of a level as it starts (`SF_EffectIndex`: they and what they make in turn
+are read then, and none later), puts one about an entity
+(`modelindex4 == SF_EFFECT_ENTITY`) or has one seen once (`SF_Effect`). They
+go a sixtieth of a second at a time, whatever the picture's rate, in room set
+aside with the level. A particle is a quad of the scene (`scenequad_t` in
+`client/ref.h`, `V_AddQuad`): `R_DrawQuads` in `gl_rmain.c`, `r_quad.c` in
+software, where it is mixed in 16 bits and not through the palette.

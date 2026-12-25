@@ -1143,6 +1143,18 @@ extern void SF_ArmorUse ( edict_t * self , edict_t * other , edict_t * activator
 extern void SF_HolsterUse ( edict_t * self , edict_t * other , edict_t * activator ) ;
 extern void SF_AreaUse ( edict_t * self , edict_t * other , edict_t * activator ) ;
 extern void SF_SoundGenUse ( edict_t * self , edict_t * other , edict_t * activator ) ;
+extern void SF_ThereUse ( edict_t * self , edict_t * other , edict_t * activator ) ;
+extern void SF_SteamUse ( edict_t * self , edict_t * other , edict_t * activator ) ;
+extern void SF_EffectUse ( edict_t * self , edict_t * other , edict_t * activator ) ;
+extern void SF_SparkUse ( edict_t * self , edict_t * other , edict_t * activator ) ;
+extern void SF_DustUse ( edict_t * self , edict_t * other , edict_t * activator ) ;
+extern void SF_TripUse ( edict_t * self , edict_t * other , edict_t * activator ) ;
+extern void SF_AttackUse ( edict_t * self , edict_t * other , edict_t * activator ) ;
+extern void SF_SteamThink ( edict_t * self ) ;
+extern void SF_SparkThink ( edict_t * self ) ;
+extern void SF_DustThink ( edict_t * self ) ;
+extern void SF_TripThink ( edict_t * self ) ;
+extern void SF_AttackThink ( edict_t * self ) ;
 extern void SF_HealthUse ( edict_t * self , edict_t * other , edict_t * activator ) ;
 extern void SF_SpawnerUse ( edict_t * self , edict_t * other , edict_t * activator ) ;
 extern void SF_ScriptUse ( edict_t * self , edict_t * other , edict_t * activator ) ;

@@ -17,7 +17,7 @@ the content is in:
 | Quake II — Zaero (unofficial expansion) | `zaero`        |
 | Quake II — Capture the Flag (multiplayer) | `ctf`        |
 | Heretic II (work in progress) | `base` (`Htic2-0.pak`) |
-| Soldier of Fortune (work in progress: levels, weapons, people, scenes and sound) | `base` (`pak0.pak`) |
+| Soldier of Fortune (work in progress: levels, weapons, people, scenes, sound and effects) | `base` (`pak0.pak`) |
 
 
 ## Loading content

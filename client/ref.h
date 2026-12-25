@@ -100,6 +100,24 @@ typedef struct
 	float	alpha;
 } particle_t;
 
+/* a picture as it lies in the level: what smoke, fire and marks are of. Its
+ * picture (RegisterSkin) is a file's name with a '+' before it, or a '-' for
+ * one that darkens; its corners are the picture's (0,0), (0,1), (1,1) and
+ * (1,0), and they are drawn in the order they are given */
+#define	MAX_QUADS		2048
+#define	QUAD_ADD		1			/* added to what is behind it */
+#define	QUAD_LIT		2			/* as light as where it is */
+#define	QUAD_NODEPTH	4			/* over everything */
+#define	QUAD_ALIKE		8			/* lit as the one before it is */
+
+typedef struct
+{
+	struct image_s	*image;
+	float	xyz[4][3];
+	byte	rgba[4];
+	int		flags;
+} scenequad_t;
+
 typedef struct
 {
 	float		rgb[3];			// 0.0 - 2.0
@@ -128,6 +146,9 @@ typedef struct
 
 	int			num_particles;
 	particle_t	*particles;
+
+	int			num_quads;
+	scenequad_t		*quads;
 } refdef_t;
 
 

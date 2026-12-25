@@ -1923,6 +1923,7 @@ void CL_Shutdown(void)
 	CL_WriteConfiguration ();
 
 	CDAudio_Shutdown ();
+	CL_FreeEffects ();
 	S_Shutdown();
 	IN_Shutdown ();
 	VID_Shutdown();

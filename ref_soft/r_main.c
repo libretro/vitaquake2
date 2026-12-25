@@ -1038,6 +1038,8 @@ static void SWR_RenderFrame (refdef_t *fd)
 
 	SWR_DrawAlphaSurfaces();
 
+	SWR_DrawQuads ();
+
 	SWR_SetLightLevel ();
 
 	if (r_dowarp)

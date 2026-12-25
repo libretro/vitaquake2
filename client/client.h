@@ -434,6 +434,10 @@ void CL_ParseMuzzleFlash2 (void);
 
 /* cl_h2fx.c: the effects of Heretic II's levels */
 void CL_RegisterH2Effects (void);
+void CL_RegisterEffects (void);
+void CL_FreeEffects (void);
+void CL_AddEffects (void);
+void CL_ParseEffect (void);
 void CL_AddH2Effect (entity_state_t *s, centity_t *cent, vec3_t origin);
 void CL_H2EffectSound (const entity_state_t *s, float *volume, float *fade);
 void SmokeAndFlash(vec3_t origin);
@@ -540,6 +544,7 @@ extern	struct model_s	*gun_model;
 void V_Init (void);
 void V_RenderView( float stereo_separation );
 void V_AddEntity (entity_t *ent);
+scenequad_t *V_AddQuad (void);
 void V_AddParticle (vec3_t org, int color, float alpha);
 void V_AddLight (vec3_t org, float intensity, float r, float g, float b);
 void V_AddLightStyle (int style, float r, float g, float b);

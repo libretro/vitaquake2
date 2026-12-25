@@ -20,6 +20,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 // cl_tent.c -- client side temporary entities
 
 #include "client.h"
+#include "../game/soldier/sf_effects.h"
 
 typedef enum
 {
@@ -704,6 +705,11 @@ void CL_ParseTEnt (void)
 	int		magnitude;
 
 	type = MSG_ReadByte (&net_message);
+	if (cl.sof && type == TE_SF_EFFECT)
+	{
+		CL_ParseEffect ();
+		return;
+	}
 
 	switch (type)
 	{
@@ -1746,6 +1752,7 @@ void CL_AddTEnts (void)
 	CL_AddPlayerBeams ();
 	CL_AddExplosions ();
 	CL_AddLasers ();
+	CL_AddEffects ();
 	// PMM - set up sustain
 	CL_ProcessSustain();
 }
