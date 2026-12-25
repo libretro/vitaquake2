@@ -719,6 +719,21 @@ linux() {
    check "core in software: ...of a shot" env RHITEST_PAD=120:13:400 RHITEST_PICTURE="$WORK/eft_shot.rgba" "$WORK/host_soft" "$CORE" "$WORK/sofeffect/base/pak0.pak" 400 960x544 960 544
    check "core in software: ...a flash at the end of the weapon" colour "$WORK/eft_shot.rgba" 960 544 255 0 128 1500 1700
    check "core in software: ...and holes in the wall" colour "$WORK/eft_shot.rgba" 960 544 96 96 96 100 1500
+   # (the pad's right throws a grenade, which breaks the panel; its X puts a
+   # scope before the eye, black but for a round piece; and a shot is
+   # heard to the end of what its weapon does)
+   python3 $T/make_pak.py "$WORK/sofequip" sofequip || fails=$((fails + 1))
+   sof_throw() {
+      rm -rf "$WORK/sofequip/base/save"
+      RHITEST_VERBOSE=1 RHITEST_PAD=$1 "$WORK/host_soft" "$CORE" "$WORK/sofequip/base/pak0.pak" 420 960x544 960 544 > "$WORK/log.txt" 2>&1 || { tail -5 "$WORK/log.txt"; return 1; }
+      tr '\r' '\n' < "$WORK/log.txt" | grep -a -q "is broken"
+   }
+   not_thrown() { ! sof_throw 1:7:1; }
+   check "core in software: Soldier of Fortune's grenade is thrown and goes off" sof_throw 120:7:4
+   check "core in software: ...and does not by itself" not_thrown
+   check "core in software: ...a rifle's scope" env RHITEST_PAD=120:9:4 RHITEST_PICTURE="$WORK/scope.rgba" "$WORK/host_soft" "$CORE" "$WORK/sofequip/base/pak0.pak" 420 960x544 960 544
+   check "core in software: ...is black but for a round piece" colour "$WORK/scope.rgba" 960 544 0 0 0 300000 340000
+   check "core's sound: ...and a shot is heard to its end" env RHITEST_AUDIO=1500 RHITEST_TONES=230:1500 RHITEST_PAD=120:13:300 "$WORK/host_soft" "$CORE" "$WORK/sofequip/base/pak0.pak" 400 320x240 320 240
    for f in effects/rhitest/glow.eft effects/rhitest/drop.eft effects/rhitest/land.eft; do
       check "core in software: damaged $f is survived" damaged "$WORK/host_soft" $f 40 sofeffect base
    done

@@ -120,7 +120,7 @@ SelectNextItem(edict_t *ent, int itflags)
 
 		it = &itemlist[index];
 
-		if (!it->use)
+		if (!it->use || (sof_active && (it->flags & IT_WEAPON)))
 		{
 			continue;
 		}
@@ -169,7 +169,7 @@ SelectPrevItem(edict_t *ent, int itflags)
 
 		it = &itemlist[index];
 
-		if (!it->use)
+		if (!it->use || (sof_active && (it->flags & IT_WEAPON)))
 		{
 			continue;
 		}
@@ -198,7 +198,9 @@ ValidateSelectedItem(edict_t *ent)
 
 	cl = ent->client;
 
-	if (cl->pers.inventory[cl->pers.selected_item])
+	/* (Soldier of Fortune's weapons are not among what is used) */
+	if ((cl->pers.selected_item >= 0) && cl->pers.inventory[cl->pers.selected_item] &&
+		!(sof_active && (itemlist[cl->pers.selected_item].flags & IT_WEAPON)))
 	{
 		return; /* valid */
 	}

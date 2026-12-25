@@ -152,6 +152,25 @@ void V_AddLightStyle (int style, float r, float g, float b)
 	ls->rgb[2] = b;
 }
 
+/* What light there is is made much of, a little is where there is none, and
+ * all of it is green */
+static void V_AmplifyLight (void)
+{
+	int		i, k;
+
+	for (i=0 ; i<MAX_LIGHTSTYLES ; i++)
+	{
+		for (k=0 ; k<3 ; k++)
+			r_lightstyles[i].rgb[k] *= 3;
+		r_lightstyles[i].white *= 3;
+	}
+	V_AddLight (cl.refdef.vieworg, 700, 0.35f, 0.5f, 0.35f);
+	cl.refdef.num_dlights = r_numdlights;
+	for (k=0 ; k<3 ; k++)
+		cl.refdef.blend[k] = cl.refdef.blend[k]*0.4f + (k == 1 ? 0.55f : 0.08f);
+	cl.refdef.blend[3] = cl.refdef.blend[3] > 0.35f ? cl.refdef.blend[3] : 0.35f;
+}
+
 /*
 ================
 V_TestParticles
@@ -563,6 +582,8 @@ void V_RenderView( float stereo_separation )
 		cl.refdef.lightstyles = r_lightstyles;
 
 		cl.refdef.rdflags = cl.frame.playerstate.rdflags;
+		if (cl.sof && (cl.refdef.rdflags & RDF_BRIGHT))
+			V_AmplifyLight ();
 
 		// sort entities for better cache locality
 		cl.refdef.entities = V_SortEntities (cl.refdef.entities, cl.refdef.num_entities);

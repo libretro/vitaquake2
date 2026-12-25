@@ -1148,6 +1148,35 @@ void SF_Music(int piece);
 void SF_Danger(edict_t *player);
 void SF_SoundsFrame(edict_t *ent);
 qboolean SF_SpawnSound(edict_t *ent);
+enum
+{
+	THROWN_GRENADE, THROWN_C4, THROWN_CLAYMORE, THROWN_FLASHPACK,
+	THROWN_BLAST, THROWN_BURNING, THROWN_KINDS
+};
+
+void SF_PrecacheThrown(int kind);
+void SF_Throw(edict_t *owner, int kind, vec3_t start, vec3_t angles);
+void SF_Blast(edict_t *self, edict_t *attacker, edict_t *spare, vec3_t point, float most,
+		float least, float radius, int mod);
+void SF_Burn(edict_t *who, edict_t *attacker, const char *effect, int seconds);
+void SF_FireFlame(edict_t *self, vec3_t start, vec3_t dir);
+void SF_FireFireball(edict_t *self, vec3_t start, vec3_t dir);
+void SF_FireSlug(edict_t *self, vec3_t start, vec3_t dir, int damage);
+void SF_FireSplit(edict_t *self, vec3_t start, vec3_t dir);
+void SF_FireBeam(edict_t *self, vec3_t start, vec3_t dir, qboolean burst);
+void SF_FireKnife(edict_t *self, vec3_t start, vec3_t dir);
+void SF_ClaymoreGoOff(edict_t *self);
+void SF_PrecacheEquip(const gitem_t *item);
+void SF_PrecacheEquipHeld(void);
+void SF_UseEquip(edict_t *ent, gitem_t *item);
+void SF_SelectEquip(gclient_t *client, const gitem_t *item);
+void SF_EquipStats(edict_t *ent);
+void SF_GogglesFrame(edict_t *ent);
+qboolean SF_AddFuel(gclient_t *client, int count);
+void SF_StunNear(vec3_t point, float radius);
+void SF_FadeFrom(const vec3_t color, float much, float seconds);
+void SF_EffectTo(int effect, vec3_t origin, vec3_t to);
+void SF_EffectOn(int effect, edict_t *who);
 void SF_ClearEffects(void);
 void SF_PrecacheEffects(void);
 int SF_EffectIndex(const char *name);

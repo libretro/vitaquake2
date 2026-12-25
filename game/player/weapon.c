@@ -100,7 +100,8 @@ PlayerNoise(edict_t *who, vec3_t where, int type)
 		return;
 	}
 
-	if (type == PNOISE_WEAPON)
+	/* (Soldier of Fortune has no silencer, and what it holds is something else) */
+	if ((type == PNOISE_WEAPON) && !sof_active)
 	{
 		if (who->client->silencer_shots)
 		{

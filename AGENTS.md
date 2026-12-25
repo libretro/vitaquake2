@@ -640,3 +640,9 @@ of each (`fx_materials`). What the weapon in the hand shows is in its model
 (`effect NAME WHERE`), and is told as which event of which sequence
 (`TE_SF_HELD`); where a part of a model is `GhoulKit_Bolt` knows, and that is
 where a person's shot is seen too.
+
+What a weapon does besides (`BUTTON_ALTATTACK`, the pad's X and the mouse's
+right) is a second sequence of its model, `sf_weapons` having what it costs
+and what it is. What is thrown, laid down or burns is in `sf_equip.c`, and
+what of it a player has is used as Quake II's inventory is. New items go at
+the end of `sf_items`: a saved game knows them by their place.

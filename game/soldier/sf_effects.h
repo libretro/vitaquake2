@@ -16,7 +16,8 @@
  * from bit 24 on; IMPACT_BLOOD: it is what is behind somebody), how hard, where,
  * which way that faces and which way the shot went. What the weapon in the
  * hand is seen to do is which weapon, which of its sequences and which event
- * of that: the client has the model. */
+ * of that: the client has the model. An effect may also begin on an entity,
+ * and go along with it: its number and the entity's. */
 
 #ifndef SF_EFFECTS_H
 #define SF_EFFECTS_H
@@ -27,6 +28,7 @@
 #define TE_SF_EFFECT		200
 #define TE_SF_IMPACT		201
 #define TE_SF_HELD			202
+#define TE_SF_ON			203
 
 #define IMPACT_MATERIALS	43
 #define IMPACT_WATER		10

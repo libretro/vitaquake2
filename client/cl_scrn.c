@@ -1327,8 +1327,33 @@ The status bar is a small layout program that
 is based on the stats array
 ================
 */
+/* What is seen through Soldier of Fortune's scope: a round piece of it, with
+ * a cross. (A row of it is as high as it takes for a hundred of them.) */
+static void SCR_DrawScope (void)
+{
+	int		x = viddef.width/2, y = viddef.height/2, r = viddef.height*47/100;
+	int		high = viddef.height/100 + 1, line = viddef.height/400 + 1, at, wide, d;
+
+	for (at=0 ; at<viddef.height ; at+=high)
+	{
+		d = at + high/2 - y;
+		wide = d > -r && d < r ? (int)sqrt ((float)(r*r - d*d)) : 0;
+		if (x - wide > 0)
+		{
+			re.DrawFill (0, at, x - wide, high, 0);
+			re.DrawFill (x + wide, at, viddef.width - x - wide, high, 0);
+		}
+	}
+	re.DrawFill (x - r, y, r*9/10, line, 0);
+	re.DrawFill (x + r/10, y, r*9/10, line, 0);
+	re.DrawFill (x, y - r, line, r*9/10, 0);
+	re.DrawFill (x, y + r/10, line, r*9/10, 0);
+}
+
 void SCR_DrawStats (void)
 {
+	if (cl.sof && cl.frame.playerstate.stats[STAT_SF_SCOPE])
+		SCR_DrawScope ();
 	SCR_ExecuteLayoutString (cl.configstrings[CS_STATUSBAR]);
 }
 

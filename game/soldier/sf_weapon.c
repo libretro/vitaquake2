@@ -19,6 +19,12 @@ qboolean GhoulKit_Event(const char *name, int sequence, int n, float *ms,
 qboolean GhoulKit_SequenceAt(const char *name, int sequence, int *first,
 		int *count, float *ms);
 
+enum
+{
+	SHOOTS_BULLET, SHOOTS_ROCKET, SHOOTS_SLUG, SHOOTS_FLAME, SHOOTS_BEAM,
+	ALT_NONE, ALT_THROW, ALT_SCOPE, ALT_BLAST, ALT_BURNING, ALT_SPLIT, ALT_BURST, ALT_FIREBALL
+};
+
 typedef struct
 {
 	const char *classname;
@@ -30,35 +36,56 @@ typedef struct
 	float spread, maxspread; /* degrees: for each shot of a burst, and at most */
 	float range, kick;
 	const char *noise;
+	int shoots; /* SHOOTS_... */
+	/* what is played over and over for as long as it is held, and then */
+	const char *loop, *end;
+	/* what else it can do, what comes after that, and the rounds it takes */
+	const char *alt, *after;
+	int cost, other;
 } sf_weapon_t;
 
 static const sf_weapon_t sf_weapons[] = {
 	{ "item_weapon_knife", "knife", "READY", "IDLE", "FIRE1_1A", NULL, "DONE", NULL,
-	  NULL, 0, 22, 0, 0, 0, 64, 0, NULL },
+	  NULL, 0, 22, 0, 0, 0, 64, 0, NULL, SHOOTS_BULLET, NULL, NULL, "FIRE2_1", "FIRE2_2", 1, ALT_THROW },
 	{ "item_weapon_pistol1", "pistol1", "READY_A", "IDLE_A", "FIRE1_A", "RELOAD_A", "DONE_A", "DRYFIRE_1HAND",
-	  "item_ammo_sp_pistol", 18, 45, 0, 0.3f, 1.5f, 1536, 1, "weapons/gpistol/fire.wav" },
+	  "item_ammo_sp_pistol", 18, 45, 0, 0.3f, 1.5f, 1536, 1, "weapons/gpistol/fire.wav",
+	  SHOOTS_BULLET, NULL, NULL, NULL, NULL, 0, ALT_NONE },
 	{ "item_weapon_pistol2", "pistol2", "READY_A", "IDLE_A", "FIRE1_A", "RELOAD_A", "DONE_A", "DRYFIRE_LHAND",
-	  "item_ammo_sp_pistol2", 9, 120, 0, 0.2f, 0.8f, 2400, 5, "weapons/dpistol/fire.wav" },
+	  "item_ammo_sp_pistol2", 9, 120, 0, 0.2f, 0.8f, 2400, 5, "weapons/dpistol/fire.wav",
+	  SHOOTS_BULLET, NULL, NULL, NULL, NULL, 0, ALT_NONE },
 	{ "item_weapon_machinepistol", "mpistol", "READY", "IDLE", "FIRE2_1", "RELOAD", "DONE", "DRYFIRE",
-	  "item_ammo_sp_pistol", 32, 40, 0, 0.6f, 3.5f, 1536, 0, "weapons/ipistol/fire.wav" },
+	  "item_ammo_sp_pistol", 32, 40, 0, 0.6f, 3.5f, 1536, 0, "weapons/ipistol/fire.wav",
+	  SHOOTS_BULLET, NULL, NULL, NULL, NULL, 0, ALT_NONE },
 	{ "item_weapon_assault_rifle", "assaultrifle", "READY", "IDLE_A", "FIRE1_A", "RELOAD_A", "DONE_A", "DRYFIRE_UP",
-	  "item_ammo_sp_auto", 40, 45, 0, 0.4f, 1.8f, 1536, 0, "weapons/assault/fire.wav" },
+	  "item_ammo_sp_auto", 40, 45, 0, 0.4f, 1.8f, 1536, 0, "weapons/assault/fire.wav",
+	  SHOOTS_BULLET, NULL, NULL, NULL, NULL, 0, ALT_NONE },
 	{ "item_weapon_sniper_rifle", "sniperrifle", "READY", "IDLE_A", "FIRE1", "RELOAD", "DONE_A", "DRYFIRE",
-	  "item_ammo_sp_auto", 6, 80, 0, 0, 0, 4800, 2, "weapons/sniper/fire.wav" },
+	  "item_ammo_sp_auto", 6, 80, 0, 0, 0, 4800, 2, "weapons/sniper/fire.wav",
+	  SHOOTS_BULLET, NULL, NULL, "SCOPEIN", NULL, 0, ALT_SCOPE },
 	{ "item_weapon_shotgun", "shotgun", "READY", "IDLE", "FIRE1", "RELOAD_LOOP", "DONE", "DRYFIRE",
-	  "item_ammo_sp_shotgun", 8, 14, 12, 3.5f, 3.5f, 1024, 5, "weapons/shotgun/fire.wav" },
+	  "item_ammo_sp_shotgun", 8, 14, 12, 3.5f, 3.5f, 1024, 5, "weapons/shotgun/fire.wav",
+	  SHOOTS_BULLET, NULL, NULL, NULL, NULL, 0, ALT_NONE },
 	{ "item_weapon_autoshotgun", "autoshotgun", "READY", "IDLE", "FIRE1", "RELOAD", "DONE", "DRYFIRE",
-	  "item_ammo_sp_slug", 10, 100, 0, 1.5f, 1.5f, 1536, 4, "weapons/autoshot/fire.wav" },
+	  "item_ammo_sp_slug", 10, 100, 0, 1.5f, 1.5f, 1536, 4, "weapons/autoshot/fire.wav",
+	  SHOOTS_SLUG, NULL, NULL, "FIRE2", NULL, 2, ALT_BLAST },
 	{ "item_weapon_machinegun", "machinegun", "READY", "IDLE", "FIRE1_1", "RELOAD", "DONE", "DRYFIRE",
-	  "item_ammo_sp_auto", 40, 100, 0, 0.1f, 0.4f, 2400, 0, "weapons/mgun/fire.wav" },
+	  "item_ammo_sp_auto", 40, 100, 0, 0.1f, 0.4f, 2400, 0, "weapons/mgun/fire.wav",
+	  SHOOTS_BULLET, NULL, NULL, "FIRE2", NULL, 10, ALT_BURNING },
 	{ "item_weapon_rocketlauncher", "rocket", "READY", "IDLE", "FIRE1", "RELOAD", "DONE", "DRYFIRE",
-	  "item_ammo_sp_rocket", 4, 250, 0, 0, 0, 0, 0, "weapons/rocket/fire.wav" }
+	  "item_ammo_sp_rocket", 4, 250, 0, 0, 0, 0, 0, "weapons/rocket/fire.wav",
+	  SHOOTS_ROCKET, NULL, NULL, "FIRE2", NULL, 1, ALT_SPLIT },
+	{ "item_weapon_flamegun", "flamegun", "READY", "IDLE", "FIRE1_1", NULL, "DONE", "DRYFIRE",
+	  NULL, 60, 10, 0, 0, 0, 280, 0, "weapons/flamegun/fire.wav",
+	  SHOOTS_FLAME, "FIRE1_IDLE", "FIRE1_2", "FIRE2_1", "FIRE2_2", 6, ALT_FIREBALL },
+	{ "item_weapon_microwavepulse", "mpg", "READY", "IDLE", "FIRE2", "RELOAD", "DONE", "DRYFIRE",
+	  "item_ammo_sp_battery", 30, 20, 0, 0, 0, 1024, 0, "weapons/mpg/fire.wav",
+	  SHOOTS_BEAM, "FIRE2_LOOP", "FIRE2_END", "FIRE1", "CHARGE", 10, ALT_BURST }
 };
 
 #define SF_WEAPONS ((int)(sizeof(sf_weapons) / sizeof(sf_weapons[0])))
 
 /* (what is in a weapon's magazine is held past the items there are) */
-#define SF_CLIP(client, weapon) ((client)->pers.inventory[MAX_ITEMS - SF_WEAPONS + (int)((weapon) - sf_weapons)])
+#define SF_CLIP(client, weapon) ((client)->pers.inventory[SF_ClipAt((int)((weapon) - sf_weapons))])
 
 /* (of the client's own: the sequence the weapon is in, how far, and the
  * shots of the burst) */
@@ -67,6 +94,26 @@ static const sf_weapon_t sf_weapons[] = {
 #define SF_BURST(client) ((client)->machinegun_shots)
 /* (...of the sequence) */
 #define SF_SHOTS(client) ((client)->breather_sound)
+/* (it does what else it can) */
+#define SF_ALT(client) ((client)->grenade_blew_up)
+
+/* (those there were first are where they were) */
+static int
+SF_ClipAt(int weapon)
+{
+	return (weapon < 10) ? MAX_ITEMS - 10 + weapon : MAX_ITEMS - 1 - weapon;
+}
+
+/* how wide one sees with nothing before one's eye */
+static float
+SF_Wide(gclient_t *client)
+{
+	float fov = (float)atof(Info_ValueForKey(client->pers.userinfo, "fov"));
+
+	return ((fov < 1) || deathmatch->value) ? 90 : (fov > 160) ? 160 : fov;
+}
+
+#define SF_ZOOMED(client) ((client)->ps.fov <= 60)
 
 static const sf_weapon_t *
 SF_Weapon(const gitem_t *item)
@@ -152,7 +199,7 @@ SF_PrecacheWeapon(const gitem_t *item)
 	const char *type, *what;
 	float ms;
 	int first, count, seq, n;
-	const char *names[6];
+	const char *names[10];
 	int i;
 
 	if (!weapon)
@@ -173,8 +220,53 @@ SF_PrecacheWeapon(const gitem_t *item)
 	names[3] = weapon->reload;
 	names[4] = weapon->done;
 	names[5] = weapon->dry;
+	names[6] = weapon->loop;
+	names[7] = weapon->end;
+	names[8] = weapon->alt;
+	names[9] = weapon->after;
 
-	for (i = 0; i < 6; i++)
+	switch (weapon->other)
+	{
+		case ALT_THROW:
+			SV_GhoulIndex("ghoul/enemy/bolt/w_knife.ghb");
+			gi.soundindex("weapons/knife/throwloop.wav");
+			gi.soundindex("weapons/knife/impact.wav");
+			break;
+		case ALT_SCOPE:
+			gi.soundindex("weapons/sniper/zoom.wav");
+			break;
+		case ALT_BLAST:
+			SF_PrecacheThrown(THROWN_BLAST);
+			SF_EffectIndex("weapons/world/slugexplode");
+			SF_EffectIndex("weapons/world/slugthrow");
+			break;
+		case ALT_BURNING:
+			SF_PrecacheThrown(THROWN_BURNING);
+			break;
+		case ALT_SPLIT:
+			SF_EffectIndex("weapons/world/rockettrail_alt1");
+			SF_EffectIndex("weapons/world/rockettrail_alt2");
+			SF_EffectIndex("weapons/world/rocketsplit");
+			SF_EffectIndex("weapons/world/rocketexplode_alt");
+			SV_GhoulIndex("ghoul/weapon/projectiles/rocket/rocket.ghb");
+			gi.soundindex("weapons/rocket/flylp.wav");
+			break;
+		case ALT_BURST:
+			SF_EffectIndex("weapons/world/mpgburst");
+			SF_EffectIndex("weapons/world/mpgzap");
+			break;
+		case ALT_FIREBALL:
+			SF_EffectIndex("weapons/world/fthrower");
+			SF_EffectIndex("weapons/world/flamehitwall");
+			SF_EffectIndex("weapons/world/fballtrail");
+			SF_EffectIndex("weapons/world/fballimpact");
+			SF_EffectIndex("environ/onfireburst");
+			break;
+		default:
+			break;
+	}
+
+	for (i = 0; i < 10; i++)
 	{
 		seq = names[i] ? GhoulKit_Sequence(SF_WeaponModel(weapon), names[i], &first, &count, &ms) : -1;
 
@@ -334,7 +426,22 @@ SF_Fire(edict_t *ent, const sf_weapon_t *weapon)
 			SF_Bullet(ent, start, forward, weapon->damage, 4, wide * 0.01745f, 8192, MOD_SHOTGUN);
 		}
 	}
-	else if (weapon->range)
+	else if (weapon->shoots == SHOOTS_FLAME)
+	{
+		VectorMA(start, 24, forward, start);
+		VectorMA(start, 6, right, start);
+		start[2] -= 8;
+		SF_FireFlame(ent, start, forward);
+	}
+	else if (weapon->shoots == SHOOTS_BEAM)
+	{
+		SF_FireBeam(ent, start, forward, false);
+	}
+	else if (weapon->shoots == SHOOTS_SLUG)
+	{
+		SF_FireSlug(ent, start, forward, weapon->damage);
+	}
+	else if (weapon->shoots == SHOOTS_BULLET)
 	{
 		SF_Bullet(ent, start, forward, weapon->damage, 2, wide * 0.01745f, 8192, MOD_MACHINEGUN);
 	}
@@ -346,7 +453,15 @@ SF_Fire(edict_t *ent, const sf_weapon_t *weapon)
 	client->kick_angles[0] = -weapon->kick;
 
 	/* (who sees the flash hears the shot with it) */
-	if (weapon->noise && ((maxclients->value > 1) || !SF_Flashes(weapon)))
+	if (weapon->shoots >= SHOOTS_FLAME)
+	{
+		/* (these are heard as they begin) */
+		if (SF_SHOTS(client) < 2)
+		{
+			gi.sound(ent, CHAN_WEAPON, gi.soundindex((char *)weapon->noise), 1, ATTN_NORM, 0);
+		}
+	}
+	else if (weapon->noise && ((maxclients->value > 1) || !SF_Flashes(weapon) || SF_ZOOMED(client)))
 	{
 		gi.sound(ent, CHAN_WEAPON, gi.soundindex((char *)weapon->noise), 1, ATTN_NORM, 0);
 	}
@@ -355,6 +470,46 @@ SF_Fire(edict_t *ent, const sf_weapon_t *weapon)
 	gi.WriteShort(ent - g_edicts);
 	gi.WriteByte(MZ_SILENCED | MZ_BLASTER2);
 	gi.multicast(ent->s.origin, MULTICAST_PVS);
+	PlayerNoise(ent, start, PNOISE_WEAPON);
+}
+
+/* what else a weapon can do is done */
+static void
+SF_AltFire(edict_t *ent, const sf_weapon_t *weapon)
+{
+	gclient_t *client = ent->client;
+	vec3_t start, forward;
+
+	AngleVectors(client->v_angle, forward, NULL, NULL);
+	VectorCopy(ent->s.origin, start);
+	start[2] += ent->viewheight;
+
+	switch (weapon->other)
+	{
+		case ALT_THROW:
+			SF_FireKnife(ent, start, forward);
+			break;
+		case ALT_BLAST:
+			SF_Throw(ent, THROWN_BLAST, start, client->v_angle);
+			client->kick_angles[0] = -weapon->kick;
+			break;
+		case ALT_BURNING:
+			SF_Throw(ent, THROWN_BURNING, start, client->v_angle);
+			break;
+		case ALT_SPLIT:
+			SF_FireSplit(ent, start, forward);
+			client->kick_angles[0] = -2;
+			break;
+		case ALT_BURST:
+			SF_FireBeam(ent, start, forward, true);
+			break;
+		case ALT_FIREBALL:
+			SF_FireFireball(ent, start, forward);
+			break;
+		default:
+			return;
+	}
+
 	PlayerNoise(ent, start, PNOISE_WEAPON);
 }
 
@@ -385,6 +540,8 @@ SF_TakeRounds(gclient_t *client, const gitem_t *item)
 	return true;
 }
 
+static void SF_Unzoom(gclient_t *client);
+
 static qboolean
 SF_Reload(edict_t *ent, const sf_weapon_t *weapon)
 {
@@ -398,6 +555,8 @@ SF_Reload(edict_t *ent, const sf_weapon_t *weapon)
 	}
 
 	SF_BURST(client) = 0;
+	SF_ALT(client) = false;
+	SF_Unzoom(client);
 	client->weaponstate = WEAPON_ACTIVATING;
 	return true;
 }
@@ -422,6 +581,36 @@ SF_Reloaded(gclient_t *client, const sf_weapon_t *weapon)
 	}
 }
 
+static void
+SF_Unzoom(gclient_t *client)
+{
+	if (SF_ZOOMED(client))
+	{
+		client->ps.fov = SF_Wide(client);
+	}
+}
+
+/* fuel goes into what burns it, if one has that or not */
+qboolean
+SF_AddFuel(gclient_t *client, int count)
+{
+	const sf_weapon_t *weapon = SF_Weapon(FindItemByClassname("item_weapon_flamegun"));
+
+	if (!weapon || (SF_CLIP(client, weapon) >= weapon->clip))
+	{
+		return false;
+	}
+
+	SF_CLIP(client, weapon) += count;
+
+	if (SF_CLIP(client, weapon) > weapon->clip)
+	{
+		SF_CLIP(client, weapon) = weapon->clip;
+	}
+
+	return true;
+}
+
 /* (the best there are rounds for) */
 static void
 SF_TakeAnother(edict_t *ent)
@@ -429,12 +618,14 @@ SF_TakeAnother(edict_t *ent)
 	gclient_t *client = ent->client;
 	int i, best = 0;
 
-	for (i = 1; i < SF_WEAPONS - 1; i++)
+	for (i = 1; i < SF_WEAPONS; i++)
 	{
 		gitem_t *item = FindItemByClassname((char *)sf_weapons[i].classname);
 		int *reserve = SF_Reserve(client, &sf_weapons[i]);
 
-		if (item && client->pers.inventory[ITEM_INDEX(item)] &&
+		/* (not one that is as bad for who has it) */
+		if ((sf_weapons[i].shoots != SHOOTS_ROCKET) && (sf_weapons[i].shoots != SHOOTS_FLAME) &&
+			item && client->pers.inventory[ITEM_INDEX(item)] &&
 			(SF_CLIP(client, &sf_weapons[i]) || (reserve && *reserve)))
 		{
 			best = i;
@@ -455,6 +646,8 @@ SF_Draw(edict_t *ent)
 	client->newweapon = NULL;
 	SF_BURST(client) = 0;
 	SF_SEQUENCE(client) = 0;
+	SF_ALT(client) = false;
+	SF_Unzoom(client);
 	client->ps.gunindex = 0;
 	client->ps.gunframe = 0;
 	weapon = SF_Weapon(client->pers.weapon);
@@ -476,10 +669,11 @@ SF_WeaponThink(edict_t *ent)
 	const char *type, *what;
 	float ms, at;
 	int first, count, seq, n;
-	qboolean pulled;
+	qboolean pulled, other;
 
 	if (ent->health <= 0)
 	{
+		SF_Unzoom(client);
 		client->ps.gunindex = 0;
 		return;
 	}
@@ -499,11 +693,13 @@ SF_WeaponThink(edict_t *ent)
 	if (g_edicts->style & (SF_UNARMED | SF_HOLSTERED))
 	{
 		client->ps.gunindex = 0;
-		client->latched_buttons &= ~BUTTON_ATTACK;
+		SF_Unzoom(client);
+		client->latched_buttons &= ~(BUTTON_ATTACK | BUTTON_ALTATTACK);
 		return;
 	}
 
-	client->ps.gunindex = SV_GhoulIndex(SF_WeaponModel(weapon));
+	/* (what is before one's eye hides it) */
+	client->ps.gunindex = SF_ZOOMED(client) ? 0 : SV_GhoulIndex(SF_WeaponModel(weapon));
 	seq = SF_SEQUENCE(client) - 1;
 
 	if ((seq < 0) && !SF_Play(ent, weapon, weapon->idle))
@@ -515,6 +711,20 @@ SF_WeaponThink(edict_t *ent)
 	at = SF_ELAPSED(client);
 	SF_ELAPSED(client) = at + 1000 * FRAMETIME;
 	pulled = ((client->buttons | client->latched_buttons) & BUTTON_ATTACK) != 0;
+	other = ((client->buttons | client->latched_buttons) & BUTTON_ALTATTACK) != 0;
+
+	/* (it is nearer for as long as it is held) */
+	if (SF_ZOOMED(client) && SF_ALT(client))
+	{
+		if (client->buttons & BUTTON_ALTATTACK)
+		{
+			client->ps.fov -= (client->ps.fov > 10) ? 5 : 0;
+		}
+		else
+		{
+			SF_ALT(client) = false;
+		}
+	}
 
 	/* what is in the sequence between the frame before and this one */
 	for (n = 0; GhoulKit_Event(SF_WeaponModel(weapon), seq, n, &ms, &type, &what); n++)
@@ -530,12 +740,53 @@ SF_WeaponThink(edict_t *ent)
 		}
 		else if (!strcmp(type, "effect"))
 		{
+			if (!client->ps.gunindex)
+			{
+				continue;
+			}
+
 			gi.WriteByte(svc_temp_entity);
 			gi.WriteByte(TE_SF_HELD);
 			gi.WriteByte(client->ps.gunindex);
 			gi.WriteShort(seq);
 			gi.WriteByte(n);
 			gi.unicast(ent, false);
+		}
+		else if (!strcmp(type, "altfire") && (client->weaponstate == WEAPON_FIRING) && SF_ALT(client))
+		{
+			/* (as above: each of the rockets) */
+			if (SF_SHOTS(client)++)
+			{
+				if (!SF_CLIP(client, weapon))
+				{
+					continue;
+				}
+
+				SF_CLIP(client, weapon)--;
+			}
+
+			SF_AltFire(ent, weapon);
+		}
+		else if (weapon->loop && !strcmp(type, "fire") && (client->weaponstate == WEAPON_FIRING))
+		{
+			/* (these burn for as long as they are held, some of it as a
+			 * sequence of it begins and some as it says) */
+			if (!(client->buttons & BUTTON_ATTACK) || ((*what == '1') && !SF_CLIP(client, weapon)))
+			{
+				client->weaponstate = WEAPON_ACTIVATING;
+				SF_SEQUENCE(client) = 0;
+				SF_SHOTS(client) = 0;
+				SF_Play(ent, weapon, weapon->end);
+				return;
+			}
+
+			if (*what == '1')
+			{
+				SF_CLIP(client, weapon)--;
+			}
+
+			SF_SHOTS(client)++;
+			SF_Fire(ent, weapon);
 		}
 		else if (!strcmp(type, "fire") && (client->weaponstate == WEAPON_FIRING))
 		{
@@ -603,10 +854,62 @@ SF_WeaponThink(edict_t *ent)
 			}
 
 			SF_SHOTS(client) = 0;
+			SF_ALT(client) = false;
 			client->weaponstate = WEAPON_FIRING;
 			SF_Play(ent, weapon, weapon->fire);
 			ent->client->anim_priority = ANIM_ATTACK;
 			return;
+		}
+
+		if (other)
+		{
+			client->latched_buttons &= ~BUTTON_ALTATTACK;
+
+			if (weapon->other == ALT_SCOPE)
+			{
+				if (!SF_ZOOMED(client))
+				{
+					client->weaponstate = WEAPON_ACTIVATING;
+					SF_ALT(client) = true;
+					SF_Play(ent, weapon, weapon->alt);
+				}
+				else if (!SF_ALT(client))
+				{
+					SF_Unzoom(client);
+					client->weaponstate = WEAPON_ACTIVATING;
+					SF_Play(ent, weapon, "SCOPEOUT");
+				}
+
+				return;
+			}
+
+			if (weapon->alt)
+			{
+				/* (the last knife is not thrown) */
+				int *have = weapon->clip ? &SF_CLIP(client, weapon) :
+					&client->pers.inventory[ITEM_INDEX(client->pers.weapon)];
+
+				if (*have < weapon->cost + (weapon->clip ? 0 : 1))
+				{
+					if (!SF_Reload(ent, weapon) && weapon->dry)
+					{
+						SF_Play(ent, weapon, weapon->dry);
+						client->weaponstate = WEAPON_ACTIVATING;
+					}
+
+					return;
+				}
+
+				if (SF_Play(ent, weapon, weapon->alt))
+				{
+					*have -= weapon->cost;
+					SF_SHOTS(client) = 0;
+					SF_ALT(client) = true;
+					client->weaponstate = WEAPON_FIRING;
+				}
+
+				return;
+			}
 		}
 	}
 
@@ -623,6 +926,26 @@ SF_WeaponThink(edict_t *ent)
 			return;
 		case WEAPON_FIRING:
 
+			/* (what comes after it) */
+			if (SF_ALT(client))
+			{
+				int dummy;
+
+				if (weapon->after && (seq == GhoulKit_Sequence(SF_WeaponModel(weapon), weapon->alt, &dummy, &dummy, &ms)) &&
+					SF_Play(ent, weapon, weapon->after))
+				{
+					return;
+				}
+
+				SF_ALT(client) = false;
+			}
+			else if (weapon->loop && (client->buttons & BUTTON_ATTACK) && SF_CLIP(client, weapon))
+			{
+				SF_CLIP(client, weapon)--;
+				SF_Play(ent, weapon, weapon->loop);
+				return;
+			}
+
 			if (weapon->clip && !SF_CLIP(client, weapon) && SF_Reload(ent, weapon))
 			{
 				return;
@@ -637,6 +960,16 @@ SF_WeaponThink(edict_t *ent)
 		case WEAPON_ACTIVATING:
 		{
 			int was, dummy;
+
+			/* (it is before his eye) */
+			if ((weapon->other == ALT_SCOPE) && SF_ALT(client) && !SF_ZOOMED(client) &&
+				(seq == GhoulKit_Sequence(SF_WeaponModel(weapon), weapon->alt, &dummy, &dummy, &ms)))
+			{
+				client->ps.fov = 60;
+				client->ps.gunindex = 0;
+				gi.sound(ent, CHAN_ITEM, gi.soundindex("weapons/sniper/zoom.wav"), 1, ATTN_NORM, 0);
+				break;
+			}
 
 			was = weapon->reload ? GhoulKit_Sequence(SF_WeaponModel(weapon), weapon->reload,
 					&dummy, &dummy, &ms) : -1;
@@ -683,6 +1016,8 @@ SF_SetStats(edict_t *ent)
 	client->ps.stats[STAT_AMMO_ICON] = (weapon && weapon->clip) ? gi.imageindex("frame_bottom") : 0;
 	client->ps.stats[STAT_AMMO] = (weapon && weapon->clip) ? SF_CLIP(client, weapon) : 0;
 	client->ps.stats[STAT_SELECTED_ICON] = reserve ? *reserve : 0;
+	client->ps.stats[STAT_SF_SCOPE] = (weapon && SF_ZOOMED(client) && !ent->client->ps.stats[STAT_H2_CAMERA]) ? 1 : 0;
+	SF_EquipStats(ent);
 }
 
 /* (the knife, and the pistol with as much again as is in it) */

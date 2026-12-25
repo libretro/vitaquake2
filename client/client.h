@@ -440,6 +440,7 @@ void CL_AddEffects (void);
 void CL_ParseEffect (void);
 void CL_ParseImpact (void);
 void CL_ParseHeld (void);
+void CL_ParseEffectOn (void);
 /* the weapon in the hand as it is drawn; no model: there is none */
 extern entity_t	cl_held;
 void CL_AddH2Effect (entity_state_t *s, centity_t *cent, vec3_t origin);

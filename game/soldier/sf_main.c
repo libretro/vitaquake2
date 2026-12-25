@@ -24,6 +24,11 @@ const char *sf_statusbar =
 	/* (armor) */
 	"if 5 "
 	"	xl 164 yb -28 snum 5 "
+	"endif "
+	/* (what is used next, and how many) */
+	"if 9 "
+	"	xr -205 yb -68 pic 9 "
+	"	xr -170 yb -28 snum 10 "
 	"endif ";
 
 void

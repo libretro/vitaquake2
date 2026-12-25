@@ -472,6 +472,7 @@ typedef struct
 /* button bits */
 #define BUTTON_ATTACK 1
 #define BUTTON_USE 2
+#define BUTTON_ALTATTACK 4 /* (Soldier of Fortune) a weapon does what else it can */
 #define BUTTON_ANY 128 /* any key whatsoever */
 
 /* usercmd_t is sent to the server each client frame */
@@ -575,6 +576,7 @@ typedef struct
 #define RDF_NOWORLDMODEL 2          /* used for player configuration screen */
 #define RDF_IRGOGGLES 4
 #define RDF_UVGOGGLES 8
+#define RDF_BRIGHT 16 /* (Soldier of Fortune) what light there is is made much of */
 
 /* muzzle flashes / player effects */
 #define MZ_BLASTER 0
@@ -947,6 +949,7 @@ typedef enum
 #define STAT_FLASHES 15                 /* cleared each frame, 1 = health, 2 = armor */
 #define STAT_CHASE 16
 #define STAT_SPECTATOR 17
+#define STAT_SF_SCOPE 29                /* (Soldier of Fortune) seen through a scope */
 #define STAT_H2_CAMERA 31               /* (Heretic II) seen through a camera */
 
 #define MAX_STATS 32

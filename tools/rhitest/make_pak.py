@@ -26,7 +26,7 @@ import struct
 import sys
 
 # (Soldier of Fortune's layout)
-SOF_MODES = ('sof', 'sofbare', 'sofman', 'sofpast', 'soffoe', 'sofscene', 'sofsound', 'sofeffect')
+SOF_MODES = ('sof', 'sofbare', 'sofman', 'sofpast', 'soffoe', 'sofscene', 'sofsound', 'sofeffect', 'sofequip')
 
 
 def pcx(width, height, pixels, palette):
@@ -695,6 +695,11 @@ def box_map(mode=''):
                 # (...and more in view than is sorted without room for it)
                 b'{\n"classname" "misc_iraq_pottery"\n"origin" "%d %d 20"\n}\n' % (60 + n % 5 * 12, n // 5 * 12 - 80)
                 for n in range(70)) + b'\0'
+        if mode == 'sofequip':
+            # (at the player's feet: something to throw, and a rifle)
+            entities = entities.rstrip(b'\0') + (
+                b'{\n"classname" "item_equip_grenade"\n"origin" "-64 0 -40"\n}\n'
+                b'{\n"classname" "item_weapon_sniper_rifle"\n"origin" "-64 0 -40"\n}\n\0')
         if mode == 'sofeffect':
             # (one that stays; one that falls, and is another where it lands;
             # one there is no file of; and sparks)
@@ -1229,6 +1234,15 @@ def main():
                 ('READY_A', ()), ('IDLE_A', ()), ('FIRE1_A', ((50.0, 'fire', ''),) + (
                     ((50.0, 'effect', 'rhitest/flash flash'),) if mode == 'sofeffect' else ())),
                 ('RELOAD_A', ((0.0, 'sound', '/weapons/gpistol/reloadout'),)), ('DONE_A', ()), ('DRYFIRE_1HAND', ())))
+            if mode == 'sofequip':
+                rifle = 'ghoul/weapon/inview/sniperrifle/'
+                files[rifle + 'sniperrifle.ghb'] = ghb('PISTOL1', 2.0, place=(-4.0, -12.0, -5.0), sequences=[
+                    (name, ((50.0, 'fire', ''), (150.0, 'sound', '/weapons/after')) if name == 'FIRE1' else ())
+                    for name in ('READY', 'IDLE_A', 'FIRE1', 'RELOAD', 'DONE_A', 'DRYFIRE', 'SCOPEIN', 'SCOPEOUT')])
+                files['sound/weapons/after.wav'] = wav(22050, 0.4, 230)
+                files[rifle + 'pistol1.tga'] = tga(32, 32, lambda x, y: (200, 200, 60))
+                files['ghoul/enemy/bolt/w_sniperrifle.ghb'] = files['ghoul/items/projectiles/grenade.ghb'] = ghb('BOX', 4.0)
+                files['ghoul/enemy/bolt/box.tga'] = files['ghoul/items/projectiles/box.tga'] = tga(32, 32, lambda x, y: (90, 90, 90))
             files[gun + '.tga'] = tga(32, 32, lambda x, y: (200, 200, 60))
             files['sound/weapons/gpistol/fire.wav'] = wav(22050, 0.2, 90)
             files['ghoul/items/pick-ups/ammo/box.ghb'] = ghb('BOX', 6.0)

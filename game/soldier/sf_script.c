@@ -955,6 +955,7 @@ SF_View(edict_t *ent)
 	int i;
 
 	SF_SoundsFrame(ent);
+	SF_GogglesFrame(ent);
 	ps->stats[STAT_H2_CAMERA] = 0;
 	ps->pmove.pm_flags &= ~PMF_NO_PREDICTION;
 
@@ -1045,6 +1046,20 @@ SF_Fade(const vec3_t color, float seconds, qboolean from)
 	VectorCopy(color, sf_play.fade);
 	sf_play.fade_rate = (from ? -FRAMETIME : FRAMETIME) / ((seconds > 0) ? seconds : 5);
 	sf_play.fade_alpha = from ? 1 : 0;
+}
+
+/* (a flash: only so much of it, and not in the way of a scene's) */
+void
+SF_FadeFrom(const vec3_t color, float much, float seconds)
+{
+	if ((sf_play.fade_rate > 0) || (sf_play.fade_alpha > much))
+	{
+		return;
+	}
+
+	VectorCopy(color, sf_play.fade);
+	sf_play.fade_alpha = much;
+	sf_play.fade_rate = -FRAMETIME * much / ((seconds > 0.1f) ? seconds : 0.1f);
 }
 
 void

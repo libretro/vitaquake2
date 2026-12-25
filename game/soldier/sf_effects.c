@@ -80,6 +80,33 @@ SF_Effect(int effect, vec3_t origin, vec3_t dir, const vec3_t to)
 	gi.multicast(origin, MULTICAST_PVS);
 }
 
+/* ...from one place to another */
+void
+SF_EffectTo(int effect, vec3_t origin, vec3_t to)
+{
+	vec3_t dir;
+
+	VectorSubtract(to, origin, dir);
+	VectorNormalize(dir);
+	SF_Effect(effect, origin, dir, to);
+}
+
+/* ...on somebody, and goes along with him */
+void
+SF_EffectOn(int effect, edict_t *who)
+{
+	if (effect <= 0)
+	{
+		return;
+	}
+
+	gi.WriteByte(svc_temp_entity);
+	gi.WriteByte(TE_SF_ON);
+	gi.WriteByte(effect);
+	gi.WriteShort(who - g_edicts);
+	gi.multicast(who->s.origin, MULTICAST_PVS);
+}
+
 /* a shot goes into what is not somebody */
 void
 SF_Impact(trace_t *tr, vec3_t dir, int damage)

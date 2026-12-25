@@ -968,6 +968,7 @@ SP_worldspawn(edict_t *ent)
 	{
 		gi.configstring(CS_STATUSBAR, (char *)sf_statusbar);
 		SF_PrecacheHeld();
+		SF_PrecacheEquipHeld();
 	}
 
 	/* --------------- */

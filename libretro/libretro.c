@@ -242,6 +242,7 @@ static struct retro_input_descriptor input_desc[] = {
    { 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_RIGHT,  "Use Inventory Item" },
    { 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_B,      "Menu Cancel" },
    { 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_A,      "Menu Select" },
+   { 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_X,      "Second Fire (Soldier of Fortune)" },
    { 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_Y,      "Next Weapon" },
    { 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_L,      "Run" },
    { 0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_R,      "Crouch / Descend" },
@@ -271,7 +272,7 @@ static const input_bind_t input_binds_pad[] = {
    [RETRO_DEVICE_ID_JOYPAD_LEFT]   = { "LEFTARROW",  K_LEFTARROW,  "inven" },
    [RETRO_DEVICE_ID_JOYPAD_RIGHT]  = { "RIGHTARROW", K_RIGHTARROW, "invuse" },
    [RETRO_DEVICE_ID_JOYPAD_A]      = { "AUX1",       K_AUX1,       "" }, /* Menu Select */
-   [RETRO_DEVICE_ID_JOYPAD_X]      = { 0 },
+   [RETRO_DEVICE_ID_JOYPAD_X]      = { "AUX9",       K_AUX9,       "" }, /* (Soldier of Fortune) Second Fire */
    [RETRO_DEVICE_ID_JOYPAD_L]      = { "AUX3",       K_AUX3,       "+speed" },
    [RETRO_DEVICE_ID_JOYPAD_R]      = { "AUX5",       K_AUX5,       "+movedown" },
    [RETRO_DEVICE_ID_JOYPAD_L2]     = { "AUX6",       K_AUX6,       "+moveup" },
@@ -618,6 +619,8 @@ static void set_input_binds(void)
        * Fortune's) */
       if (game_is(GAME_MODULE_HERETIC2) || game_is(GAME_MODULE_SOF))
          Cbuf_AddText("bind e \"+use\"\n");
+      if (game_is(GAME_MODULE_SOF))
+         Cbuf_AddText("bind MOUSE2 \"+altattack\"\nbind g \"use Grenade\"\nbind h \"use Medical kit\"\n");
       return;
    }
 
@@ -641,6 +644,8 @@ static void set_input_binds(void)
 
    if (game_is(GAME_MODULE_HERETIC2) || game_is(GAME_MODULE_SOF))
       Cbuf_AddText("bind AUX1 \"+use\"\n");
+   if (game_is(GAME_MODULE_SOF))
+      Cbuf_AddText("bind AUX9 \"+altattack\"\n");
 }
 
 static bool context_needs_reinit = true;
@@ -1779,6 +1784,10 @@ void Sys_SendKeyEvents (void)
 
       /* Menu Select */
       SET_BOUND_KEY_PAD(ret, RETRO_DEVICE_ID_JOYPAD_A);
+
+      /* Second Fire */
+      if (game_is(GAME_MODULE_SOF))
+         SET_BOUND_KEY_PAD(ret, RETRO_DEVICE_ID_JOYPAD_X);
    }
 
    sys_frame_time = curtime;

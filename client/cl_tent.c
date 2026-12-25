@@ -705,14 +705,16 @@ void CL_ParseTEnt (void)
 	int		magnitude;
 
 	type = MSG_ReadByte (&net_message);
-	if (cl.sof && type >= TE_SF_EFFECT && type <= TE_SF_HELD)
+	if (cl.sof && type >= TE_SF_EFFECT && type <= TE_SF_ON)
 	{
 		if (type == TE_SF_EFFECT)
 			CL_ParseEffect ();
 		else if (type == TE_SF_IMPACT)
 			CL_ParseImpact ();
-		else
+		else if (type == TE_SF_HELD)
 			CL_ParseHeld ();
+		else
+			CL_ParseEffectOn ();
 		return;
 	}
 

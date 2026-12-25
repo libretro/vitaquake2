@@ -17,7 +17,7 @@ typedef struct
 
 enum
 {
-	KIND_AMMO, KIND_WEAPON, KIND_ARMOR, KIND_HEALTH, KIND_OTHER
+	KIND_AMMO, KIND_WEAPON, KIND_ARMOR, KIND_EQUIP
 };
 
 static qboolean SF_Pickup(edict_t *ent, edict_t *other);
@@ -48,7 +48,15 @@ static const gitem_t sf_items[] = {
 	SF_ITEM("item_ammo_sp_battery", "ghoul/items/pick-ups/ammo/box.ghb", NULL, "Batteries", 30, NULL, IT_AMMO, KIND_AMMO, 250),
 	SF_ITEM("item_ammo_sp_gas", "ghoul/items/pick-ups/ammo/box.ghb", NULL, "Fuel", 30, NULL, IT_AMMO, KIND_AMMO, 250),
 	SF_ITEM("item_equip_armor", "ghoul/items/pick-ups/armor/armor.ghb", NULL, "Armor", 50, NULL, IT_ARMOR, KIND_ARMOR, 100),
-	SF_ITEM("item_equip_medkit", "ghoul/items/pick-ups/medkit/medkit.ghb", NULL, "Medical kit", 25, NULL, 0, KIND_HEALTH, 100)
+	SF_ITEM("item_equip_medkit", "ghoul/items/pick-ups/medkit/medkit.ghb", SF_UseEquip, "Medical kit", 1, NULL, IT_POWERUP, KIND_EQUIP, 2),
+	/* (what is new is at the end: a saved game knows them by their place) */
+	SF_ITEM("item_weapon_flamegun", "ghoul/enemy/bolt/w_flamethrower.ghb", SF_UseWeapon, "Flamethrower", 1, NULL, IT_WEAPON, KIND_WEAPON, 0),
+	SF_ITEM("item_weapon_microwavepulse", "ghoul/enemy/bolt/w_mpg.ghb", SF_UseWeapon, "Microwave pulse gun", 1, NULL, IT_WEAPON, KIND_WEAPON, 0),
+	SF_ITEM("item_equip_flashpack", "ghoul/items/projectiles/flashpak.ghb", SF_UseEquip, "Flash pack", 1, NULL, IT_POWERUP, KIND_EQUIP, 6),
+	SF_ITEM("item_equip_c4", "ghoul/items/projectiles/c4.ghb", SF_UseEquip, "C4", 1, NULL, IT_POWERUP, KIND_EQUIP, 4),
+	SF_ITEM("item_equip_light_goggles", "ghoul/enemy/bolt/acc_goggles.ghb", SF_UseEquip, "Light amplification goggles", 100, NULL, IT_POWERUP, KIND_EQUIP, 100),
+	SF_ITEM("item_equip_claymore", "ghoul/items/projectiles/claymore.ghb", SF_UseEquip, "Claymore", 1, NULL, IT_POWERUP, KIND_EQUIP, 6),
+	SF_ITEM("item_equip_grenade", "ghoul/items/projectiles/grenade.ghb", SF_UseEquip, "Grenade", 1, NULL, IT_POWERUP, KIND_EQUIP, 6)
 };
 
 /* (as box.ifl lists the box's pictures) */
@@ -100,6 +108,16 @@ SF_Pickup(edict_t *ent, edict_t *other)
 	{
 		case KIND_AMMO:
 
+			if (!strcmp(ent->item->classname, "item_ammo_sp_gas"))
+			{
+				if (!SF_AddFuel(client, count))
+				{
+					return false;
+				}
+
+				break;
+			}
+
 			if (*have >= most)
 			{
 				return false;
@@ -110,6 +128,13 @@ SF_Pickup(edict_t *ent, edict_t *other)
 			break;
 
 		case KIND_WEAPON:
+
+			/* (there can be more knives than one) */
+			if (*have && !strcmp(ent->item->classname, "item_weapon_knife") && (*have < 6))
+			{
+				++*have;
+				break;
+			}
 
 			if (*have)
 			{
@@ -135,18 +160,14 @@ SF_Pickup(edict_t *ent, edict_t *other)
 
 		default:
 
-			if (other->health >= other->max_health)
+			if (*have >= most)
 			{
 				return false;
 			}
 
-			other->health += count;
-
-			if (other->health > other->max_health)
-			{
-				other->health = other->max_health;
-			}
-
+			*have += count;
+			*have = (*have > most) ? most : *have;
+			SF_SelectEquip(client, ent->item);
 			break;
 	}
 
@@ -225,6 +246,8 @@ SF_SpawnItem(edict_t *ent)
 	{
 		SF_PrecacheWeapon(item);
 	}
+
+	SF_PrecacheEquip(item);
 
 	gi.soundindex(item->pickup_sound);
 	SF_SetModel(ent, item->world_model);

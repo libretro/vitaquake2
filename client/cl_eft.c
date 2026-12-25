@@ -268,6 +268,8 @@ static int FX_Pick (int of)
 	return n < of ? n : of - 1;
 }
 
+static const vec3_t	vec3_up = { 0, 0, 1 };
+
 /* --- the files --- */
 
 typedef struct
@@ -1670,8 +1672,28 @@ void CL_ParseEffect (void)
 	{
 		MSG_ReadPos (&net_message, to);
 		if (e)
+		{
+			/* (that is told better than the way it goes) */
 			VectorCopy (to, e->to);
+			VectorSubtract (to, origin, dir);
+			if (VectorNormalize (dir) > 1)
+				FX_AxisOf (dir, e->axis);
+		}
 	}
+}
+
+/* ...or on somebody */
+void CL_ParseEffectOn (void)
+{
+	int		slot = MSG_ReadByte (&net_message), n = MSG_ReadShort (&net_message);
+	fx_t	*e = NULL;
+
+	if (n < 1 || n >= MAX_EDICTS)
+		return;
+	if (fx && slot > 0 && slot < SF_EFFECTS)
+		e = FX_Start (fx->slots[slot], cl_entities[n].current.origin, vec3_up);
+	if (e)
+		e->entity = n;
 }
 
 /* a puff of what a shot knocks out: how many times its size it is after a

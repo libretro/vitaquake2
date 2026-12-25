@@ -1326,6 +1326,38 @@ SF_Flee(edict_t *self, float dist)
 	}
 }
 
+/* who sees something go off, or is by it, is no use for a while */
+void
+SF_StunNear(vec3_t point, float radius)
+{
+	edict_t *who = NULL;
+	vec3_t v, forward, eye;
+	trace_t tr;
+
+	radius = (radius > 600) ? 600 : radius;
+
+	while ((who = findradius(who, point, radius)) != NULL)
+	{
+		if (!SF_Person(who) || (who->health <= 0) || (P_DOES(who) == DO_ACT) || (P_DOES(who) == DO_PATH))
+		{
+			continue;
+		}
+
+		VectorCopy(who->s.origin, eye);
+		eye[2] += who->viewheight;
+		VectorSubtract(point, eye, v);
+		AngleVectors(who->s.angles, forward, NULL, NULL);
+		tr = gi.trace(point, NULL, NULL, eye, who, MASK_OPAQUE);
+
+		if ((tr.fraction < 1.0) || ((VectorNormalize(v) > 100) && (DotProduct(v, forward) < 0)))
+		{
+			continue;
+		}
+
+		SF_Do(who, DO_COWER, "STD_XAFRAIDSHAKE_N_N_N CCH_XCCHCOWER_MID_A_A STD_ISTAND_N_A_N", 2 + random() * 2);
+	}
+}
+
 /* ------------------------------------------------ what he is told to do */
 
 static void SF_WakePerson(edict_t *self);
