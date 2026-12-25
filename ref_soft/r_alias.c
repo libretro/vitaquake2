@@ -24,6 +24,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 */
 #include "r_local.h"
 #include "../ref_common/r_ghoul.h"
+#include "r_aliasverts.h"
 
 #define LIGHT_MIN	5		/* lowest light value we'll allow, to avoid the
 							    *  need for inner-loop light clamping */
@@ -421,59 +422,31 @@ R_AliasTransformFinalVerts
 */
 void R_AliasTransformFinalVerts( int numpoints, finalvert_t *fv, dtrivertx_t *oldv, dtrivertx_t *newv )
 {
-	int i;
+	aliasverts_t	av;
 
-	for ( i = 0; i < numpoints; i++, fv++, oldv++, newv++ )
-	{
-		int		temp;
-		float	lightcos, *plightnormal;
-		vec3_t  lerped_vert;
+	av.normals = r_avertexnormals;
+	memcpy( av.transform, aliastransform, sizeof( av.transform ) );
+	VectorCopy( r_lerp_move, av.move );
+	VectorCopy( r_lerp_backv, av.back );
+	VectorCopy( r_lerp_frontv, av.front );
+	// PMM - added double damage shell
+	av.shell = ( refsoft_currententity->flags & ( RF_SHELL_RED | RF_SHELL_GREEN | RF_SHELL_BLUE | RF_SHELL_DOUBLE | RF_SHELL_HALF_DAM ) )
+		? POWERSUIT_SCALE : 0;
+	VectorCopy( r_plightvec, av.light );
+	av.shade = r_shadelight;
+	av.ambient = r_ambientlight;
+	av.zclip = ALIAS_Z_CLIP_PLANE;
+	av.ziscale = s_ziscale;
+	av.xscale = aliasxscale;
+	av.yscale = aliasyscale;
+	av.xcenter = aliasxcenter;
+	av.ycenter = aliasycenter;
+	av.left = r_refdef.aliasvrect.x;
+	av.top = r_refdef.aliasvrect.y;
+	av.right = r_refdef.aliasvrectright;
+	av.bottom = r_refdef.aliasvrectbottom;
 
-		lerped_vert[0] = r_lerp_move[0] + oldv->v[0]*r_lerp_backv[0] + newv->v[0]*r_lerp_frontv[0];
-		lerped_vert[1] = r_lerp_move[1] + oldv->v[1]*r_lerp_backv[1] + newv->v[1]*r_lerp_frontv[1];
-		lerped_vert[2] = r_lerp_move[2] + oldv->v[2]*r_lerp_backv[2] + newv->v[2]*r_lerp_frontv[2];
-
-		plightnormal = r_avertexnormals[newv->lightnormalindex];
-
-		// PMM - added double damage shell
-		if ( refsoft_currententity->flags & ( RF_SHELL_RED | RF_SHELL_GREEN | RF_SHELL_BLUE | RF_SHELL_DOUBLE | RF_SHELL_HALF_DAM) )
-		{
-			lerped_vert[0] += plightnormal[0] * POWERSUIT_SCALE;
-			lerped_vert[1] += plightnormal[1] * POWERSUIT_SCALE;
-			lerped_vert[2] += plightnormal[2] * POWERSUIT_SCALE;
-		}
-
-		fv->xyz[0] = DotProduct(lerped_vert, aliastransform[0]) + aliastransform[0][3];
-		fv->xyz[1] = DotProduct(lerped_vert, aliastransform[1]) + aliastransform[1][3];
-		fv->xyz[2] = DotProduct(lerped_vert, aliastransform[2]) + aliastransform[2][3];
-
-		fv->flags = 0;
-
-		// lighting
-		lightcos = DotProduct (plightnormal, r_plightvec);
-		temp = r_ambientlight;
-
-		if (lightcos < 0)
-		{
-			temp += (int)(r_shadelight * lightcos);
-
-			// clamp; because we limited the minimum ambient and shading light, we
-			// don't have to clamp low light, just bright
-			if (temp < 0)
-				temp = 0;
-		}
-
-		fv->l = temp;
-
-		if ( fv->xyz[2] < ALIAS_Z_CLIP_PLANE )
-		{
-			fv->flags |= ALIAS_Z_CLIP;
-		}
-		else
-		{
-			R_AliasProjectAndClipTestFinalVert( fv );
-		}
-	}
+	AliasVerts( &av, numpoints, fv, oldv, newv );
 }
 
 /*

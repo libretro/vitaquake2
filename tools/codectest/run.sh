@@ -26,6 +26,9 @@ ${CC:-cc} -O2 -g $CFLAGS -D__LIBRETRO__ $INC tools/codectest/polytest.c -o "$T/p
 # (...and what its models are drawn with: skintest.c)
 ${CC:-cc} -O2 -g $CFLAGS -D__LIBRETRO__ $INC tools/codectest/skintest.c -o "$T/skintest" -lm
 "$T/skintest"
+# (...and the corners they are drawn between: aliastest.c)
+${CC:-cc} -O2 -g $CFLAGS -D__LIBRETRO__ $INC tools/codectest/aliastest.c ref_common/r_alias_common.c -o "$T/aliastest" -lm
+"$T/aliastest"
 # (...and Soldier of Fortune's models and levels: ghoultest.c)
 ${CC:-cc} -O2 -g $CFLAGS -D__LIBRETRO__ $INC tools/codectest/ghoultest.c qcommon/ghoul.c qcommon/bsp46.c -o "$T/ghoultest" -lm
 "$T/ghoultest"
