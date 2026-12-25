@@ -335,3 +335,122 @@ int R_GhoulPose (const rghoul_t *r, int piece, int frame, int oldframe, float ba
 		}
 	return own;
 }
+
+/*
+=================
+R_GhoulLight
+=================
+*/
+#define SHADE_LAMPS		3
+#define NEAR_LAMPS		64		/* places whose lamps are known */
+
+static struct { float at[3], reach, color[3]; } shade_lamps[SHADE_LAMPS];
+static int			shade_count;
+static float		shade_base[3], shade_move[3];
+static float		shades[GHOUL_MAX_CORNERS][3];
+static byte			shaded[GHOUL_MAX_CORNERS];
+
+static struct { const bsplamp_t *of; float p[3]; short lamp[SHADE_LAMPS]; } known[NEAR_LAMPS];
+
+void R_GhoulForgetLamps (void)
+{
+	memset (known, 0, sizeof(known));
+}
+
+/* the nearest first (what stands still is asked for every frame) */
+static const short *R_LampsAt (const bsplamp_t *lamps, int numlamps, const float *p)
+{
+	unsigned	slot = ((unsigned)(int)(p[0]*8)*73856093u ^ (unsigned)(int)(p[1]*8)*19349663u ^ (unsigned)(int)(p[2]*8)*83492791u);
+	float		dist[SHADE_LAMPS], d, x, y, z;
+	short		*own;
+	int			i, j, k;
+
+	slot = (slot ^ (slot >> 13)) % NEAR_LAMPS;
+	own = known[slot].lamp;
+	if (known[slot].of == lamps && known[slot].p[0] == p[0] && known[slot].p[1] == p[1] && known[slot].p[2] == p[2])
+		return own;
+	known[slot].of = lamps;
+	VectorCopy (p, known[slot].p);
+	for (i=0 ; i<SHADE_LAMPS ; i++)
+	{
+		own[i] = -1;
+		dist[i] = 1e30f;
+	}
+	for (i=0 ; i<numlamps && i<32767 ; i++)
+	{
+		x = lamps[i].origin[0] - p[0];
+		y = lamps[i].origin[1] - p[1];
+		z = lamps[i].origin[2] - p[2];
+		d = x*x + y*y + z*z;
+		if (!(d <= lamps[i].radius*lamps[i].radius) || d >= dist[SHADE_LAMPS-1])
+			continue;
+		for (j=0 ; d >= dist[j] ; j++)
+			;
+		for (k=SHADE_LAMPS-1 ; k>j ; k--)
+		{
+			own[k] = own[k-1];
+			dist[k] = dist[k-1];
+		}
+		own[j] = (short)i;
+		dist[j] = d;
+	}
+	return own;
+}
+
+void R_GhoulLight (const rghoul_t *r, int piece, const void *lamps, int numlamps, const float *origin,
+	vec3_t axis[3], const float *move, const float *light)
+{
+	const bsplamp_t	*all = (const bsplamp_t *)lamps;
+	const short		*own;
+	float			d[3];
+	int				i, j;
+
+	memset (shaded, 0, r->kit.pieces[piece].g->numcorners);
+	VectorCopy (move, shade_move);
+	shade_count = 0;
+	for (j=0 ; j<3 ; j++)
+	{
+		/* (a figure in full light is brighter than a wall is, and of that
+		 * three fifths is from all about) */
+		shade_base[j] = (light[j] > 1 ? 1 : light[j]) * 1.3f*(numlamps ? 0.6f : 1);
+	}
+	if (!numlamps)
+		return;
+	own = R_LampsAt (all, numlamps, origin);
+	for (i=0 ; i<SHADE_LAMPS && own[i] >= 0 ; i++)
+	{
+		VectorSubtract (all[own[i]].origin, origin, d);
+		shade_lamps[i].at[0] = DotProduct (d, axis[0]);
+		shade_lamps[i].at[1] = -DotProduct (d, axis[1]);
+		shade_lamps[i].at[2] = DotProduct (d, axis[2]);
+		shade_lamps[i].reach = all[own[i]].radius*all[own[i]].radius;
+		VectorCopy (all[own[i]].color, shade_lamps[i].color);
+		shade_count++;
+	}
+}
+
+const float *R_GhoulShade (int corner)
+{
+	float	*to = shades[corner], *n = r_ghoulnormal[corner], d[3], along, q, k;
+	int		i, j;
+
+	if (shaded[corner])
+		return to;
+	shaded[corner] = 1;
+	VectorCopy (shade_base, to);
+	for (i=0 ; i<shade_count ; i++)
+	{
+		for (j=0 ; j<3 ; j++)
+			d[j] = shade_lamps[i].at[j] - r_ghoulxyz[corner][j] - shade_move[j];
+		along = DotProduct (n, d);
+		q = DotProduct (d, d);
+		if (along <= 0 || q < 1 || q >= shade_lamps[i].reach)
+			continue;
+		/* (all of it for three quarters of the way, and then less) */
+		k = 4*(shade_lamps[i].reach - q)/shade_lamps[i].reach;
+		k = along/(float)sqrt (q)*(k > 1 ? 1 : k);
+		for (j=0 ; j<3 ; j++)
+			to[j] += shade_lamps[i].color[j]*k;
+	}
+	return to;
+}

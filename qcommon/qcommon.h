@@ -714,6 +714,11 @@ void	Ghoul_Shutdown (void);
 
 /* bsp46.c: a level of Soldier of Fortune's as one of Quake II's */
 byte	*BSP46_Convert (const byte *data, int len, int *outlen);
+/* a lamp there that shines on what stands about */
+typedef struct
+{
+	float	origin[3], radius, color[3];
+} bsplamp_t;
 
 int		FS_LoadFile (char *path, void **buffer);
 // a null buffer will just return the file length without loading

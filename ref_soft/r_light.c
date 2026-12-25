@@ -20,6 +20,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 /* r_light.c */
 
 #include "r_local.h"
+#include "../ref_common/r_image_common.h"
 
 int	r_refsoft_dlightframecount;
 
@@ -457,6 +458,42 @@ static void SWR_AddDynamicLights (void)
 	}
 }
 
+/* Light as Raven's games have it, of so many channels (256 is one of a
+ * sample's 255 here: SWR_LightAdjust): none makes a texture brighter than it
+ * is, one that would keeps its colour, and Soldier of Fortune's is on its
+ * curve. A texture as it is, is 32768. */
+static void SWR_LookOfLight (int samples, int channels)
+{
+	int		i, j, most, light[3];
+
+	for (i=0 ; i<samples*channels ; i+=channels)
+	{
+		for (j=most=0 ; j<channels ; j++)
+		{
+			light[j] = (int)blocklights[i+j] / 256;
+			if (light[j] < 0)
+				light[j] = 0;
+			if (light[j] > most)
+				most = light[j];
+		}
+		for (j=0 ; j<channels ; j++)
+		{
+			if (most > 255)
+				light[j] = light[j] * 255 / most;
+			if (r_look == LOOK_SOF)
+				light[j] = r_look_curve[light[j]];
+			blocklights[i+j] = light[j] * 32768 / 255;
+		}
+	}
+}
+
+/* what a light sample is multiplied by for its style */
+unsigned SWR_LightAdjust (float white)
+{
+	/* (@white is all three channels together) */
+	return (unsigned)(white * (r_look == LOOK_QUAKE2 ? 128 : 256.0f/3));
+}
+
 /*
 ===============
 SWR_BuildLightMap
@@ -515,6 +552,9 @@ void SWR_BuildLightMap (void)
    /* add all the dynamic lights */
 	if (surf->dlightframe == r_framecount)
 		SWR_AddDynamicLights ();
+
+	if (r_look != LOOK_QUAKE2)
+		SWR_LookOfLight (size, 1);
 
    /* bound, invert, and shift */
 	for (i=0 ; i<size ; i++)
@@ -671,6 +711,9 @@ void SWR_BuildLightMapRGB (void)
 		if (surf->dlightframe == r_framecount)
 			SWR_AddDynamicLightsRGB ();
 	}
+
+	if (r_look != LOOK_QUAKE2 && surf->samples_rgb)
+		SWR_LookOfLight (size, 3);
 
 	/* clamp each channel to [256, 65536]; no inversion (used as a multiplier) */
 	for (i=0 ; i<size3 ; i++)

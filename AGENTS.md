@@ -735,6 +735,16 @@ own, put in its place once a frame after all that may have moved what it is
 on (`SF_FollowVehicles`). Their models are kits with a size to a piece and
 a picture for a material (`kits` in `ghoulkit.c`).
 
+Each game has its own light (`r_look`, `R_InitLook` in `r_image_common.c`).
+Quake II's textures are made twice as bright and its lightmaps are not
+touched. Heretic II's and Soldier of Fortune's are not made brighter, nor does
+light make them so; their pictures go through the curve the game shipped with
+as they are read, and Soldier of Fortune's lightmaps do too. The player's
+gamma, brightness and contrast come on top. Soldier of Fortune's figures are
+lit by the light where they stand and the three nearest lamps of the level
+(`BSP46_Convert` has them in `LUMP_POP`; `R_GhoulLight`, `R_GhoulShade`).
+Both renderers have to agree on all of this: tools/rhitest has the numbers.
+
 Its menus (`client/sofmenu.c`) are its own pages, `menus/x.rmf`: tags that
 are laid out once, as a page is opened, on 640x480, and drawn as a scene with
 no world over what there is (`RDF_OVER`): quads of which a part of a picture

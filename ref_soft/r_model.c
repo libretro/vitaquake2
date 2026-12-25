@@ -412,6 +412,25 @@ void	R_NumberLeafs (mnode_t *node)
 
 /*
 =================
+Mod_LoadLamps
+
+What shines on Soldier of Fortune's figures (no other game's level has them)
+=================
+*/
+static void Mod_LoadLamps (lump_t *l)
+{
+	loadmodel->lamps = NULL;
+	loadmodel->numlamps = 0;
+	R_GhoulForgetLamps ();
+	if (r_look != LOOK_SOF || l->filelen < (int)sizeof(bsplamp_t))
+		return;
+	loadmodel->numlamps = l->filelen / (int)sizeof(bsplamp_t);
+	loadmodel->lamps = Hunk_Alloc (l->filelen);
+	memcpy (loadmodel->lamps, mod_base + l->fileofs, l->filelen);
+}
+
+/*
+=================
 Mod_LoadVisibility
 =================
 */
@@ -1051,6 +1070,7 @@ void Mod_LoadBrushModel (model_t *mod, void *buffer)
 	Mod_LoadEdges (&header->lumps[LUMP_EDGES]);
 	Mod_LoadSurfedges (&header->lumps[LUMP_SURFEDGES]);
 	Mod_LoadLighting (&header->lumps[LUMP_LIGHTING]);
+	Mod_LoadLamps (&header->lumps[LUMP_POP]);
 	Mod_LoadPlanes (&header->lumps[LUMP_PLANES]);
 	Mod_LoadTexinfo (&header->lumps[LUMP_TEXINFO]);
 	Mod_LoadFaces (&header->lumps[LUMP_FACES]);

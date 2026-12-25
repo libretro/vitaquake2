@@ -25,6 +25,7 @@ typedef struct
 } viddef_t;
 
 #include "gl_local.h"
+#include "../ref_common/r_image_common.h"
 
 static int	r_dlightframecount;
 
@@ -682,6 +683,14 @@ store:
                g = g*t;
                b = b*t;
                a = a*t;
+            }
+
+            /* (Soldier of Fortune's light is on its curve too) */
+            if (r_look == LOOK_SOF)
+            {
+               r = r_look_curve[r];
+               g = r_look_curve[g];
+               b = r_look_curve[b];
             }
 
             dest[0] = r;

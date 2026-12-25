@@ -208,8 +208,8 @@ static image_t *R_LoadM8 (char *name, imagetype_t type)
 	image_t		*image;
 	int			len, i, j, best, bestdist, dist, dr, dg, db;
 	unsigned	w, h, lw, lh, ofs, size, c;
-	const byte	*pal, *in;
-	byte		*out;
+	const byte	*in;
+	byte		pal[768], *out;
 
 	len = ri.FS_LoadFile (name, (void **)&raw);
 	if (!raw)
@@ -228,7 +228,8 @@ static image_t *R_LoadM8 (char *name, imagetype_t type)
 		return NULL;
 	}
 
-	pal = raw + 260;
+	for (i=0 ; i<768 ; i++)
+		pal[i] = r_look_curve[raw[260+i]];
 	for (i=0 ; i<256 ; i++)
 	{
 		best = 0;
@@ -632,6 +633,7 @@ R_InitImages
 void	R_InitImages (void)
 {
 	refsoft_registration_sequence = 1;
+	R_InitLook ();
 }
 
 /*

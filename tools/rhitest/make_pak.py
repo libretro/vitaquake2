@@ -26,7 +26,7 @@ import struct
 import sys
 
 # (Soldier of Fortune's layout)
-SOF_MODES = ('sof', 'sofbare', 'sofman', 'sofpast', 'soffoe', 'sofscene', 'sofsound', 'sofeffect', 'sofequip', 'sofmission', 'sofdog', 'sofmenu', 'sofpage', 'sofhead', 'sofarm', 'sofblown', 'sofgren', 'sofbreak')
+SOF_MODES = ('sof', 'sofbare', 'sofman', 'sofpast', 'soffoe', 'sofscene', 'sofsound', 'sofeffect', 'sofequip', 'sofmission', 'sofdog', 'sofmenu', 'sofpage', 'sofhead', 'sofarm', 'sofblown', 'sofgren', 'sofbreak', 'soflamp')
 
 
 def pcx(width, height, pixels, palette):
@@ -909,10 +909,11 @@ def eft(*parts):
     return out + floats(5000, 5000)
 
 
-def bsp46(data):
+def bsp46(data, lamps=()):
     """The level as Soldier of Fortune has it: version 46, faces that say how
     their light samples lie and have one for every 32 texels where they can,
-    leafs with a volume of fog, and three lumps more."""
+    leafs with a volume of fog, and three lumps more, of which one has the
+    lamps (an origin, a color, how far, a kind)."""
     lumps = []
     for i in range(19):
         at, size = struct.unpack('<ii', data[8 + i * 8:16 + i * 8])
@@ -953,7 +954,7 @@ def bsp46(data):
     lumps[6], lumps[7] = bytes(faces), bytes(lighting)
     lumps[8] = b''.join(lumps[8][i:i + 8] + struct.pack('<h', -1) + lumps[8][i + 8:i + 28] + bytes(2)
                         for i in range(0, len(lumps[8]), 28))
-    lumps += [b'', b'', b'']
+    lumps += [b'', b''.join(struct.pack('<7f2i', *lamp, 0) for lamp in lamps), b'']
     header, body = b'IBSP' + struct.pack('<i', 46), bytearray()
     for lump in lumps:
         header += struct.pack('<ii', 8 + 22 * 8 + len(body), len(lump))
@@ -1265,7 +1266,14 @@ def main():
         # version of the format, every wall an .m32 - the picture is the
         # room's)
         for name in ('maps/box.bsp', 'maps/box2.bsp'):
-            files[name] = bsp46(files[name])
+            # (soflamp: a blue lamp each way of the thing before the player;
+            # one of them is the sun, green, which shines on no figure, and
+            # one, red, is too far away)
+            files[name] = bsp46(files[name], [
+                (40.0 + x, 30.0 + y, -40.0 + z, 0.0, 0.0, 1.0, 200.0, 1)
+                for x, y, z in ((60.0, 0.0, 0.0), (-60.0, 0.0, 0.0), (0.0, 0.0, 90.0))] + [
+                (40.0, 30.0, 0.0, 0.0, 1.0, 0.0, 200.0, 3), (40.0, 30.0, 0.0, 1.0, 0.0, 0.0, 1600.0, 0)
+            ] if mode == 'soflamp' else ())
         for name in list(files):
             if name.startswith('textures/') and name.endswith('.wal'):
                 wall = files.pop(name)

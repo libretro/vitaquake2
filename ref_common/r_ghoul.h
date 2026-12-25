@@ -49,4 +49,15 @@ void R_GhoulScale (const rghoul_t *r, int piece, float scale);
 qboolean R_GhoulAny (const rghoul_t *r, int piece, int skin);
 qboolean R_GhoulSeen (const rghoul_t *r, int piece, int mesh, int frame, int skin);
 
+/* How a figure is lit, a corner at a time: by the light where it is (@light),
+ * and by the lamps of the level that are nearest it, at most three.
+ * R_GhoulLight, for a piece that is posed, has it at @origin with those axes
+ * (forward, right, up), its corners moved by @move; R_GhoulShade is a corner's
+ * light, 1 a texture as it is. No lamps: it is in no level. */
+void R_GhoulLight (const rghoul_t *r, int piece, const void *lamps, int numlamps, const float *origin,
+	vec3_t axis[3], const float *move, const float *light);
+const float *R_GhoulShade (int corner);
+/* a level is loaded: they are others */
+void R_GhoulForgetLamps (void);
+
 #endif

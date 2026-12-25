@@ -24,6 +24,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 */
 #include "r_local.h"
 #include "../ref_common/r_ghoul.h"
+#include "../ref_common/r_image_common.h"
 #include "r_aliasverts.h"
 
 #define LIGHT_MIN	5		/* lowest light value we'll allow, to avoid the
@@ -54,6 +55,7 @@ float   aliasworldtransform[3][4];
 float   aliasoldworldtransform[3][4];
 
 static float	s_ziscale;
+static vec3_t	ghoul_light;	/* where a figure is */
 static vec3_t	s_alias_forward, s_alias_right, s_alias_up;
 
 extern float	r_avertexnormals[162][3];
@@ -577,10 +579,11 @@ void R_AliasSetupLighting (void)
 	}
 
 	j = (light[0] + light[1] + light[2])*0.3333*255;
-	/* (Soldier of Fortune's levels are lit for a renderer that makes what
-	 * stands in them brighter than the walls) */
+	/* (128 is a texture as it is, which is all the light Raven's games have) */
+	if (r_look != LOOK_QUAKE2)
+		j = j > 255 ? 128 : j/2;
 	if (refsoft_currentmodel->type == mod_ghoul)
-		j = j > 85 ? 255 : j*3;
+		VectorCopy (light, ghoul_light);
 
 	lighting.ambientlight = j;
 	lighting.shadelight = j;
@@ -713,8 +716,9 @@ static void R_AliasDrawGhoulPiece (const rghoul_t *r, int piece)
 	static byte		plain[64*64];
 	const ghoul_t	*g = r->kit.pieces[piece].g;
 	finalvert_t		*fv, *p[3];
-	vec3_t			delta, move, viewer;
+	vec3_t			delta, move, viewer, axis[3];
 	int				frame, i, j, n;
+	qboolean		over = !r_refsoft_worldmodel || (r_refsoft_newrefdef.rdflags & (RDF_OVER|RDF_NOWORLDMODEL));
 	qboolean		left = (refsoft_currententity->flags & RF_WEAPONMODEL) && r_refsoft_lefthand->value == 1.0F;
 	float			alpha = (refsoft_currententity->flags & RF_TRANSLUCENT) ? refsoft_currententity->alpha : 1.0f;
 	float			gun = (refsoft_currententity->flags & RF_WEAPONMODEL) ? R_GhoulGunScale (r_refsoft_newrefdef.fov_y) : 1.0f;
@@ -732,10 +736,17 @@ static void R_AliasDrawGhoulPiece (const rghoul_t *r, int piece)
 	move[0] = DotProduct (delta, s_alias_forward) * refsoft_currententity->backlerp;
 	move[1] = -DotProduct (delta, s_alias_right) * refsoft_currententity->backlerp;
 	move[2] = DotProduct (delta, s_alias_up) * refsoft_currententity->backlerp;
+	if (!over)
+	{
+		VectorCopy (s_alias_forward, axis[0]);
+		VectorCopy (s_alias_right, axis[1]);
+		VectorCopy (s_alias_up, axis[2]);
+		R_GhoulLight (r, piece, r_refsoft_worldmodel->lamps, (refsoft_currententity->flags & RF_FULLBRIGHT) ? 0 : r_refsoft_worldmodel->numlamps,
+			refsoft_currententity->origin, axis, move, ghoul_light);
+	}
 	for (i=0, fv=verts ; i<g->numcorners ; i++, fv++)
 	{
 		vec3_t	v;
-		float	lightcos = DotProduct (r_ghoulnormal[i], r_plightvec);
 
 		VectorAdd (r_ghoulxyz[i], move, v);
 		for (j=0 ; j<3 ; j++)
@@ -743,10 +754,11 @@ static void R_AliasDrawGhoulPiece (const rghoul_t *r, int piece)
 		fv->xyz[0] *= gun;
 		fv->xyz[1] *= gun;
 		fv->flags = 0;
-		fv->l = r_ambientlight;
-		if (lightcos < 0)
+		if (over)
 		{
-			fv->l += (int)(r_shadelight * lightcos);
+			float	lightcos = DotProduct (r_ghoulnormal[i], r_plightvec);
+
+			fv->l = r_ambientlight + (lightcos < 0 ? (int)(r_shadelight * lightcos) : 0);
 			if (fv->l < 0)
 				fv->l = 0;
 		}
@@ -799,6 +811,13 @@ static void R_AliasDrawGhoulPiece (const rghoul_t *r, int piece)
 			}
 			if (p[0]->flags & p[1]->flags & p[2]->flags)
 				continue;
+			for (j=0 ; j<3 && !over ; j++)
+			{
+				const float	*shade = R_GhoulShade (index[j]);
+				float		light = (shade[0] + shade[1] + shade[2])/3 + m->glow;
+
+				p[j]->l = (255 - (int)((light > 1 ? 1 : light)*128)) << VID_CBITS;
+			}
 			/* (a picture that is laid out more than once is drawn from
 			 * where the triangle begins on it) */
 			for (j=0 ; j<2 ; j++)

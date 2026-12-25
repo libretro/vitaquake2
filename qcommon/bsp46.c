@@ -17,6 +17,8 @@
 #define BSP46_HEADER	(8 + 8*BSP46_LUMPS)
 #define BSP46_FACE		44
 #define BSP46_LEAF		32
+#define BSP46_LAMP		36
+#define LUMP46_LAMPS	20
 
 typedef struct
 {
@@ -131,6 +133,31 @@ static int b46_place (int i, int first, int mins, int scale, int size)
 	return at;
 }
 
+/* A lamp, or what shines on its own: how far, and its color. False: it is the
+ * sun, or shines on everything. */
+static qboolean B46_Lamp (const byte *in, byte *out)
+{
+	float	r = b46_float (in + 24);
+	int		type = b46_long (in + 28);
+
+	if (type == 3 || !(r > 0))
+		return false;
+	if (!type || b46_long (in + 32) > 1)
+		r = (float)sqrt (r)/2;
+	if (!(r <= 1500))
+		return false;
+	if (out)
+	{
+		union { float f; int i; } u;
+
+		u.f = r;
+		memcpy (out, in, 12);
+		b46_put (out + 12, u.i);
+		memcpy (out + 16, in + 12, 12);
+	}
+	return true;
+}
+
 /*
 =================
 BSP46_Convert
@@ -146,12 +173,12 @@ byte *BSP46_Convert (const byte *data, int len, int *outlen)
 	static const byte order[] = {
 		LUMP_PLANES, LUMP_VERTEXES, LUMP_VISIBILITY, LUMP_NODES, LUMP_TEXINFO,
 		LUMP_LEAFFACES, LUMP_LEAFBRUSHES, LUMP_EDGES, LUMP_SURFEDGES,
-		LUMP_MODELS, LUMP_BRUSHES, LUMP_BRUSHSIDES, LUMP_POP, LUMP_AREAS,
+		LUMP_MODELS, LUMP_BRUSHES, LUMP_BRUSHSIDES, LUMP_AREAS,
 		LUMP_AREAPORTALS, LUMP_ENTITIES
 	};
 	bsp46_t	b;
 	byte	*out, *to, *light;
-	int		numfaces, numleafs, size, pos, i, k, j, s, t, c;
+	int		numfaces, numleafs, numlamps = 0, size, pos, i, k, j, s, t, c;
 
 	if (len < BSP46_HEADER || b46_long (data) != IDBSPHEADER || b46_long (data + 4) != 46)
 		return NULL;
@@ -165,6 +192,9 @@ byte *BSP46_Convert (const byte *data, int len, int *outlen)
 	}
 	numfaces = b.len[LUMP_FACES] / BSP46_FACE;
 	numleafs = b.len[LUMP_LEAFS] / BSP46_LEAF;
+
+	for (i=0 ; i<b.len[LUMP46_LAMPS] / BSP46_LAMP ; i++)
+		numlamps += B46_Lamp (data + b.ofs[LUMP46_LAMPS] + i*BSP46_LAMP, NULL);
 
 	/* how much there will be */
 	size = 0;
@@ -188,7 +218,7 @@ byte *BSP46_Convert (const byte *data, int len, int *outlen)
 			return NULL;
 	}
 	size = (size + 3) & ~3;
-	pos = 8 + 8*HEADER_LUMPS + numfaces*20 + numleafs*28;
+	pos = 8 + 8*HEADER_LUMPS + numfaces*20 + numleafs*28 + numlamps*28;
 	for (i=0 ; i<(int)sizeof(order) ; i++)
 		pos += (b.len[order[i]] + 3) & ~3;
 	*outlen = pos + size;
@@ -226,6 +256,12 @@ byte *BSP46_Convert (const byte *data, int len, int *outlen)
 		memcpy (out + pos, in, 8);
 		memcpy (out + pos + 8, in + 10, 20);
 	}
+
+	b46_put (out + 8 + LUMP_POP*8, pos);
+	b46_put (out + 12 + LUMP_POP*8, numlamps*28);
+	for (i=0 ; i<b.len[LUMP46_LAMPS] / BSP46_LAMP ; i++)
+		if (B46_Lamp (data + b.ofs[LUMP46_LAMPS] + i*BSP46_LAMP, out + pos))
+			pos += 28;
 
 	light = out + pos + numfaces*20;
 	b46_put (out + 8 + LUMP_LIGHTING*8, pos + numfaces*20);

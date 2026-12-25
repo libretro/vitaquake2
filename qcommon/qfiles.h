@@ -275,7 +275,7 @@ typedef struct
 #define	LUMP_MODELS			13
 #define	LUMP_BRUSHES		14
 #define	LUMP_BRUSHSIDES		15
-#define	LUMP_POP			16
+#define	LUMP_POP			16		/* (of a level of Soldier of Fortune's: bsp46.c's lamps, bsplamp_t) */
 #define	LUMP_AREAS			17
 #define	LUMP_AREAPORTALS	18
 #define	HEADER_LUMPS		19

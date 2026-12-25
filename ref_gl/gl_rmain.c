@@ -24,6 +24,7 @@ typedef struct
 } viddef_t;
 
 #include "gl_local.h"
+#include "../ref_common/r_image_common.h"
 
 void R_Clear (void);
 
@@ -993,8 +994,11 @@ void R_Register( void )
 	gl_particle_att_b = ri.Cvar_Get( "gl_particle_att_b", "0.0", CVAR_ARCHIVE );
 	gl_particle_att_c = ri.Cvar_Get( "gl_particle_att_c", "0.01", CVAR_ARCHIVE );
 
-	gl_modulate = ri.Cvar_Get ("gl_modulate", "4.0", CVAR_ARCHIVE );
-	ri.Cvar_SetValue( "gl_modulate", libretro_gl_modulate );
+	gl_modulate = ri.Cvar_Get ("gl_modulate", "1", CVAR_ARCHIVE );
+	/* (the option is twice as bright as Quake II came until it is changed, and
+	 * Raven's two games are then as they came) */
+	R_InitLook ();
+	ri.Cvar_SetValue( "gl_modulate", r_look == LOOK_QUAKE2 ? libretro_gl_modulate : libretro_gl_modulate*0.5f );
 
 	gl_log = ri.Cvar_Get( "gl_log", "0", 0 );
 	gl_bitdepth = ri.Cvar_Get( "gl_bitdepth", "0", 0 );

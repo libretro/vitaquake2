@@ -226,7 +226,7 @@ struct retro_core_option_v2_definition option_defs_us[] = {
       "vitaquakeii_gl_modulate",
       "[GL] Brightness (Restart)",
       NULL,
-      "Set the overall brightness of in-game environments. (Hardware renderers only)",
+      "Brightness of the levels. As they originally were: 1.0 for Quake II, 2.0 for Heretic II and Soldier of Fortune. (Hardware renderers only)",
       NULL,
       NULL,
       {

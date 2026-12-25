@@ -74,7 +74,7 @@ extern cvar_t *gl_shadows;
 static bool libretro_shared_context = false;
 /* A hardware renderer (ref_gl) draws, on OpenGL or through hw_backend */
 static bool enable_opengl = true;
-float libretro_gl_modulate = 4.0f;
+float libretro_gl_modulate = 2.0f;
 /* The vitaquakeii_renderer option as read at startup */
 static char renderer_option[16] = "auto";
 #ifdef HAVE_RHI
@@ -3188,6 +3188,9 @@ void retro_run(void)
          /* (Heretic II is seen from behind its player, Corvus) */
          if (game_is(GAME_MODULE_HERETIC2))
          {
+            argv[argc++] = "+set";
+            argv[argc++] = "heretic2";
+            argv[argc++] = "1";
             argv[argc++] = "+set";
             argv[argc++] = "cl_thirdperson";
             argv[argc++] = "1";

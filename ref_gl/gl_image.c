@@ -1175,6 +1175,7 @@ GL_InitImages
 void	GL_InitImages (void)
 {
 	int		i, j;
+	float	scale;
 
 	refgl_registration_sequence = 1;
 
@@ -1184,7 +1185,9 @@ void	GL_InitImages (void)
 	if ( intensity->value <= 1 )
 		ri.Cvar_Set( "intensity", "1" );
 
-	gl_state.inverse_intensity = 1 / intensity->value;
+	/* (only Quake II's textures are made brighter) */
+	scale = r_look == LOOK_QUAKE2 ? intensity->value : 1;
+	gl_state.inverse_intensity = 1 / scale;
 
 	Draw_GetPalette ();
 
@@ -1192,7 +1195,7 @@ void	GL_InitImages (void)
 
 	for (i=0 ; i<256 ; i++)
 	{
-		j = i*intensity->value;
+		j = i*scale;
 		if (j > 255)
 			j = 255;
 		intensitytable[i] = j;

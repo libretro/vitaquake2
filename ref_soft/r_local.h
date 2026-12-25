@@ -544,6 +544,7 @@ extern byte palmap2[64][64][64];
 extern int  sw_colored_lighting_enabled;
 void SWR_BuildPalmap (void);
 void SWR_BuildLightMapRGB (void);
+unsigned SWR_LightAdjust (float white);
 
 
 extern int      *sintable;

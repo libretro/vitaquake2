@@ -238,6 +238,8 @@ typedef struct model_s
 	dvis_t		*vis;
 
 	byte		*lightdata;
+	void		*lamps;		/* (Soldier of Fortune's: bsplamp_t) */
+	int			numlamps;
 
 	// for alias models and skins
 	image_t		*skins[MAX_MD2SKINS];

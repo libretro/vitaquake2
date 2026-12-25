@@ -492,10 +492,13 @@ is there in this one, in each of the pictures it wears.
 */
 static void GL_DrawGhoul (const rghoul_t *r, int piece, float backlerp)
 {
+	static const vec3_t	one = { 1, 1, 1 };
 	const ghoul_t		*g = r->kit.pieces[piece].g;
 	vec3_t				move, delta, viewer, vectors[3];
 	int					frame, i, j, n, bound = -1;
 	float				alpha = (currententity->flags & RF_TRANSLUCENT) ? currententity->alpha : 1.0f;
+	qboolean			over = (r_newrefdef.rdflags & (RDF_OVER|RDF_NOWORLDMODEL)) != 0;
+	qboolean			bright = (currententity->flags & RF_FULLBRIGHT) != 0;
 
 	if (!R_GhoulAny (r, piece, currententity->skinnum))
 		return;
@@ -510,6 +513,10 @@ static void GL_DrawGhoul (const rghoul_t *r, int piece, float backlerp)
 	move[0] = DotProduct (delta, vectors[0]) * backlerp;
 	move[1] = -DotProduct (delta, vectors[1]) * backlerp;
 	move[2] = DotProduct (delta, vectors[2]) * backlerp;
+	/* (but for a menu's, by the level's lamps) */
+	if (!over)
+		R_GhoulLight (r, piece, r_worldmodel ? r_worldmodel->lamps : NULL, !r_worldmodel || bright ? 0 : r_worldmodel->numlamps,
+			currententity->origin, vectors, move, shadelight);
 
 	qglEnableClientState (GL_COLOR_ARRAY);
 	for (i=0 ; i<g->numsurfs ; i++)
@@ -527,7 +534,7 @@ static void GL_DrawGhoul (const rghoul_t *r, int piece, float backlerp)
 		image = R_GhoulImage (r, piece, s->mesh, s->material, frame, currententity->skinnum);
 		for (j=0 ; j<3 ; j++)
 		{
-			light[j] = shadelight[j] + m->glow;
+			light[j] = over ? shadelight[j] + m->glow : 1;
 			if (!image)
 				light[j] *= m->color[j];
 		}
@@ -559,15 +566,26 @@ static void GL_DrawGhoul (const rghoul_t *r, int piece, float backlerp)
 			for (j=0 ; j<count ; j++)
 			{
 				int		c = *index++;
-				float	l = DotProduct (r_ghoulnormal[c], shadevector);
+				float	l, glow = 0;
+				const float	*shade = one;
 
-				l = l < 0 ? 1 + l*0.3f : 1 + l;
+				if (over)
+				{
+					l = DotProduct (r_ghoulnormal[c], shadevector);
+					l = l < 0 ? 1 + l*0.3f : 1 + l;
+				}
+				else
+				{
+					l = 1;
+					shade = R_GhoulShade (c);
+					glow = m->glow;
+				}
 				*gVertexBuffer++ = r_ghoulxyz[c][0] + move[0];
 				*gVertexBuffer++ = r_ghoulxyz[c][1] + move[1];
 				*gVertexBuffer++ = r_ghoulxyz[c][2] + move[2];
-				*gColorBuffer++ = l*light[0];
-				*gColorBuffer++ = l*light[1];
-				*gColorBuffer++ = l*light[2];
+				*gColorBuffer++ = l*light[0]*(shade[0] + glow);
+				*gColorBuffer++ = l*light[1]*(shade[1] + glow);
+				*gColorBuffer++ = l*light[2]*(shade[2] + glow);
 				*gColorBuffer++ = a;
 				if (image)
 				{

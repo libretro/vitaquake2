@@ -176,6 +176,56 @@ typedef struct _TargaHeader {
  * says it is what is seen through) */
 static qboolean	tga_solid;
 
+int		r_look;
+byte	r_look_curve[256];
+
+/*
+=================
+R_InitLook
+
+Before a picture is read. The curve is what each game has it at when it is
+new: Heretic II's middle tones are lighter by a gamma of a half, and Soldier of
+Fortune's (default_video.cfg) is some brighter with more contrast. What the
+player sets in the menu comes on top of it.
+=================
+*/
+void R_InitLook (void)
+{
+	float	gamma, brightness, contrast, v, side;
+	int		i, c;
+
+	r_look = ri.Cvar_Get ("sof", "0", 0)->value ? LOOK_SOF : ri.Cvar_Get ("heretic2", "0", 0)->value ? LOOK_HERETIC2 : LOOK_QUAKE2;
+	gamma = r_look == LOOK_HERETIC2 ? 0.5f : 1;
+	brightness = contrast = r_look == LOOK_SOF ? 0.6f : 0.5f;
+	contrast = (float)pow (1.5f - contrast, contrast < 0.5f ? 3 : 0.5);
+	r_look_curve[0] = 0;
+	for (i=1 ; i<256 ; i++)
+	{
+		if (r_look == LOOK_QUAKE2)
+		{
+			r_look_curve[i] = (byte)i;
+			continue;
+		}
+		v = 255*(float)pow ((i + 0.5f)/255.5f, gamma) + 0.5f - 128;
+		side = v < 0 ? -1.0f : 1.0f;
+		c = (int)(128*(1 + side*(float)pow (v*side/128, contrast)) + 160*brightness - 80);
+		r_look_curve[i] = (byte)(c < 0 ? 0 : c > 255 ? 255 : c);
+	}
+}
+
+/* a picture of 32 bits as its game shows it */
+static void R_LookAt (byte *rgba, int count)
+{
+	if (r_look == LOOK_QUAKE2)
+		return;
+	for ( ; count > 0 ; count--, rgba += 4)
+	{
+		rgba[0] = r_look_curve[rgba[0]];
+		rgba[1] = r_look_curve[rgba[1]];
+		rgba[2] = r_look_curve[rgba[2]];
+	}
+}
+
 void R_LoadSolid (qboolean solid)
 {
 	tga_solid = solid;
@@ -430,6 +480,7 @@ breakOut:;
       }
    }
 
+	R_LookAt (targa_rgba, columns*rows);
 	if (tga_solid)
 		for (row=0 ; row<columns*rows ; row++)
 			targa_rgba[row*4+3] = 255;
@@ -613,7 +664,13 @@ void LoadM8 (char *name, byte **pic, byte **palette, int *width, int *height)
 			{
 				memcpy (*pic, raw + ofs, w*h);
 				if (palette && (*palette = (byte *)malloc (768)) != NULL)
-					memcpy (*palette, raw + 36 + 192 + 32, 768);
+				{
+					byte	*c = *palette;
+
+					memcpy (c, raw + 36 + 192 + 32, 768);
+					for ( ; r_look != LOOK_QUAKE2 && c<*palette + 768 ; c++)
+						*c = r_look_curve[*c];
+				}
 				*width = (int)w;
 				*height = (int)h;
 			}
@@ -707,6 +764,7 @@ void LoadM32 (char *name, byte **pic, int *width, int *height)
 			if (*pic)
 			{
 				memcpy (*pic, raw + ofs, w*h*4);
+				R_LookAt (*pic, (int)(w*h));
 				/* (what darkens is black, and there where it is light) */
 				for (ofs=0 ; kind == '-' && ofs<w*h*4 ; ofs+=4)
 				{

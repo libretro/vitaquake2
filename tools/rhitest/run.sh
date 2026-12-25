@@ -66,9 +66,11 @@ check() { # check NAME COMMAND...: one line a test
 same() { python3 $T/compare.py "$@"; }
 colour() { python3 $T/colour.py "$@"; }
 # (a brush model - a door, a lift - is lit by its lightmap: the room's
-# panel is magenta, 255 0 255, lit to 160 0 160)
+# panel is magenta, 255 0 255, its sample is 40, a texture is made twice as
+# bright and the core's option is twice as bright again when it is not changed:
+# 40 is 80. That is Quake II's; see "the panel" for the others)
 door() { # door NAME PICTURE: after a run on the "door" data
-   check "core on $1: a brush model is lit by its lightmap" colour "$2" 960 544 160 0 160 10000
+   check "core on $1: a brush model is lit by its lightmap" colour "$2" 960 544 80 0 80 10000
    check "core on $1: ...none of it at full brightness" colour "$2" 960 544 255 0 255 0 0
 }
 
@@ -157,11 +159,11 @@ menu_page() { # menu_page NAME PICTURE: after a run on the "sofpage" data, or on
    check "$1: ...another on that one, words and a border" colour "$2" 960 544 0 0 255 2300 6500
 }
 
-effects() { # effects NAME PICTURE: after a run on the "sofeffect" data
+effects() { # effects NAME PICTURE R G B: after a run on the "sofeffect" data; the mark is lit to that
    check "$1: ...one that stays" colour "$2" 960 544 0 255 255 14000 15000
    check "$1: ...the trail of one that falls" colour "$2" 960 544 0 0 255 100 400
    check "$1: ...what lies where it landed" colour "$2" 960 544 128 0 255 1200 1500
-   check "$1: ...and its mark there" colour "$2" 960 544 255 255 255 2800 3500
+   check "$1: ...and its mark there" colour "$2" 960 544 $3 $4 $5 1300 3500
 }
 
 plays_same() { # plays_same RUN DIR: host_soft draws $WORK/DIR's data as it draws $WORK/data's
@@ -409,17 +411,30 @@ linux() {
    check "core on OpenGL: Soldier of Fortune's own layout and models (.ghb)" env RHITEST_RENDERER=opengl "$WORK/host_gl" "$WORK/sof_gl.rgba" 120 "$CORE" "$WORK/sof/base/pak0.pak"
    check "core on Vulkan: Soldier of Fortune's own layout and models (.ghb)" "$WORK/host_vulkan" "$WORK/sof_vk.rgba" 120 plain "$CORE" "$WORK/sof/base/pak0.pak"
    check "core on Vulkan: ...is OpenGL's picture" same "$WORK/sof_gl.rgba" "$WORK/sof_vk.rgba" 960 544 1.0 0.01
+   # (the panel is as bright as the original has it: Heretic II's as its
+   # sample is, 40, and Soldier of Fortune's where 40 is on its curve, 55.
+   # And lamps shine on a figure from where they are, the light about it
+   # being three fifths then; the sun does not, nor one that is too large)
+   check "core on OpenGL: Soldier of Fortune's walls are as light as it has them" colour "$WORK/sof_gl.rgba" 960 544 55 0 55 30000
+   python3 $T/make_pak.py "$WORK/h2out" h2out && python3 $T/make_pak.py "$WORK/soflamp" soflamp || fails=$((fails + 1))
+   check "core on OpenGL: Heretic II's level" env RHITEST_RENDERER=opengl "$WORK/host_gl" "$WORK/h2out_gl.rgba" 120 "$CORE" "$WORK/h2out/base/Htic2-0.pak"
+   check "core on OpenGL: ...its walls are as light as it has them" colour "$WORK/h2out_gl.rgba" 960 544 40 0 40 20000
+   check "core on OpenGL: a figure with no lamp by it" colour "$WORK/sof_gl.rgba" 960 544 214 45 218 28000 33000
+   check "core on OpenGL: lamps by a figure" env RHITEST_RENDERER=opengl "$WORK/host_gl" "$WORK/lamp_gl.rgba" 120 "$CORE" "$WORK/soflamp/base/pak0.pak"
+   check "core on OpenGL: ...shine on it" colour "$WORK/lamp_gl.rgba" 960 544 128 27 218 28000 33000
+   check "core on Vulkan: lamps by a figure" "$WORK/host_vulkan" "$WORK/lamp_vk.rgba" 120 plain "$CORE" "$WORK/soflamp/base/pak0.pak"
+   check "core on Vulkan: ...as on OpenGL" same "$WORK/lamp_gl.rgba" "$WORK/lamp_vk.rgba" 960 544 1.0 0.01
    # (its effects: one that stays, one that falls and leaves a trail, and
    # what comes of it where it lands: something lying there and a mark)
    python3 $T/make_pak.py "$WORK/sofeffect" sofeffect || fails=$((fails + 1))
    check "core on OpenGL: Soldier of Fortune's effects" env RHITEST_RENDERER=opengl "$WORK/host_gl" "$WORK/eft_gl.rgba" 200 "$CORE" "$WORK/sofeffect/base/pak0.pak"
-   effects "core on OpenGL" "$WORK/eft_gl.rgba"
+   effects "core on OpenGL" "$WORK/eft_gl.rgba" 178 146 206
    check "core on Vulkan: Soldier of Fortune's effects" "$WORK/host_vulkan" "$WORK/eft_vk.rgba" 200 plain "$CORE" "$WORK/sofeffect/base/pak0.pak"
-   effects "core on Vulkan" "$WORK/eft_vk.rgba"
+   effects "core on Vulkan" "$WORK/eft_vk.rgba" 178 146 206
    # (an arm that is shot off somebody, and what is under it)
    python3 $T/make_pak.py "$WORK/sofarm" sofarm || fails=$((fails + 1))
    check "core on OpenGL: an arm flies" env RHITEST_PAD=150:13:20 RHITEST_RENDERER=opengl "$WORK/host_gl" "$WORK/arm_gl.rgba" 170 "$CORE" "$WORK/sofarm/base/pak0.pak"
-   check "core on OpenGL: ...his stump is seen" colour "$WORK/arm_gl.rgba" 960 544 255 0 0 2500 3500
+   check "core on OpenGL: ...his stump is seen" colour "$WORK/arm_gl.rgba" 960 544 224 0 0 2500 3500
    check "core on OpenGL: ...and the arm's own end" colour "$WORK/arm_gl.rgba" 960 544 0 0 255 3000 4500
    check "core on Vulkan: an arm flies" env RHITEST_PAD=150:13:20 "$WORK/host_vulkan" "$WORK/arm_vk.rgba" 170 plain "$CORE" "$WORK/sofarm/base/pak0.pak"
    check "core on Vulkan: ...as on OpenGL" same "$WORK/arm_gl.rgba" "$WORK/arm_vk.rgba" 960 544 1.0 0.01
@@ -735,10 +750,10 @@ linux() {
       done
    }
    check "core in software: Soldier of Fortune's people: one with his head on" sof_seen sofhead 1:7:1 119 255 206 49 14000 16000 255 0 0 0 0
-   check "core in software: ...it is shot off him" sof_seen sofhead 150:13:20 300 255 206 49 0 0 255 0 0 2000 3500 96 152 96 90000 120000
+   check "core in software: ...it is shot off him" sof_seen sofhead 150:13:20 300 255 206 49 0 0 255 0 0 2000 3500 156 207 99 90000 120000
    check "core in software: ...an arm flies" sof_seen sofarm 150:13:20 170 255 206 49 6000 9000 0 0 255 800 2000 255 0 0 2000 3500
-   check "core in software: ...a grenade leaves nothing of him" sof_seen sofblown 120:7:4 420 96 152 96 0 100 255 206 49 0 0
-   check "core in software: ...one stands where none was thrown" sof_seen sofblown 1:7:1 420 96 152 96 20000 23000
+   check "core in software: ...a grenade leaves nothing of him" sof_seen sofblown 120:7:4 420 156 207 99 0 100 255 206 49 0 0
+   check "core in software: ...one stands where none was thrown" sof_seen sofblown 1:7:1 420 156 207 99 20000 23000
    check "core's sound: ...and one of them throws one" env RHITEST_AUDIO=1500 RHITEST_TONES=230:300 "$WORK/host_soft" "$CORE" "$WORK/sofgren/base/pak0.pak" 1000 320x240 320 240
    check "core in software: a pane comes apart into pieces that fly" sof_seen sofbreak 120:13:40 156 0 255 255 10000 20000
    check "core in software: ...and is whole till then" sof_seen sofbreak 1:7:1 156 0 255 255 0 0
@@ -780,13 +795,19 @@ linux() {
    done
    python3 $T/make_pak.py "$WORK/sofeffect" sofeffect || fails=$((fails + 1))
    check "core in software: Soldier of Fortune's effects" env RHITEST_PICTURE="$WORK/eft_soft.rgba" "$WORK/host_soft" "$CORE" "$WORK/sofeffect/base/pak0.pak" 200 960x544 960 544
-   effects "core in software" "$WORK/eft_soft.rgba"
+   effects "core in software" "$WORK/eft_soft.rgba" 255 255 255
    check "core in software: ...of a shot" env RHITEST_PAD=120:13:400 RHITEST_PICTURE="$WORK/eft_shot.rgba" "$WORK/host_soft" "$CORE" "$WORK/sofeffect/base/pak0.pak" 400 960x544 960 544
    check "core in software: ...a flash at the end of the weapon" colour "$WORK/eft_shot.rgba" 960 544 255 0 128 1500 1700
-   check "core in software: ...and holes in the wall" colour "$WORK/eft_shot.rgba" 960 544 96 96 96 100 1500
+   check "core in software: ...and holes in the wall" colour "$WORK/eft_shot.rgba" 960 544 96 96 96 100 1500 430 240 100 80
    # (the pad's right throws a grenade, which breaks the panel; its X puts a
    # scope before the eye, black but for a round piece; and a shot is
    # heard to the end of what its weapon does)
+   sof_walls() { # sof_walls GAME R G B: its panel is that light
+      RHITEST_PICTURE="$WORK/walls.rgba" "$WORK/host_soft" "$CORE" "$WORK/$1" 120 960x544 960 544 > "$WORK/log.txt" 2>&1 || { tail -5 "$WORK/log.txt"; return 1; }
+      colour "$WORK/walls.rgba" 960 544 $2 $3 $4 20000
+   }
+   check "core in software: Soldier of Fortune's walls are as light as it has them" sof_walls sof/base/pak0.pak 55 0 55
+   check "core in software: ...and Heretic II's" sof_walls h2out/base/Htic2-0.pak 40 0 40
    python3 $T/make_pak.py "$WORK/sofequip" sofequip || fails=$((fails + 1))
    sof_throw() {
       rm -rf "$WORK/sofequip/base/save"
@@ -1239,7 +1260,7 @@ metal() {
    check "core on Metal: Soldier of Fortune's own layout and models (.ghb)" "$MT/host" "$MT/sof.rgba" 120 plain "$CORE" "$WORK/sof/base/pak0.pak"
    check "core on Metal: ...is OpenGL's picture" same "$MT/gl_sof.rgba" "$MT/sof.rgba" 960 544 1.0 0.01
    check "core on Metal: Soldier of Fortune's effects" "$MT/host" "$MT/eft.rgba" 200 plain "$CORE" "$WORK/sofeffect/base/pak0.pak"
-   effects "core on Metal" "$MT/eft.rgba"
+   effects "core on Metal" "$MT/eft.rgba" 178 146 206
    # (a film: its picture is a texture made anew every frame)
    check "core on OpenGL: a film" mtgl cin 100
    check "core on Metal: a film" mt cin cin 100

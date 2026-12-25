@@ -17,6 +17,15 @@ void LoadM8RGBA (char *name, byte **pic, int *width, int *height);
 void LoadM32 (char *name, byte **pic, int *width, int *height);
 qboolean R_IsFlexModel (const void *buf, int len);
 
+/* Whose light and colours are drawn. Quake II's textures are made twice as
+ * bright, for a wall in full light is twice what its texture is; those of
+ * Raven's two games are not, and go through a curve of the game's own as they
+ * are read (R_InitLook has it), as Soldier of Fortune's lightmaps do too. */
+enum { LOOK_QUAKE2, LOOK_HERETIC2, LOOK_SOF };
+extern int	r_look;
+extern byte	r_look_curve[256];
+void R_InitLook (void);
+
 /* half the size, in place */
 void R_HalveRGBA (byte *pic, int *width, int *height);
 

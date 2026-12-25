@@ -371,6 +371,25 @@ static void Mod_LoadLighting (lump_t *l)
 
 /*
 =================
+Mod_LoadLamps
+
+What shines on Soldier of Fortune's figures (no other game's level has them)
+=================
+*/
+static void Mod_LoadLamps (lump_t *l)
+{
+	refgl_loadmodel->lamps = NULL;
+	refgl_loadmodel->numlamps = 0;
+	R_GhoulForgetLamps ();
+	if (r_look != LOOK_SOF || l->filelen < (int)sizeof(bsplamp_t))
+		return;
+	refgl_loadmodel->numlamps = l->filelen / (int)sizeof(bsplamp_t);
+	refgl_loadmodel->lamps = Hunk_Alloc (l->filelen);
+	memcpy (refgl_loadmodel->lamps, mod_base + l->fileofs, l->filelen);
+}
+
+/*
+=================
 Mod_LoadVisibility
 =================
 */
@@ -1136,6 +1155,7 @@ static void Mod_LoadBrushModel (model_t *mod, void *buffer)
 	Mod_LoadEdges (&header->lumps[LUMP_EDGES]);
 	Mod_LoadSurfedges (&header->lumps[LUMP_SURFEDGES]);
 	Mod_LoadLighting (&header->lumps[LUMP_LIGHTING]);
+	Mod_LoadLamps (&header->lumps[LUMP_POP]);
 	Mod_LoadPlanes (&header->lumps[LUMP_PLANES]);
 	Mod_LoadTexinfo (&header->lumps[LUMP_TEXINFO]);
 	Mod_LoadFaces (&header->lumps[LUMP_FACES]);
