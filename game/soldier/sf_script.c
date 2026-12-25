@@ -97,6 +97,7 @@ static struct
 	float credit_until; /* a picture is up for who made it */
 	float shake_until, shake;
 	char nextmap[32];
+	sf_ride_t rides[RIDES]; /* (last: saved games had none) */
 } sf_play;
 
 /* (what is read from files, again when a level is loaded) */
@@ -148,6 +149,70 @@ static float
 SF_Tenth(float t)
 {
 	return (float)floor((t + 0.05f) * 10) * 0.1f;
+}
+
+/* ---------------------------------------------------------- vehicles */
+
+static void SF_Signal(int slot, int var);
+
+sf_ride_t *
+SF_RideAt(int i)
+{
+	return ((i >= 0) && (i < RIDES)) ? &sf_play.rides[i] : NULL;
+}
+
+sf_ride_t *
+SF_Ride(const edict_t *ent)
+{
+	int i, number = (int)(ent - g_edicts);
+
+	for (i = 0; i < RIDES; i++)
+	{
+		if (number && (sf_play.rides[i].entity == number))
+		{
+			return &sf_play.rides[i];
+		}
+	}
+
+	return NULL;
+}
+
+sf_ride_t *
+SF_NewRide(edict_t *ent)
+{
+	int i;
+
+	for (i = 0; i < RIDES; i++)
+	{
+		if (!sf_play.rides[i].entity)
+		{
+			memset(&sf_play.rides[i], 0, sizeof(sf_play.rides[i]));
+			sf_play.rides[i].entity = (int)(ent - g_edicts);
+			return &sf_play.rides[i];
+		}
+	}
+
+	return NULL;
+}
+
+void
+SF_ToldDone(const sf_told_t *told)
+{
+	SF_Signal(told->script, told->var);
+}
+
+/* (it does none of it any more, and nobody waits for that) */
+void
+SF_RideForget(sf_ride_t *ride)
+{
+	int i, n = ride->numtold;
+
+	ride->numtold = ride->begun = 0;
+
+	for (i = 0; i < n; i++)
+	{
+		SF_ToldDone(&ride->told[i]);
+	}
 }
 
 /* ------------------------------------------------------------ orders */
@@ -2076,12 +2141,17 @@ SF_Console(const char *text)
 }
 
 /* (what an instruction has no use for here, by its flags) */
+/* What a helicopter, a tank or a snowcat is to do. Nobody waits for one that
+ * is not there. */
 static void
-SF_Skip(sf_run_t *run, int flags, int fixed)
+SF_DoVehicle(sf_run_t *run)
 {
-	sf_value_t signal;
-	int i;
+	sf_value_t item, whose, signal;
+	sf_told_t told;
+	edict_t *ent;
+	int flags = SF_ReadByte(run);
 
+	memset(&told, 0, sizeof(told));
 	signal.var = -1;
 
 	if (flags & 8)
@@ -2089,20 +2159,35 @@ SF_Skip(sf_run_t *run, int flags, int fixed)
 		signal = SF_Pop(run);
 	}
 
-	for (i = 0; i < 3; i++)
+	if (flags & 4)
 	{
-		if (flags & (1 << i))
-		{
-			SF_Pop(run);
-		}
+		item = SF_Pop(run);
+		told.number = SF_Float(&item);
 	}
 
-	while (fixed--)
+	if (flags & 2)
 	{
-		SF_Pop(run);
+		item = SF_Pop(run);
+		SF_Vector(&item, told.to);
 	}
 
-	SF_Signal(run->slot, signal.var);
+	if (flags & 1)
+	{
+		item = SF_Pop(run);
+		told.target = SF_ValueEntity(&item) ? item.value.u.i : 0;
+	}
+
+	item = SF_Pop(run);
+	told.id = SF_Int(&item);
+	whose = SF_Pop(run);
+	ent = SF_ValueEntity(&whose);
+	told.script = run->slot;
+	told.var = signal.var;
+
+	if (run->wrong || !ent || !SF_TellVehicle(ent, &told))
+	{
+		SF_Signal(run->slot, signal.var);
+	}
 }
 
 static void
@@ -2390,7 +2475,7 @@ SF_RunScript(int slot)
 				break;
 			case OP_HELICOPTER:
 			case OP_VEHICLE:
-				SF_Skip(&run, SF_ReadByte(&run), 2);
+				SF_DoVehicle(&run);
 				break;
 			case OP_PATH:
 				SF_DoPath(&run);
@@ -2544,6 +2629,7 @@ SF_RunScripts(void)
 	}
 
 	SF_RunBusy();
+	SF_FollowVehicles();
 
 	for (i = 0, script = sf_play.scripts; i < SCRIPTS; i++, script++)
 	{
@@ -2785,6 +2871,7 @@ SF_LevelScript(const char *name)
 
 	SF_AddPackage(level.mapname);
 	SF_AddPackage("general");
+	SF_LoadBriefing();
 
 	if (!name)
 	{
@@ -2898,6 +2985,18 @@ SF_RestoreScripts(const void *state)
 		if ((sf_play.busy[i].kind < BUSY_NONE) || (sf_play.busy[i].kind > BUSY_PATH) || (sf_play.busy[i].at < 0))
 		{
 			sf_play.busy[i].kind = BUSY_NONE;
+		}
+	}
+
+	for (i = 0; i < RIDES; i++)
+	{
+		sf_ride_t *ride = &sf_play.rides[i];
+
+		if ((ride->entity < 0) || (ride->entity >= game.maxentities) || (ride->turret < 0) ||
+			(ride->turret >= game.maxentities) || (ride->numtold < 0) || (ride->numtold > RIDE_TOLD) ||
+			(ride->numpoints < 0) || (ride->numpoints > RIDE_POINTS))
+		{
+			memset(ride, 0, sizeof(*ride));
 		}
 	}
 

@@ -1085,6 +1085,13 @@ void SCR_ExecuteLayoutString (char *s)
 			continue;
 		}
 
+		if (!strcmp(token, "fade"))
+		{	/* what is behind it is darker */
+			re.DrawFadeScreen (1);
+			SCR_DirtyScreen ();
+			continue;
+		}
+
 		if (!strcmp(token, "picn"))
 		{	// draw a pic from a name
 			token = COM_Parse (&s);
@@ -1125,6 +1132,14 @@ void SCR_ExecuteLayoutString (char *s)
 			token = COM_Parse (&s);
 			DrawString (x, y, va("%3i",
 				cl.frame.playerstate.stats[atoi(token) & (MAX_STATS - 1)]));
+			continue;
+		}
+
+		if (!strcmp(token, "time"))
+		{	/* a stat's seconds, as minutes and seconds */
+			token = COM_Parse (&s);
+			value = cl.frame.playerstate.stats[atoi(token) & (MAX_STATS - 1)];
+			DrawString (x, y, va("%i:%02i", value / 60, value % 60));
 			continue;
 		}
 

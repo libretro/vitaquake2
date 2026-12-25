@@ -14,7 +14,9 @@ typedef struct
 {
 	const char	*name;
 	const char	*pieces;	/* the first one's file, then for each of the others
-							 * where on it, its file, and where on that */
+							 * where on it, its file (so many times its size)
+							 * and where on that */
+	const char	*skin;		/* a material, and the picture it has here */
 } kitdef_t;
 
 static const kitdef_t	kits[] = {
@@ -37,7 +39,20 @@ static const kitdef_t	kits[] = {
 	{ "radar_dish", "objects/generic/radar/radar_base DISH_BOLT radar_dish DISH_BOLT" },
 	{ "security_camera", "objects/generic/security_camera/test/arm DUMMY01 camera DUMMY01" },
 	{ "candelabra", "objects/light/candle/base DUMMY01 candle DUMMY01 DUMMY02 candle2 DUMMY01 DUMMY03 candle3 DUMMY01" },
-	{ "candelabra_small", "objects/light/candle2/base DUMMY01 /objects/light/candle/candle DUMMY01 DUMMY02 /objects/light/candle/candle2 DUMMY01 DUMMY03 /objects/light/candle/candle3 DUMMY01" }
+	{ "candelabra_small", "objects/light/candle2/base DUMMY01 /objects/light/candle/candle DUMMY01 DUMMY02 /objects/light/candle/candle2 DUMMY01 DUMMY03 /objects/light/candle/candle3 DUMMY01" },
+	{ "chopper_black", "enemy/chopper/cobrass ROTOR_MAIN rotor_anim@1.25 TO_ROTOR ROTOR_TAIL rotor_anim@0.25 TO_ROTOR CANOPY canopy TO_CANOPY BARREL_BASE barrel TO_BARREL_BASE BODY1 head TO_BODY BODY2 head TO_BODY NAV_LITE nav_lite TO_NAV_LITE NAV_LITE2 nav_lite2 TO_NAV_LITE2 TAIL_LITE tail_lite TO_TAIL_LITE", "COBRA M_X_CHOPPER_BLACK" },
+	{ "chopper_black_off", "enemy/chopper/cobrass ROTOR_MAIN rotor@1.25 TO_ROTOR ROTOR_TAIL rotor@0.25 TO_ROTOR CANOPY canopy TO_CANOPY BARREL_BASE barrel TO_BARREL_BASE BODY1 head TO_BODY BODY2 head TO_BODY NAV_LITE nav_lite TO_NAV_LITE NAV_LITE2 nav_lite2 TO_NAV_LITE2 TAIL_LITE tail_lite TO_TAIL_LITE", "COBRA M_X_CHOPPER_BLACK" },
+	{ "chopper_green", "enemy/chopper/cobrass ROTOR_MAIN rotor_anim@1.25 TO_ROTOR ROTOR_TAIL rotor_anim@0.25 TO_ROTOR CANOPY canopy TO_CANOPY BARREL_BASE barrel TO_BARREL_BASE BODY1 head TO_BODY BODY2 head TO_BODY NAV_LITE nav_lite TO_NAV_LITE NAV_LITE2 nav_lite2 TO_NAV_LITE2 TAIL_LITE tail_lite TO_TAIL_LITE", "COBRA M_X_CHOPPER_GREEN" },
+	{ "chopper_green_off", "enemy/chopper/cobrass ROTOR_MAIN rotor@1.25 TO_ROTOR ROTOR_TAIL rotor@0.25 TO_ROTOR CANOPY canopy TO_CANOPY BARREL_BASE barrel TO_BARREL_BASE BODY1 head TO_BODY BODY2 head TO_BODY NAV_LITE nav_lite TO_NAV_LITE NAV_LITE2 nav_lite2 TO_NAV_LITE2 TAIL_LITE tail_lite TO_TAIL_LITE", "COBRA M_X_CHOPPER_GREEN" },
+	{ "chopper_white", "enemy/chopper/cobrass ROTOR_MAIN rotor_anim@1.25 TO_ROTOR ROTOR_TAIL rotor_anim@0.25 TO_ROTOR CANOPY canopy TO_CANOPY BARREL_BASE barrel TO_BARREL_BASE BODY1 head TO_BODY BODY2 head TO_BODY NAV_LITE nav_lite TO_NAV_LITE NAV_LITE2 nav_lite2 TO_NAV_LITE2 TAIL_LITE tail_lite TO_TAIL_LITE", "COBRA M_X_CHOPPER_WHITE" },
+	{ "chopper_white_off", "enemy/chopper/cobrass ROTOR_MAIN rotor@1.25 TO_ROTOR ROTOR_TAIL rotor@0.25 TO_ROTOR CANOPY canopy TO_CANOPY BARREL_BASE barrel TO_BARREL_BASE BODY1 head TO_BODY BODY2 head TO_BODY NAV_LITE nav_lite TO_NAV_LITE NAV_LITE2 nav_lite2 TO_NAV_LITE2 TAIL_LITE tail_lite TO_TAIL_LITE", "COBRA M_X_CHOPPER_WHITE" },
+	{ "hind", "enemy/hind/hind ROTOR_MAIN /enemy/chopper/rotor_anim@1.875 TO_ROTOR ROTOR_TAIL /enemy/chopper/rotor_anim@0.375 TO_ROTOR CANOPY canopy TO_CANOPY BARREL_BASE /enemy/chopper/barrel TO_BARREL_BASE BODY1 /enemy/chopper/head TO_BODY BODY2 /enemy/chopper/head TO_BODY", NULL },
+	{ "hind_off", "enemy/hind/hind ROTOR_MAIN /enemy/chopper/rotor@1.875 TO_ROTOR ROTOR_TAIL /enemy/chopper/rotor@0.375 TO_ROTOR CANOPY canopy TO_CANOPY BARREL_BASE /enemy/chopper/barrel TO_BARREL_BASE BODY1 /enemy/chopper/head TO_BODY BODY2 /enemy/chopper/head TO_BODY", NULL },
+	{ "tank", "enemy/tank/tank", NULL },
+	{ "tank_wreck", "enemy/tank/tank", "TANK TANK_D" },
+	{ "tank_turret", "enemy/tank/turret BOLT_CANON canon TO_BOLT_CANON BOLT_MACHINE_GUN machine_gun TO_BOLT_MACHINE_GUN", NULL },
+	{ "snowcat", "enemy/snowcat/body", NULL },
+	{ "snowcat_turret", "enemy/snowcat/turret DUMMY01 gun DUMMY01 DUMMY02 gun DUMMY01", NULL }
 };
 
 qboolean GhoulKit_IsName (const char *name)
@@ -62,7 +77,7 @@ qboolean GhoulKit_Open (ghoulkit_t *k, const char *name)
 	char			dir[MAX_QPATH], path[MAX_QPATH*2], words[3][GHOUL_NAME*2];
 	const char		*colon = strchr (name, ':'), *text;
 	const kitdef_t	*def = NULL;
-	char			*slash;
+	char			*slash, *at;
 	int				i, n;
 
 	memset (k, 0, sizeof(*k));
@@ -76,7 +91,14 @@ qboolean GhoulKit_Open (ghoulkit_t *k, const char *name)
 	if (!colon)
 	{
 		k->pieces[0].g = Ghoul_Load (name);
-		return k->pieces[0].g != NULL;
+		if (!k->pieces[0].g)
+			return false;
+		/* (an animal's wounds, and what is seen where a leg was: none yet) */
+		if (!Q_strncasecmp ((char *)name, "ghoul/enemy/", 12))
+			for (i=0 ; i<k->pieces[0].g->nummeshes && i<(int)sizeof(k->off)*8 ; i++)
+				if (!Q_strncasecmp (k->pieces[0].g->meshes[i].name, "GZ_", 3) || !Q_strncasecmp (k->pieces[0].g->meshes[i].name, "_CAP_", 5))
+					k->off[i >> 3] |= 1 << (i & 7);
+		return true;
 	}
 	if (IsPerson (name))
 		return GhoulKit_OpenPerson (k, name);
@@ -101,6 +123,8 @@ qboolean GhoulKit_Open (ghoulkit_t *k, const char *name)
 	k->pieces[0].g = Ghoul_Load (path);
 	if (!k->pieces[0].g)
 		return false;
+	if (def->skin && sscanf (def->skin, "%39s %39s", k->skins[0][0], k->skins[0][1]) == 2)
+		k->numskins = 1;
 	slash = strrchr (dir, '/');
 	slash[1] = 0;
 	while (*text && k->numpieces < GHOUL_PIECES)
@@ -116,10 +140,22 @@ qboolean GhoulKit_Open (ghoulkit_t *k, const char *name)
 					words[i][n++] = *text;
 			words[i][n] = 0;
 		}
+		at = strchr (words[1], '@');
+		if (at)
+		{
+			*at = 0;
+			p->scale = (float)atof (at + 1);
+		}
 		Com_sprintf (path, sizeof(path), "%s%s.ghb", words[1][0] == '/' ? "ghoul" : dir, words[1]);
 		p->g = Ghoul_Load (path);
 		if (!p->g)
+		{
+			p->scale = 1;
 			continue;
+		}
+		/* (what is of the same picture has the other too) */
+		if (k->numskins && p->g->nummats && !Q_strncasecmp (p->g->mats[0].texture, k->skins[0][0], strlen (k->skins[0][0])))
+			strcpy (p->skin, k->skins[0][1]);
 		p->host = Ghoul_FindNode (k->pieces[0].g, words[0]);
 		p->own = Ghoul_FindNode (p->g, words[2]);
 		k->numpieces++;

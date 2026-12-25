@@ -26,7 +26,7 @@ import struct
 import sys
 
 # (Soldier of Fortune's layout)
-SOF_MODES = ('sof', 'sofbare', 'sofman', 'sofpast', 'soffoe', 'sofscene', 'sofsound', 'sofeffect', 'sofequip')
+SOF_MODES = ('sof', 'sofbare', 'sofman', 'sofpast', 'soffoe', 'sofscene', 'sofsound', 'sofeffect', 'sofequip', 'sofmission', 'sofdog')
 
 
 def pcx(width, height, pixels, palette):
@@ -400,6 +400,21 @@ def sof_scene():
         ('push', 'intermission blankscreen'), (49,), (20,))
 
 
+def sof_ride():
+    """What sofmission's script has done: the helicopter rises and is waited
+    for, which it says; then the tank goes up."""
+    def name(kind, what, type_, index):
+        return (kind, what + b'\0' + bytes([type_]) + struct.pack('<i', index))
+    return script(
+        name(0, b'there', 0, 0), name(2, b'heli', 3, 1), name(2, b'tank', 3, 2),
+        ('push', 'heli'), (17, b'\x07\x00'), ('var', 1), (7,),
+        ('push', 'tank'), (17, b'\x07\x00'), ('var', 2), (7,),
+        ('var', 1), ('push', 10), ('push', (0.0, 0.0, 24.0)), ('var', 0), (0x28, b'\x0a'),
+        ('var', 0), (27,),
+        ('push', 200 * 256 + 1), (29, b'\0'), ('push', 1.5), (22,),
+        ('var', 2), ('push', 4), (0x2d, b'\0'), (20,))
+
+
 def box_map(mode=''):
     """maps/box.bsp: a room of six walls, 256 units a side and 128 high,
     with a player start in it. One empty leaf, a solid one behind each wall
@@ -700,6 +715,25 @@ def box_map(mode=''):
             entities = entities.rstrip(b'\0') + (
                 b'{\n"classname" "item_equip_grenade"\n"origin" "-64 0 -40"\n}\n'
                 b'{\n"classname" "item_weapon_sniper_rifle"\n"origin" "-64 0 -40"\n}\n\0')
+        if mode == 'sofdog':
+            # (a dog across the room, that has seen the player)
+            entities = entities.replace(b'"classname" "misc_iraq_pottery"\n"origin" "40 30 -40"',
+                                        b'"classname" "m_x_rottweiler"\n"origin" "10 0 -40"\n"angle" "180"\n"killtarget" "said"\n}\n'
+                                        b'{\n"classname" "trigger_relay"\n"origin" "0 0 0"\n"targetname" "said"\n"message" "The dog is dead."')
+            assert b'm_x_rottweiler' in entities
+        if mode == 'sofmission':
+            # (two seconds, and what comes of them; a tank and a helicopter
+            # that a script has something for; and something new to do)
+            entities = entities.replace(b'"classname" "misc_iraq_pottery"\n"origin" "40 30 -40"', b'"classname" "info_notnull"\n"origin" "40 30 -40"')
+            entities = entities.rstrip(b'\0') + (
+                b'{\n"classname" "trigger_countdown"\n"model" "*1"\n"origin" "0 0 300"\n"spawnflags" "3"\n"count" "2"\n"targetname" "begin"\n"target" "late"\n}\n'
+                b'{\n"classname" "trigger_relay"\n"origin" "0 0 0"\n"targetname" "late"\n"message" "Time is up."\n}\n'
+                b'{\n"classname" "m_x_tank"\n"origin" "90 60 -20"\n"angle" "180"\n"targetname" "tank"\n"killtarget" "gone"\n}\n'
+                b'{\n"classname" "trigger_relay"\n"origin" "0 0 0"\n"targetname" "gone"\n"message" "The tank is gone."\n}\n'
+                b'{\n"classname" "m_x_chopper_green"\n"origin" "60 -60 0"\n"spawnflags" "1"\n"targetname" "heli"\n}\n'
+                b'{\n"classname" "script_runner"\n"origin" "0 0 0"\n"targetname" "begin"\n"script" "rhitest/ride"\n}\n'
+                b'{\n"classname" "trigger_objectives"\n"model" "*1"\n"origin" "-164 0 0"\n}\n'
+                b'{\n"classname" "trigger_always"\n"origin" "0 0 0"\n"target" "begin"\n"delay" "1"\n}\n\0')
         if mode == 'sofeffect':
             # (one that stays; one that falls, and is another where it lands;
             # one there is no file of; and sparks)
@@ -1197,6 +1231,14 @@ def main():
                 b'INDEX %d\r\n{\r\n   REFERENCE L%d\r\n   TEXT_ENGLISH "%s"\r\n}\r\n' % (n, n, text) for n, text in (
                     (1, b'SAM: Say "hello" to him.'), (2, b'JOHN: This is said and no more.'), (3, b'It is over.'),
                     (4, b'50;50;3;1;0.5;255;255;255;console/conchars')))
+        if mode == 'sofmission':
+            files['ds/rhitest/ride.os'] = sof_ride()
+            files['strip/menu_box.sp'] = b'VERSION 1\r\nID 201\r\n' + b''.join(
+                b'INDEX %d\r\n{\r\n   REFERENCE %s\r\n   TEXT_ENGLISH "%s"\r\n}\r\n' % (n, what, text)
+                for n, (what, text) in enumerate(((b'MISTITLE', b'MISSION: A BOX'), (b'INFO1', b'word ' * 60),
+                                                  (b'OBJHEADER', b'OBJECTIVES:'), (b'OBJ1', b'- Leave'), (b'OBJ10', b'none'))))
+            files['strip/box.sp'] = (b'VERSION 1\r\nID 200\r\nREFERENCE BOX\r\n'
+                                     b'INDEX 1\r\n{\r\n   REFERENCE L1\r\n   TEXT_ENGLISH "It is up there."\r\n}\r\n')
         if mode == 'sofsound':
             files['sound/sound.ams'] = sound_sets([
                 [('Empty', None, [], 0.0), ('Room', 'amb/room.wav', ['amb/drip.wav'], 0.0), ('Yard', 'amb/yard.wav', [], 0.0)],
@@ -1243,6 +1285,18 @@ def main():
                 files[rifle + 'pistol1.tga'] = tga(32, 32, lambda x, y: (200, 200, 60))
                 files['ghoul/enemy/bolt/w_sniperrifle.ghb'] = files['ghoul/items/projectiles/grenade.ghb'] = ghb('BOX', 4.0)
                 files['ghoul/enemy/bolt/box.tga'] = files['ghoul/items/projectiles/box.tga'] = tga(32, 32, lambda x, y: (90, 90, 90))
+            if mode == 'sofdog':
+                files['ghoul/enemy/rottweiler/rottweiler.ghb'] = ghb('ROTTWEILER', 24.0, [('QUAKE_ORIGIN', (0.0, 0.0, 0.0))], sequences=(
+                    ('STD_IPANT_N', ()), ('STD_W_N', ()), ('STD_R_N', ()), ('STD_JATTACK_N', ((50.0, 'fire', ''),)), ('STD_STOSIDE_RT', ())))
+                files['ghoul/enemy/rottweiler/rottweiler.tga'] = tga(32, 32, lambda x, y: (60, 40, 20))
+                files['sound/enemy/dog/bite1.wav'] = files['sound/enemy/dog/bite2.wav'] = wav(22050, 0.4, 230)
+            if mode == 'sofmission':
+                for name in ('chopper/cobrass', 'tank/tank', 'tank/turret'):
+                    files['ghoul/enemy/%s.ghb' % name] = ghb('BOX', 30.0, [('BOLT_CANON', (20.0, 0.0, 0.0)), ('ROTOR_MAIN', (0.0, 0.0, 20.0))])
+                files['ghoul/enemy/tank/canon.ghb'] = ghb('BOX', 6.0, [('TO_BOLT_CANON', (0.0, 0.0, 0.0))])
+                files['ghoul/enemy/chopper/rotor_anim.ghb'] = ghb('BOX', 6.0, [('TO_ROTOR', (0.0, 0.0, 0.0))])
+                for name in ('chopper', 'tank'):
+                    files['ghoul/enemy/%s/box.tga' % name] = tga(32, 32, lambda x, y: (90, 90, 90))
             files[gun + '.tga'] = tga(32, 32, lambda x, y: (200, 200, 60))
             files['sound/weapons/gpistol/fire.wav'] = wav(22050, 0.2, 90)
             files['ghoul/items/pick-ups/ammo/box.ghb'] = ghb('BOX', 6.0)

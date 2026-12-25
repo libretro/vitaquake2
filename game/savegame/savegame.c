@@ -1281,7 +1281,10 @@ ReadLevel(const char *filename)
 	{
 		void *state = gi.TagMalloc(SF_ScriptsSize(), TAG_LEVEL);
 
-		if (rfread(state, SF_ScriptsSize(), 1, f) == 1)
+		/* (one of an earlier build ends sooner: what it had not is none) */
+		memset(state, 0, SF_ScriptsSize());
+
+		if (rfread(state, 1, SF_ScriptsSize(), f) > 0)
 		{
 			SF_RestoreScripts(state);
 		}

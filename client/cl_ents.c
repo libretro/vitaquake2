@@ -1002,6 +1002,9 @@ void CL_AddPacketEntities (frame_t *frame)
 				ent.skin = NULL;
 				ent.model = cl.sof && ((unsigned)s1->renderfx & SF_MODEL_MASK) ?
 					cl.ghoul_draw[(unsigned)s1->renderfx >> SF_MODEL_SHIFT] : cl.model_draw[s1->modelindex];
+				/* (...and how large it is, in 32nds) */
+				if (cl.sof && ((unsigned)s1->renderfx & SF_MODEL_MASK))
+					ent.scale = s1->modelindex2 / 32.0f;
 			}
 		}
 
@@ -1122,6 +1125,14 @@ void CL_AddPacketEntities (frame_t *frame)
 		ent.skinnum = 0;
 		ent.flags = 0;
 		ent.alpha = 0;
+
+		/* (Soldier of Fortune has none linked) */
+		ent.scale = 0;
+		if (cl.sof && ((unsigned)s1->renderfx & SF_MODEL_MASK))
+		{
+			VectorCopy (ent.origin, cent->lerp_origin);
+			continue;
+		}
 
 		// duplicate for linked models
 		if (s1->modelindex2)

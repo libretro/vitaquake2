@@ -13,6 +13,8 @@
 /* (st.item says what a thing is broken into: a number of the game's) */
 #define SF_GLASS 7
 
+#define SPAWNER_AMBUSH 128
+
 void SP_func_door_rotating(edict_t *ent);
 void ED_CallSpawn(edict_t *ent);
 
@@ -158,7 +160,7 @@ SF_PressUse(edict_t *ent)
 
 	for (i = 0; i < n && !best; i++)
 	{
-		if ((found[i]->use == SF_KeyUse) || (found[i]->use == SF_HealUse))
+		if ((found[i]->use == SF_KeyUse) || (found[i]->use == SF_HealUse) || (found[i]->use == SF_WheelUse))
 		{
 			best = found[i];
 		}
@@ -342,7 +344,19 @@ SF_HolsterUse(edict_t *self, edict_t *other, edict_t *activator)
  *
  * (1) it is off till it is used, (2) all of a burst are alike, (4) they know
  * where the player is, (8) it does not matter whether he looks
+ *
+ * spawner_boosterpack (128): one after another as soon as it is used, and no
+ * more once he saw where they come from
  */
+static qboolean
+SF_SpotSeen(edict_t *spot)
+{
+	edict_t *player = &g_edicts[1];
+
+	return player->inuse && player->client && !SF_Held(player) &&
+		gi.inPVS(spot->s.origin, player->s.origin) && visible(player, spot);
+}
+
 static edict_t *
 SF_SpawnerSpot(edict_t *self)
 {
@@ -367,7 +381,7 @@ SF_SpawnerSpot(edict_t *self)
 		VectorSubtract(spot->s.origin, player->s.origin, v);
 		dist = VectorNormalize(v);
 
-		if ((dist > 769) || (!(self->spawnflags & 8) && gi.inPVS(spot->s.origin, player->s.origin) &&
+		if ((dist > 769) || (!(self->spawnflags & (8 | SPAWNER_AMBUSH)) && gi.inPVS(spot->s.origin, player->s.origin) &&
 			 ((dist < self->dmg_radius) || (DotProduct(v, forward) > 0.3f))))
 		{
 			continue;
@@ -400,6 +414,23 @@ SF_SpawnerThink(edict_t *self)
 	int i, n = 0, alive = 0, burst;
 
 	self->nextthink = level.time + 1;
+
+	if (self->spawnflags & SPAWNER_AMBUSH)
+	{
+		self->nextthink = level.time + 0.4f;
+
+		if (SF_SpotSeen(self))
+		{
+			self->nextthink = 0;
+			self->use = NULL;
+			return;
+		}
+
+		if (self->spawnflags & 1)
+		{
+			return;
+		}
+	}
 
 	for (i = 1; i < globals.num_edicts; i++)
 	{
@@ -467,7 +498,7 @@ SF_SpawnerThink(edict_t *self)
 		self->health -= (self->health > 0) ? 1 : 0;
 		self->timestamp = level.time;
 
-		if ((self->spawnflags & 4) && ent->use)
+		if ((self->spawnflags & (4 | SPAWNER_AMBUSH)) && ent->use)
 		{
 			ent->use(ent, self, &g_edicts[1]);
 		}
@@ -479,6 +510,12 @@ SF_SpawnerUse(edict_t *self, edict_t *other, edict_t *activator)
 {
 	if (self->think != SF_SpawnerThink)
 	{
+		return;
+	}
+
+	if (self->spawnflags & SPAWNER_AMBUSH)
+	{
+		self->spawnflags &= ~1;
 		return;
 	}
 
@@ -494,6 +531,15 @@ SF_spawner(edict_t *ent)
 	int i, look;
 
 	ent->svflags |= SVF_NOCLIENT;
+
+	if (!strcmp(ent->classname, "spawner_boosterpack"))
+	{
+		ent->spawnflags |= SPAWNER_AMBUSH | 1;
+		ent->health = ent->health ? ent->health : 8;
+		ent->mass = ent->mass ? ent->mass : 20;
+		ent->delay = ent->delay ? ent->delay : 1;
+	}
+
 	ent->pathtarget = st.spawns[0];
 	ent->combattarget = st.spawns[1];
 	ent->deathtarget = st.spawns[2];
@@ -508,7 +554,7 @@ SF_spawner(edict_t *ent)
 	if (ent->delay > 0)
 	{
 		ent->think = SF_SpawnerThink;
-		ent->nextthink = (ent->spawnflags & 1) ? 0 : level.time + 1;
+		ent->nextthink = ((ent->spawnflags & 1) && !(ent->spawnflags & SPAWNER_AMBUSH)) ? 0 : level.time + 1;
 	}
 
 	/* (they are loaded with the level) */
@@ -556,7 +602,8 @@ SF_SpawnPoint(edict_t *ent)
 	const sf_point_t *p;
 	int i;
 
-	if (!strcmp(ent->classname, "spawner") || !strcmp(ent->classname, "spawner_monster"))
+	if (!strcmp(ent->classname, "spawner") || !strcmp(ent->classname, "spawner_monster") ||
+		!strcmp(ent->classname, "spawner_boosterpack"))
 	{
 		SF_spawner(ent);
 		return true;

@@ -230,12 +230,20 @@ int R_GhoulPose (const rghoul_t *r, int piece, int frame, int oldframe, float ba
 	int				i, j, own = frame, ownold = oldframe;
 	qboolean		moved;
 
-	if (frame < 0 || frame >= first->numframes)
+	if (frame < 0 || oldframe < 0)
+		frame = oldframe = own = ownold = 0;
+	if (frame >= first->numframes)
 		frame = 0;
-	if (oldframe < 0 || oldframe >= first->numframes)
+	if (oldframe >= first->numframes)
 		oldframe = frame;
-	own = frame % g->numframes;
-	ownold = oldframe % g->numframes;
+	/* (what is on something that does not move does: a helicopter's blades) */
+	if (first->numframes > 1)
+	{
+		own = frame;
+		ownold = oldframe;
+	}
+	own %= g->numframes;
+	ownold %= g->numframes;
 	moved = GhoulKit_Place (&r->kit, piece, frame, now);
 	if (moved && (piece || r->kit.ground >= 0) && backlerp > 0 && oldframe != frame)
 	{

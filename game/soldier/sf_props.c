@@ -17,6 +17,7 @@ typedef struct
 {
 	const char *classname;
 	const char *model;
+	float size; /* (0: as it is) */
 } sf_prop_t;
 
 static const sf_prop_t sf_props[] = {
@@ -105,6 +106,10 @@ static const sf_prop_t sf_props[] = {
 	{ "misc_generic_sofa_chair", "ghoul/objects/generic/sofa_chair/chair.ghb" },
 	{ "misc_generic_speaker", "ghoul/objects/generic/speaker/speaker.ghb" },
 	{ "misc_generic_sword", "ghoul/objects/generic/sword/sword.ghb" },
+	{ "misc_generic_sword_large", "ghoul/objects/generic/sword/sword.ghb", 1.3f },
+	{ "misc_generic_wpn_c4", "ghoul/items/projectiles/c4.ghb" },
+	{ "misc_tokyo_samurai_suit", "ghoul/objects/tokyo/samurai_suit_small/samurai_sm.ghb", 1.1f },
+	{ "misc_tokyo_samurai_suit_small", "ghoul/objects/tokyo/samurai_suit_small/samurai_sm.ghb", 0.5f },
 	{ "misc_generic_table1", "ghoul/:table1" },
 	{ "misc_generic_table2", "ghoul/objects/generic/table2/top01.ghb" },
 	{ "misc_generic_table_round", "ghoul/objects/generic/table_round/table.ghb" },
@@ -178,6 +183,8 @@ SF_SetModel(edict_t *ent, const char *name)
 
 /* (count: the model's frames; speed: how many of them go by in a frame of
  * the game's; wait: the one it is in) */
+void SF_ValveUse(edict_t *self, edict_t *other, edict_t *activator);
+
 void
 SF_PropThink(edict_t *self)
 {
@@ -191,18 +198,73 @@ SF_PropThink(edict_t *self)
 	while (self->wait >= self->count)
 	{
 		self->wait -= self->count;
+
+		if (self->use == SF_ValveUse)
+		{
+			self->wait = 0;
+			self->s.frame = 0;
+			self->nextthink = 0;
+			return;
+		}
 	}
 
 	self->s.frame = (int)self->wait;
 	self->nextthink = level.time + FRAMETIME;
 }
 
+/* a wheel: once round */
+void
+SF_ValveUse(edict_t *self, edict_t *other, edict_t *activator)
+{
+	if (self->nextthink || (self->think != SF_PropThink))
+	{
+		return;
+	}
+
+	self->nextthink = level.time + FRAMETIME;
+	gi.sound(self, CHAN_ITEM, gi.soundindex("ambient/models/valve/valveturn.wav"), 0.6f, ATTN_NORM, 0);
+}
+
+/* what is not there till then */
+void
+SF_ShowUse(edict_t *self, edict_t *other, edict_t *activator)
+{
+	self->svflags &= ~SVF_NOCLIENT;
+	self->solid = SOLID_BBOX;
+	gi.linkentity(self);
+}
+
+/* (a box is turned with what it is the box of, by right angles) */
+void
+SF_TurnBox(edict_t *ent)
+{
+	int turns = ((int)floor(ent->s.angles[YAW] / 90 + 0.5)) & 3;
+
+	while (turns--)
+	{
+		float x0 = ent->mins[0], x1 = ent->maxs[0];
+
+		ent->mins[0] = -ent->maxs[1];
+		ent->maxs[0] = -ent->mins[1];
+		ent->mins[1] = x0;
+		ent->maxs[1] = x1;
+	}
+}
+
+/* its model, so much larger than it is: the client has it in 32nds */
+void
+SF_Resize(edict_t *ent, float size)
+{
+	size = (size > 7.9f) ? 7.9f : (size < 0.05f) ? 0.05f : size;
+	ent->s.modelindex2 = (int)(size * 32 + 0.5f);
+}
+
 qboolean
 SF_SpawnProp(edict_t *ent)
 {
 	const sf_prop_t *p;
-	float ms;
-	int frames, i, turns;
+	float ms, size;
+	int frames;
 
 	for (p = sf_props; p->classname && strcmp(p->classname, ent->classname); p++)
 	{
@@ -220,17 +282,15 @@ SF_SpawnProp(edict_t *ent)
 		return true;
 	}
 
-	/* (the box is turned with what it is the box of, by right angles) */
-	turns = ((int)floor(ent->s.angles[YAW] / 90 + 0.5)) & 3;
+	SF_TurnBox(ent);
 
-	for (i = 0; i < turns; i++)
+	size = ((st.scale > 0) ? st.scale : 1) * ((p->size > 0) ? p->size : 1);
+
+	if (size != 1)
 	{
-		float x0 = ent->mins[0], x1 = ent->maxs[0];
-
-		ent->mins[0] = -ent->maxs[1];
-		ent->maxs[0] = -ent->mins[1];
-		ent->mins[1] = x0;
-		ent->maxs[1] = x1;
+		VectorScale(ent->mins, size, ent->mins);
+		VectorScale(ent->maxs, size, ent->maxs);
+		SF_Resize(ent, size);
 	}
 
 	SF_SetModel(ent, p->model);
@@ -245,6 +305,20 @@ SF_SpawnProp(edict_t *ent)
 		ent->wait = 0;
 		ent->think = SF_PropThink;
 		ent->nextthink = level.time + FRAMETIME * (1 + (int)(random() * 10));
+	}
+
+	/* (one that is turned by somebody) */
+	if (!strcmp(ent->classname, "misc_iraq_valve"))
+	{
+		ent->nextthink = 0;
+		ent->use = SF_ValveUse;
+		gi.soundindex("ambient/models/valve/valveturn.wav");
+	}
+	else if (!strcmp(ent->classname, "misc_generic_wpn_c4") && (ent->spawnflags & 4))
+	{
+		ent->svflags |= SVF_NOCLIENT;
+		ent->solid = SOLID_NOT;
+		ent->use = SF_ShowUse;
 	}
 
 	gi.linkentity(ent);

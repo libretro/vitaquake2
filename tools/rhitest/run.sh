@@ -734,6 +734,33 @@ linux() {
    check "core in software: ...a rifle's scope" env RHITEST_PAD=120:9:4 RHITEST_PICTURE="$WORK/scope.rgba" "$WORK/host_soft" "$CORE" "$WORK/sofequip/base/pak0.pak" 420 960x544 960 544
    check "core in software: ...is black but for a round piece" colour "$WORK/scope.rgba" 960 544 0 0 0 300000 340000
    check "core's sound: ...and a shot is heard to its end" env RHITEST_AUDIO=1500 RHITEST_TONES=230:1500 RHITEST_PAD=120:13:300 "$WORK/host_soft" "$CORE" "$WORK/sofequip/base/pak0.pak" 400 320x240 320 240
+   # (a dog in reach of the player bites him, which is heard, and dies of
+   # his shots; and a mission: a helicopter goes where a script sends it,
+   # which waits for it, a tank is blown up and time runs out)
+   python3 $T/make_pak.py "$WORK/sofdog" sofdog || fails=$((fails + 1))
+   check "core's sound: Soldier of Fortune's dog bites" env RHITEST_AUDIO=1500 RHITEST_TONES=230:800 "$WORK/host_soft" "$CORE" "$WORK/sofdog/base/pak0.pak" 400 320x240 320 240
+   sof_says() { # sof_says MODE PAD FRAMES LINE...: each of them is said
+      mode=$1 pad=$2 frames=$3; shift 3
+      rm -rf "$WORK/$mode/base/save"
+      RHITEST_VERBOSE=1 RHITEST_PAD=$pad "$WORK/host_soft" "$CORE" "$WORK/$mode/base/pak0.pak" $frames 960x544 960 544 > "$WORK/log.txt" 2>&1 || { tail -5 "$WORK/log.txt"; return 1; }
+      tr '\r' '\n' < "$WORK/log.txt" > "$WORK/said.txt"
+      grep -a "doesn't have a spawn function\|stopped at" "$WORK/said.txt" && return 1
+      for line in "$@"; do
+         grep -a -q "$line" "$WORK/said.txt" || { echo "not said: $line"; return 1; }
+      done
+      return 0
+   }
+   dog_lives() { ! sof_says sofdog 1:7:1 400 "The dog is dead"; }
+   check "core in software: ...lives if nobody shoots it" dog_lives
+   check "core in software: ...and dies if somebody does" sof_says sofdog 60:13:330 400 "The dog is dead"
+   python3 $T/make_pak.py "$WORK/sofmission" sofmission || fails=$((fails + 1))
+   check "core in software: Soldier of Fortune's missions: a helicopter, a tank and a countdown" sof_says sofmission 1:7:1 400 "It is up there" "The tank is gone" "Time is up"
+   check "core in software: ...and what there is to do" env RHITEST_PAD=60:2:4 RHITEST_PICTURE="$WORK/brief.rgba" "$WORK/host_soft" "$CORE" "$WORK/sofmission/base/pak0.pak" 90 960x544 960 544
+   check "core in software: ...is read before a darker room" colour "$WORK/brief.rgba" 960 544 0 0 0 330000 450000
+   for f in strip/menu_box.sp ds/rhitest/ride.os ghoul/enemy/rottweiler/rottweiler.ghb; do
+      case $f in *rott*) of=sofdog ;; *) of=sofmission ;; esac
+      check "core in software: damaged $f is survived" damaged "$WORK/host_soft" $f 40 $of base
+   done
    for f in effects/rhitest/glow.eft effects/rhitest/drop.eft effects/rhitest/land.eft; do
       check "core in software: damaged $f is survived" damaged "$WORK/host_soft" $f 40 sofeffect base
    done

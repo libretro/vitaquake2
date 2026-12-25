@@ -1122,10 +1122,20 @@ extern int sf_person_look;
 #define SF_UNARMED 1 /* the level is one for that */
 #define SF_HOLSTERED 2 /* he put it away */
 
+void SF_TurnBox(edict_t *ent);
+void SF_Resize(edict_t *ent, float size);
 qboolean SF_ModelSize(const char *name, float *mins, float *maxs, int *frames, float *ms);
 int SF_InitItems(gitem_t *list, int first);
 qboolean SF_SpawnItem(edict_t *ent);
 qboolean SF_SpawnWorld(edict_t *ent);
+qboolean SF_SpawnTrigger(edict_t *ent);
+void SF_LoadBriefing(void);
+qboolean SF_SpawnVehicle(edict_t *ent);
+qboolean SF_IsVehicle(const edict_t *ent);
+int SF_VehicleTakes(const edict_t *ent, int damage);
+void SF_HelpMessage(edict_t *ent);
+void SF_MissionStats(edict_t *ent);
+void SF_WheelUse(edict_t *self, edict_t *other, edict_t *activator);
 void SF_PressUse(edict_t *ent);
 void SF_SmartDoor(edict_t *self, edict_t *activator);
 void SF_FireRocket(edict_t *self, vec3_t start, vec3_t dir, int damage);

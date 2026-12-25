@@ -40,6 +40,43 @@ void SF_OrderDone(sf_order_t *order);
 /* he does none of it any more */
 void SF_Forget(const edict_t *ent);
 
+/* What a helicopter, a tank or a snowcat is told, and what it is at. */
+enum { RIDE_NONE, RIDE_HELICOPTER, RIDE_TANK, RIDE_SNOWCAT };
+
+#define RIDES 8
+#define RIDE_TOLD 16
+#define RIDE_POINTS 20
+
+typedef struct
+{
+	int id, target;
+	float number;
+	vec3_t to;
+	int script, var;	/* who hears of its end */
+} sf_told_t;
+
+typedef struct
+{
+	int entity;			/* 0: none */
+	int kind, turret, flags;
+	sf_told_t told[RIDE_TOLD];
+	int numtold, begun, phase, mode;
+	vec3_t from, to, then, home, at, was;
+	float speed, spin, yaw;
+	float until, attack, fight, burst, next_rocket;
+	int rockets, exact;
+	vec3_t points[RIDE_POINTS];
+	int numpoints;
+} sf_ride_t;
+
+sf_ride_t *SF_Ride(const edict_t *ent);
+sf_ride_t *SF_RideAt(int i);		/* NULL: there are no more */
+sf_ride_t *SF_NewRide(edict_t *ent);
+void SF_RideForget(sf_ride_t *ride);
+void SF_ToldDone(const sf_told_t *told);
+qboolean SF_TellVehicle(edict_t *ent, const sf_told_t *told);
+void SF_FollowVehicles(void);
+
 /* a scene is played: those who are not in it wait */
 qboolean SF_InScene(void);
 

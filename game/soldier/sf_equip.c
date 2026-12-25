@@ -1030,6 +1030,7 @@ SF_EquipStats(edict_t *ent)
 
 	client->ps.stats[STAT_TIMER_ICON] = e ? gi.imageindex((char *)e->picture) : 0;
 	client->ps.stats[STAT_TIMER] = e ? client->pers.inventory[now] : 0;
+	SF_MissionStats(ent);
 }
 
 /* the goggles run down, and fill up again */

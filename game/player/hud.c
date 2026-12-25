@@ -353,6 +353,12 @@ HelpComputerMessage(edict_t *ent)
 		return;
 	}
 
+	if (sof_active)
+	{
+		SF_HelpMessage(ent);
+		return;
+	}
+
 	if (skill->value == SKILL_EASY)
 	{
 		sk = "easy";

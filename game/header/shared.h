@@ -949,6 +949,9 @@ typedef enum
 #define STAT_FLASHES 15                 /* cleared each frame, 1 = health, 2 = armor */
 #define STAT_CHASE 16
 #define STAT_SPECTATOR 17
+#define STAT_SF_FAILED 26               /* (...) a mission is */
+#define STAT_SF_NEWS 27                 /* (...) there is something else to do */
+#define STAT_SF_COUNTDOWN 28            /* (...) seconds left */
 #define STAT_SF_SCOPE 29                /* (Soldier of Fortune) seen through a scope */
 #define STAT_H2_CAMERA 31               /* (Heretic II) seen through a camera */
 

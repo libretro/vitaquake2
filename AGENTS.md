@@ -646,3 +646,19 @@ right) is a second sequence of its model, `sf_weapons` having what it costs
 and what it is. What is thrown, laid down or burns is in `sf_equip.c`, and
 what of it a player has is used as Quake II's inventory is. New items go at
 the end of `sf_items`: a saved game knows them by their place.
+
+An animal is one of the people (`sf_people`) with jaws or horns for a
+weapon: its body says which, and only what differs is asked for by that.
+How large a model is is told in 32nds in `modelindex2` (`SF_Resize`), which
+has no other use here. Of a mission (`sf_triggers.c`) the world entity has
+the state: what is to be read of it, since when, and when a countdown ends.
+The screen of what there is to do is put together from
+`strip/menu_<level>.sp` as the level is loaded.
+
+Helicopters, tanks and snowcats (`sf_vehicles.c`) do what a script tells
+them, one thing after another (`sf_told_t`); what each is at is a
+`sf_ride_t` in `sf_play`, saved with it, and new fields of `sf_play` go at
+its end, so that older saved games are read. A turret is an entity of its
+own, put in its place once a frame after all that may have moved what it is
+on (`SF_FollowVehicles`). Their models are kits with a size to a piece and
+a picture for a material (`kits` in `ghoulkit.c`).

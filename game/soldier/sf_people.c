@@ -30,7 +30,8 @@ const char *GhoulKit_Hit(const char *name, int frame, const float *start,
 #define SKIN_DEAD 2
 #define SKIN_PAIN 4
 
-enum { ARMS_NONE, ARMS_PISTOL, ARMS_AUTO, ARMS_RIFLE, ARMS_SNIPER, ARMS_SHOTGUN, ARMS_LAUNCHER, ARMS_KINDS };
+enum { ARMS_NONE, ARMS_PISTOL, ARMS_AUTO, ARMS_RIFLE, ARMS_SNIPER, ARMS_SHOTGUN, ARMS_LAUNCHER,
+	ARMS_JAWS, ARMS_HORNS, ARMS_KINDS };
 
 typedef struct
 {
@@ -44,7 +45,7 @@ typedef struct
 	const char *held; /* ghoul/enemy/bolt */
 } sf_arm_t;
 
-enum { W_NONE, W_PISTOL1, W_PISTOL2, W_MPISTOL, W_ASSAULT, W_SNIPER, W_SLUGGER, W_SHOTGUN, W_MGUN, W_ROCKET, W_MPG, W_FLAME };
+enum { W_NONE, W_PISTOL1, W_PISTOL2, W_MPISTOL, W_ASSAULT, W_SNIPER, W_SLUGGER, W_SHOTGUN, W_MGUN, W_ROCKET, W_MPG, W_FLAME, W_JAWS, W_HORNS };
 
 static const sf_arm_t sf_arms[] = {
 	{ NULL, ARMS_NONE, 0, 0, 0, 0, 0, 0, NULL, NULL, NULL },
@@ -68,7 +69,9 @@ static const sf_arm_t sf_arms[] = {
 		"weapons/othermz/rocket", "ghoul/enemy/bolt/w_rocket.ghb" },
 	{ NULL, ARMS_SHOTGUN, 100, 100, 0.02f, 5, 900, 1, "weapons/mpg/altfire.wav",
 		"weapons/othermz/mpgbeam1", "ghoul/enemy/bolt/w_mpg.ghb" },
-	{ NULL, ARMS_RIFLE, 100, 15, 0.1f, 0.2f, 260, 4, "weapons/flamegun/fire.wav", NULL, NULL }
+	{ NULL, ARMS_RIFLE, 100, 15, 0.1f, 0.2f, 260, 4, "weapons/flamegun/fire.wav", NULL, NULL },
+	{ NULL, ARMS_JAWS, 100, 30, 0, 0, 100, 1, NULL, NULL, NULL },
+	{ NULL, ARMS_HORNS, 100, 0, 0, 0, 0, 1, NULL, NULL, NULL }
 };
 
 /* what they do with each kind, the first there is */
@@ -79,7 +82,9 @@ static const char *moves_stand[ARMS_KINDS] = {
 	"STD_ISTAND_N_MRS_2 STD_IALERT_N_MRS_2 STD_A_FWD_MS_2 STD_ISTAND_N_A_N",
 	"STD_ISTAND_N_MRS_2 STD_IALERT_N_MRS_2 STD_A_FWD_R_2 STD_ISTAND_N_A_N",
 	"STD_ISTAND_N_MRS_2 STD_IALERT_N_MRS_2 STD_A_FWD_MS_2 STD_ISTAND_N_A_N",
-	"STD_A_FWD_L_2 STD_ISTAND_N_MRS_2 STD_ISTAND_N_A_N"
+	"STD_A_FWD_L_2 STD_ISTAND_N_MRS_2 STD_ISTAND_N_A_N",
+	"STD_IPANT_N",
+	"STD_I_N"
 };
 static const char *moves_look[ARMS_KINDS] = {
 	"STD_ILOOKING_N_A_A STD_ISTRETCH_N_A_A STD_ISHIFT_N_A_N",
@@ -88,7 +93,9 @@ static const char *moves_look[ARMS_KINDS] = {
 	"STD_ILOOKING_N_MRS_2 STD_ISTRETCH_N_MRS_2 STD_IALERTLK_RT_MRS_2",
 	"STD_ILOOKING_N_MRS_2 STD_ISTRETCH_N_MRS_2 STD_IALERTLK_RT_MRS_2",
 	"STD_ILOOKING_N_MRS_2 STD_ISTRETCH_N_MRS_2 STD_IALERTLK_RT_MRS_2",
-	"STD_A_FWD_L_2"
+	"STD_A_FWD_L_2",
+	"STD_IBARK_N",
+	"STD_ILOOKING_N STD_IMOO_N"
 };
 static const char *moves_walk[ARMS_KINDS] = {
 	"STD_WNORMAL_N_PK_A STD_WATTITUDE_N_PK_A STD_R_N_PK_N STD_WPATROL_N_MRS_2",
@@ -97,7 +104,9 @@ static const char *moves_walk[ARMS_KINDS] = {
 	"STD_WPATROL_N_MRS_2 STD_WAIM_FWD_MS_2 STD_R_N_MRS_2",
 	"STD_WPATROL_N_MRS_2 STD_WAIM_FWD_R_2 STD_R_N_MRS_2",
 	"STD_WPATROL_N_MRS_2 STD_WAIM_FWD_MS_2 STD_R_N_MRS_2",
-	"STD_W_N_L_2 STD_WAIM_FWD_L_2 STD_RAIM_N_L_2"
+	"STD_W_N_L_2 STD_WAIM_FWD_L_2 STD_RAIM_N_L_2",
+	"STD_W_N",
+	"STD_W_N"
 };
 static const char *moves_run[ARMS_KINDS] = {
 	"STD_R_N_PK_N STD_RAFRAID_N_N_N",
@@ -106,7 +115,9 @@ static const char *moves_run[ARMS_KINDS] = {
 	"STD_R_N_MRS_2 STD_RAIM_N_MRS_2 STD_WAIM_FWD_MS_2",
 	"STD_R_N_MRS_2 STD_RAIM_N_MRS_2 STD_WAIM_FWD_R_2",
 	"STD_R_N_MRS_2 STD_RAIM_N_MRS_2 STD_WAIM_FWD_MS_2",
-	"STD_RAIM_N_L_2 STD_W_N_L_2 STD_WAIM_FWD_L_2"
+	"STD_RAIM_N_L_2 STD_W_N_L_2 STD_WAIM_FWD_L_2",
+	"STD_R_N",
+	"STD_W_N"
 };
 static const char *moves_aim[ARMS_KINDS] = {
 	"STD_ISTAND_N_A_N",
@@ -115,7 +126,9 @@ static const char *moves_aim[ARMS_KINDS] = {
 	"STD_A_FWD_MS_2 STD_IALERT_N_MRS_2 STD_ISTAND_N_MRS_2",
 	"STD_A_FWD_R_2 STD_A_FWD_MS_2 STD_IALERT_N_MRS_2",
 	"STD_A_FWD_MS_2 STD_IALERT_N_MRS_2 STD_ISTAND_N_MRS_2",
-	"STD_A_FWD_L_2"
+	"STD_A_FWD_L_2",
+	"STD_IPANT_N",
+	"STD_I_N"
 };
 static const char *moves_fire[ARMS_KINDS] = {
 	NULL,
@@ -124,7 +137,9 @@ static const char *moves_fire[ARMS_KINDS] = {
 	"STD_F_FWD_M_2 STD_FAUTOSWEEP_N_M_2 STD_A_FWD_MS_2 STD_IALERT_N_MRS_2",
 	"STD_F_FWD_R_2 STD_A_FWD_R_2 STD_IALERT_N_MRS_2",
 	"STD_F_FWD_S_2 STD_A_FWD_MS_2 STD_IALERT_N_MRS_2",
-	"STD_F_FWD_L_2 STD_A_FWD_L_2"
+	"STD_F_FWD_L_2 STD_A_FWD_L_2",
+	"STD_JATTACK_N",
+	NULL
 };
 static const char *moves_reload[ARMS_KINDS] = {
 	NULL,
@@ -133,7 +148,9 @@ static const char *moves_reload[ARMS_KINDS] = {
 	"STD_L_N_MS_2",
 	"STD_L_N_R_2 STD_L_N_MS_2",
 	"STD_L_N_MS_2",
-	"STD_L_N_L_2"
+	"STD_L_N_L_2",
+	NULL,
+	NULL
 };
 /* (a step to the right, one to the left) */
 static const char *moves_side[ARMS_KINDS][2] = {
@@ -143,16 +160,18 @@ static const char *moves_side[ARMS_KINDS][2] = {
 	{ "STD_RAIMSTRAF_RT_MRS_2 STD_WAIMSTRAF_RT_MS_2", "STD_RAIMSTRAF_LT_MRS_2 STD_WAIMSTRAF_LT_MS_2" },
 	{ "STD_RAIMSTRAF_RT_MRS_2 STD_WAIMSTRAF_RT_R_2", "STD_RAIMSTRAF_LT_MRS_2 STD_WAIMSTRAF_LT_R_2" },
 	{ "STD_RAIMSTRAF_RT_MRS_2 STD_WAIMSTRAF_RT_MS_2", "STD_RAIMSTRAF_LT_MRS_2 STD_WAIMSTRAF_LT_MS_2" },
-	{ "STD_WAIMSTRAF_RT_L_2", "STD_WAIMSTRAF_LT_L_2" }
+	{ "STD_WAIMSTRAF_RT_L_2", "STD_WAIMSTRAF_LT_L_2" },
+	{ NULL, NULL },
+	{ NULL, NULL }
 };
 
-enum { SIDE_OURS, SIDE_THEIRS, SIDE_GANG = 3 };
+enum { SIDE_OURS, SIDE_THEIRS, SIDE_GANG = 3, SIDE_BEAST };
 
 /* (armor: 1 the chest's, 2 all over, 4 half as much health again, 8 twice) */
 typedef struct
 {
 	const char *classname;
-	char body; /* meso, ecto, female */
+	char body; /* meso, ecto, female; dog, bull */
 	const char *who;
 	int weapon, side, armor;
 	const char *voice;
@@ -252,7 +271,9 @@ static const sf_person_t sf_people[] = {
 	{ "m_tok_fwoman2", 'f', "tokwoman2", W_NONE, SIDE_OURS, 0, NULL },
 	{ "m_tok_fassassin", 'f', "tokassassin", W_PISTOL1, SIDE_THEIRS, 0, NULL },
 	{ "m_cas_ffemale", 'f', "raider", W_FLAME, SIDE_THEIRS, 2, "raf" },
-	{ "m_x_ftaylor", 'f', "taylor", W_ASSAULT, SIDE_OURS, 2, NULL }
+	{ "m_x_ftaylor", 'f', "taylor", W_ASSAULT, SIDE_OURS, 2, NULL },
+	{ "m_x_rottweiler", 'd', "rottweiler", W_JAWS, SIDE_THEIRS, 0, NULL },
+	{ "m_x_bull", 'b', "bull", W_HORNS, SIDE_BEAST, 0, NULL }
 };
 
 #define SF_PEOPLE ((int)(sizeof(sf_people) / sizeof(sf_people[0])))
@@ -302,6 +323,7 @@ static const sf_place_t sf_places[] = {
 /* what a level says of them (spawnflags) */
 #define FLAG_BLIND 2
 #define FLAG_DEAF 4
+#define FLAG_SIZE 8			/* (a dog as large as any) */
 #define FLAG_DORMANT 16
 #define FLAG_INATTENTIVE 32
 #define FLAG_FIRM 128
@@ -328,6 +350,7 @@ enum
 #define P_STUCK(ent) ((ent)->monsterinfo.nextframe)
 #define P_LOOKED(ent) ((ent)->powerarmor_time)
 #define P_LEG(ent) ((ent)->volume)			/* 0: on his way to a corner; else what he does there */
+#define P_SITS(ent) ((ent)->count)			/* (a dog: it does) */
 #define P_SPOKE(ent) ((ent)->fly_sound_debounce_time)
 
 enum { PART_NONE, PART_HEAD, PART_BODY, PART_ARM, PART_LEG };
@@ -425,13 +448,42 @@ SF_Do(edict_t *self, int what, const char *list, float seconds)
 	SF_Move(self, list);
 }
 
+static qboolean
+SF_IsBeast(const sf_person_t *who)
+{
+	return who && ((who->body == 'd') || (who->body == 'b'));
+}
+
+static void
+SF_Bark(edict_t *self)
+{
+	if (level.time >= P_SPOKE(self))
+	{
+		P_SPOKE(self) = level.time + 0.5f;
+		gi.sound(self, CHAN_VOICE, gi.soundindex(va("enemy/dog/bark%d.wav", 1 + randk() % 3)), 0.8f, ATTN_NORM, 0);
+	}
+}
+
 static void
 SF_Speak(edict_t *self, const char *what, int of)
 {
 	const sf_place_t *place = SF_Place();
 	const sf_person_t *who = SF_Person(self);
 
-	if (!place || !place->dying || (level.time < P_SPOKE(self)))
+	if (level.time < P_SPOKE(self))
+	{
+		return;
+	}
+
+	if (SF_IsBeast(who))
+	{
+		P_SPOKE(self) = level.time + 0.5f;
+		gi.sound(self, CHAN_VOICE, gi.soundindex((who->body == 'd') ? "enemy/dog/die.wav" :
+					"enemy/cow/die.wav"), 0.8f, ATTN_NORM, 0);
+		return;
+	}
+
+	if (!place || !place->dying)
 	{
 		return;
 	}
@@ -447,6 +499,12 @@ SF_Call(edict_t *self)
 {
 	const sf_person_t *who = SF_Person(self);
 
+	if (who->body == 'd')
+	{
+		SF_Bark(self);
+		return;
+	}
+
 	if (!who->voice || !SF_Place() || (level.time < P_SPOKE(self)) || (random() < 0.3))
 	{
 		return;
@@ -456,6 +514,8 @@ SF_Call(edict_t *self)
 	gi.sound(self, CHAN_VOICE, gi.soundindex(va("enemy/%s1/%s/wake%d.wav",
 				who->voice, SF_Place()->map, 1 + randk() % 3)), 1, ATTN_NORM, 0);
 }
+
+void SF_PersonAttack(edict_t *self);
 
 void
 SF_PersonStand(edict_t *self)
@@ -484,6 +544,13 @@ SF_PersonRun(edict_t *self)
 		return;
 	}
 
+	if (arm->kind == ARMS_HORNS)
+	{
+		SF_PersonStand(self);
+		return;
+	}
+
+	P_SITS(self) = (arm->kind == ARMS_JAWS) ? 0 : P_SITS(self);
 	SF_Do(self, DO_RUN, moves_run[arm->kind], 0);
 }
 
@@ -496,7 +563,8 @@ SF_IsFoe(edict_t *self, edict_t *other)
 		return false;
 	}
 
-	if (!other->client && ((other->svflags & SVF_NOCLIENT) || (SF_Arm(other)->kind == ARMS_NONE)))
+	if (!other->client && ((other->svflags & SVF_NOCLIENT) || (SF_Arm(other)->kind == ARMS_NONE) ||
+		 (SF_Arm(other)->kind == ARMS_HORNS)))
 	{
 		return false;
 	}
@@ -711,7 +779,7 @@ SF_Decide(edict_t *self)
 	const sf_arm_t *arm = SF_Arm(self);
 	int side;
 
-	if (!SF_IsFoe(self, self->enemy))
+	if (!SF_IsFoe(self, self->enemy) || (arm->kind == ARMS_HORNS))
 	{
 		self->enemy = NULL;
 
@@ -764,6 +832,12 @@ SF_Decide(edict_t *self)
 		return;
 	}
 
+	if (arm->kind == ARMS_JAWS)
+	{
+		SF_PersonAttack(self);
+		return;
+	}
+
 	/* (nobody who can help it stays where he is) */
 	side = randk() & 1;
 
@@ -782,6 +856,20 @@ SF_Decide(edict_t *self)
 void
 SF_PersonAttack(edict_t *self)
 {
+	vec3_t v;
+
+	/* (a dog leaps; at who is close, it is in the middle of that) */
+	if (SF_Arm(self)->kind == ARMS_JAWS)
+	{
+		VectorSubtract(self->enemy->s.origin, self->s.origin, v);
+		v[2] = 0;
+		P_BURST(self) = 0;
+		SF_Do(self, DO_FIRE, moves_fire[ARMS_JAWS], 1.5f);
+		P_ELAPSED(self) = (VectorLength(v) < 68) ? 400 : 0;
+		SF_Bark(self);
+		return;
+	}
+
 	/* (he is seen a moment before he shoots) */
 	SF_Do(self, DO_AIM, moves_aim[SF_Arm(self)->kind], 0.3f + (3 - skill->value) * 0.15f);
 }
@@ -809,7 +897,7 @@ SF_Bullet(edict_t *self, vec3_t start, vec3_t aim, int damage, int kick,
 	edict_t *skip = self;
 	const char *part;
 	trace_t tr;
-	float at, r, u;
+	float at, r, u, size;
 	int i, take;
 
 	vectoangles(aim, angles);
@@ -853,14 +941,17 @@ SF_Bullet(edict_t *self, vec3_t start, vec3_t aim, int damage, int kick,
 		/* (as he sees it) */
 		AngleVectors(tr.ent->s.angles, forward, right, up);
 		VectorSubtract(tr.endpos, tr.ent->s.origin, v);
+		size = tr.ent->s.modelindex2 ? 32.0f / tr.ent->s.modelindex2 : 1;
 		VectorMA(v, -16, dir, v);
 		a[0] = DotProduct(v, forward);
 		a[1] = -DotProduct(v, right);
 		a[2] = DotProduct(v, up);
-		VectorMA(v, 128, dir, v);
+		VectorMA(v, 160, dir, v);
 		b[0] = DotProduct(v, forward);
 		b[1] = -DotProduct(v, right);
 		b[2] = DotProduct(v, up);
+		VectorScale(a, size, a);
+		VectorScale(b, size, b);
 		part = GhoulKit_Hit(tr.ent->model, tr.ent->s.frame, a, b, &at);
 
 		if (!part)
@@ -870,18 +961,18 @@ SF_Bullet(edict_t *self, vec3_t start, vec3_t aim, int damage, int kick,
 			continue;
 		}
 
-		VectorMA(tr.endpos, at * 128 - 16, dir, tr.endpos);
+		VectorMA(tr.endpos, at * 160 - 16, dir, tr.endpos);
 		SF_ShotPerson(self, tr.ent, part, damage, kick, dir, tr.endpos, mod);
 		return;
 	}
 
 	if (tr.ent->takedamage)
 	{
-		take = damage;
+		take = SF_VehicleTakes(tr.ent, damage);
 
 		/* (a shot of theirs is a tenth as bad as one's own, or more; the
 		 * base game has it halved again where it is easy) */
-		if (tr.ent->client && SF_Person(self))
+		if (tr.ent->client && (SF_Person(self) || SF_IsVehicle(self)))
 		{
 			static const float worse[4] = { 0.1f, 0.1f, 0.15f, 0.25f };
 
@@ -939,7 +1030,14 @@ SF_ShotPerson(edict_t *self, edict_t *who, const char *part, int damage,
 	VectorNegate(dir, normal);
 	P_HITIN(who) = PART_BODY;
 
-	if (SF_NameHas(part, "HEAD FACE NECK EAR HAIR BANG PONYTAIL MOHAWK"))
+	if (SF_IsBeast(is))
+	{
+		if ((is->body == 'd') && SF_NameHas(part, "EAR JAW TOOTH HEAD"))
+		{
+			P_HITIN(who) = PART_HEAD;
+		}
+	}
+	else if (SF_NameHas(part, "HEAD FACE NECK EAR HAIR BANG PONYTAIL MOHAWK"))
 	{
 		P_HITIN(who) = PART_HEAD;
 	}
@@ -1057,6 +1155,28 @@ SF_ShootAt(edict_t *self, vec3_t start, vec3_t dir)
 	gi.multicast(start, MULTICAST_PVS);
 }
 
+/* (what it has before it, near enough) */
+static void
+SF_Bite(edict_t *self)
+{
+	vec3_t forward, to, normal;
+	float dist;
+
+	AngleVectors(self->s.angles, forward, NULL, NULL);
+	VectorSubtract(self->enemy->s.origin, self->s.origin, to);
+	dist = VectorNormalize(to);
+
+	if ((dist > SF_Arm(self)->range) || (DotProduct(to, forward) < 0.5f) || !visible(self, self->enemy))
+	{
+		return;
+	}
+
+	gi.sound(self, CHAN_WEAPON, gi.soundindex((randk() & 1) ? "enemy/dog/bite1.wav" : "enemy/dog/bite2.wav"), 0.8f, ATTN_NORM, 0);
+	VectorNegate(to, normal);
+	T_Damage(self->enemy, self, self, to, self->enemy->s.origin, normal,
+			self->enemy->client ? 5 + 5 * (int)skill->value : SF_Arm(self)->damage, 10, 0, MOD_HIT);
+}
+
 static void
 SF_PersonFire(edict_t *self)
 {
@@ -1065,6 +1185,12 @@ SF_PersonFire(edict_t *self)
 
 	if ((arm->kind == ARMS_NONE) || (P_CLIP(self) <= 0) || !SF_IsFoe(self, self->enemy))
 	{
+		return;
+	}
+
+	if (arm->kind == ARMS_JAWS)
+	{
+		SF_Bite(self);
 		return;
 	}
 
@@ -1096,6 +1222,11 @@ SF_Look(edict_t *self)
 	float dist;
 	int flags = P_FLAGS(self), i;
 
+	if (SF_Arm(self)->kind == ARMS_HORNS)
+	{
+		return false;
+	}
+
 	if (SF_Arm(self)->kind == ARMS_NONE)
 	{
 		/* (it is shots they fear) */
@@ -1123,7 +1254,7 @@ SF_Look(edict_t *self)
 		VectorSubtract(other->s.origin, self->s.origin, v);
 		dist = VectorNormalize(v);
 
-		if ((dist < 75) || (!(flags & FLAG_BLIND) && (dist < 1500) &&
+		if ((dist < 75) || (!(flags & FLAG_BLIND) && (dist < 1500) && (other->timestamp < level.time) &&
 			 (DotProduct(v, forward) > ((flags & FLAG_INATTENTIVE) ? 0.5f : -0.2f))))
 		{
 			if (visible(self, other))
@@ -1625,6 +1756,59 @@ SF_Acts(edict_t *self)
 	return true;
 }
 
+/* what an animal does of itself */
+static void
+SF_BeastIdle(edict_t *self, qboolean over)
+{
+	if (SF_Person(self)->body == 'b')
+	{
+		self->enemy = NULL;
+
+		if (P_SITS(self) && !over)
+		{
+			return;
+		}
+
+		if (!P_SITS(self) && !(randk() % 60))
+		{
+			P_SITS(self) = SF_Move(self, "STD_IMOO_N");
+
+			if (level.time >= P_SPOKE(self))
+			{
+				P_SPOKE(self) = level.time + 30;
+				gi.sound(self, CHAN_VOICE, gi.soundindex((randk() & 1) ? "enemy/cow/moo1.wav" :
+							"enemy/cow/moo2.wav"), 0.8f, ATTN_NORM, 0);
+			}
+		}
+		else if (!P_SITS(self) && !(randk() % 60))
+		{
+			P_SITS(self) = SF_Move(self, "STD_ILOOKING_N");
+		}
+		else if (over)
+		{
+			P_SITS(self) = 0;
+			SF_Move(self, "STD_I_N");
+		}
+
+		return;
+	}
+
+	if (!over)
+	{
+		return;
+	}
+
+	if (!(randk() % 5))
+	{
+		P_SITS(self) = !P_SITS(self);
+		SF_Move(self, P_SITS(self) ? "STD_ITOSIT_N" : "SIT_ITOSTAND_N");
+	}
+	else
+	{
+		SF_Move(self, P_SITS(self) ? "SIT_I_N" : "STD_IPANT_N");
+	}
+}
+
 void
 SF_PersonThink(edict_t *self)
 {
@@ -1679,6 +1863,12 @@ SF_PersonThink(edict_t *self)
 			if (level.time > self->monsterinfo.pausetime)
 			{
 				SF_PersonWalk(self);
+				break;
+			}
+
+			if (SF_IsBeast(SF_Person(self)))
+			{
+				SF_BeastIdle(self, over);
 				break;
 			}
 
@@ -1747,6 +1937,11 @@ SF_PersonThink(edict_t *self)
 				break;
 			}
 
+			if ((arm->kind == ARMS_JAWS) && over && !(randk() & 3))
+			{
+				SF_Bark(self);
+			}
+
 			ai_run(self, ahead);
 			break;
 
@@ -1779,11 +1974,11 @@ SF_PersonThink(edict_t *self)
 
 			if (self->enemy)
 			{
-				ai_charge(self, 0);
+				ai_charge(self, (arm->kind == ARMS_JAWS) ? ahead : 0);
 			}
 
 			/* (one that does not say when: at once, or while it lasts) */
-			if (!P_STUCK(self) && ((arm->kind == ARMS_AUTO) || (P_ELAPSED(self) <= FRAMETIME * 1000)))
+			if (!P_STUCK(self) && (arm->kind != ARMS_JAWS) && ((arm->kind == ARMS_AUTO) || (P_ELAPSED(self) <= FRAMETIME * 1000)))
 			{
 				SF_PersonFire(self);
 			}
@@ -1922,6 +2117,13 @@ SF_PersonPain(edict_t *self, edict_t *other, float kick, int damage)
 		return;
 	}
 
+	if (SF_IsBeast(SF_Person(self)))
+	{
+		self->pain_debounce_time = level.time + 0.5f;
+		SF_Speak(self, NULL, 0);
+		return;
+	}
+
 	self->pain_debounce_time = level.time + 1.5f;
 
 	if (P_HITIN(self) == PART_ARM)
@@ -2011,7 +2213,13 @@ SF_PersonDie(edict_t *self, edict_t *inflictor, edict_t *attacker, int damage,
 	SF_LoseWeapon(self);
 	self->s.skinnum = SKIN_NOWEAPON | SKIN_DEAD;
 
-	if (P_HITIN(self) == PART_HEAD)
+	if (SF_IsBeast(SF_Person(self)))
+	{
+		SF_Speak(self, NULL, 0);
+		list = (SF_Person(self)->body == 'b') ? "STD_S_RT" : (damage > 90) ? "STD_SBLOWN_2BK" :
+			(P_DOES(self) == DO_RUN) ? "STD_STUMBLE_RT" : "STD_STOSIDE_RT";
+	}
+	else if (P_HITIN(self) == PART_HEAD)
 	{
 		list = "STD_SHEAD_2FRNT_N_N STD_SVIOLENT_N_N_N STD_SCHEST_2FRNT_N_N STD_STOKNEES_2BK_N_N CCH_SDEAD_2BK_N_N";
 	}
@@ -2050,6 +2258,12 @@ SF_PersonStart(edict_t *self)
 {
 	if (level.time < 2)
 	{
+		/* (some stand in the ground a little) */
+		if (SF_IsBeast(SF_Person(self)) && gi.trace(self->s.origin, self->mins, self->maxs, self->s.origin, self, MASK_MONSTERSOLID).startsolid)
+		{
+			self->s.origin[2] += 8;
+		}
+
 		M_droptofloor(self);
 	}
 
@@ -2190,6 +2404,20 @@ SF_PrecachePerson(const sf_person_t *who, const char *model)
 		GhoulKit_Bolt(model, arm->held, "FLASH", 0, m);
 	}
 
+	if (SF_IsBeast(who))
+	{
+		static const char *of_dogs[] = { "bark1", "bark2", "bark3", "bite1", "bite2", "die", NULL };
+		static const char *of_bulls[] = { "moo1", "moo2", "die", NULL };
+		const char **noise = (who->body == 'd') ? of_dogs : of_bulls;
+
+		for (; *noise; noise++)
+		{
+			gi.soundindex(va("enemy/%s/%s.wav", (who->body == 'd') ? "dog" : "cow", *noise));
+		}
+
+		return;
+	}
+
 	SF_PrecacheMove(model, moves_fire[arm->kind]);
 	SF_PrecacheMove(model, moves_reload[arm->kind]);
 
@@ -2271,6 +2499,11 @@ SF_SpawnPerson(edict_t *ent)
 		(who->body == 'e') ? place->ecto : place->female;
 	Com_sprintf(name, sizeof(name), "ghoul/enemy/%s/%s:%s.%d", dir, body, who->who, (sf_person_look >= 0) ? sf_person_look : ((randk() & 1) ? 0x50 : 0xa0) + randk() % 3);
 
+	if (SF_IsBeast(who))
+	{
+		Com_sprintf(name, sizeof(name), "ghoul/enemy/%s/%s.ghb", who->who, who->who);
+	}
+
 	if (!SF_ModelSize(name, mins, maxs, &frames, &ms))
 	{
 		gi.dprintf("%s: no %s\n", ent->classname, name);
@@ -2288,6 +2521,22 @@ SF_SpawnPerson(edict_t *ent)
 	VectorSet(ent->maxs, 16, 16, 41);
 	ent->mass = 200;
 	ent->viewheight = 28;
+
+	if (who->body == 'd')
+	{
+		VectorSet(ent->mins, -20, -20, -20);
+		VectorSet(ent->maxs, 20, 20, 20);
+		ent->viewheight = 14;
+		SF_Resize(ent, (ent->spawnflags & FLAG_SIZE) ? 1 : 1 + random() * 0.15f);
+	}
+	else if (who->body == 'b')
+	{
+		VectorSet(ent->mins, -30, -14, -33);
+		VectorSet(ent->maxs, 56, 14, 26);
+		SF_TurnBox(ent);
+		SF_Resize(ent, 1.5f);
+	}
+
 	ent->yaw_speed = 30;
 	ent->health = ent->health ? ent->health : 100;
 	ent->health = (who->armor & 8) ? ent->health * 2 : (who->armor & 4) ? ent->health * 3 / 2 : ent->health;

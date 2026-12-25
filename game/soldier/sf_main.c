@@ -25,6 +25,15 @@ const char *sf_statusbar =
 	"if 5 "
 	"	xl 164 yb -28 snum 5 "
 	"endif "
+	"if 27 "
+	"	xv 0 yt 52 cstring2 \"MISSION OBJECTIVES UPDATED\" "
+	"endif "
+	"if 26 "
+	"	xv 0 yv 100 cstring2 \"Mission failed\" "
+	"endif "
+	"if 28 "
+	"	xv 100 yt 36 string2 \"Countdown\" xv 180 time 28 "
+	"endif "
 	/* (what is used next, and how many) */
 	"if 9 "
 	"	xr -205 yb -68 pic 9 "
@@ -89,6 +98,6 @@ SF_Spawn(edict_t *ent)
 		return false;
 	}
 
-	return SF_SpawnScript(ent) || SF_SpawnSound(ent) || SF_SpawnEffect(ent) || SF_SpawnProp(ent) || SF_SpawnPerson(ent) || SF_SpawnItem(ent) || SF_SpawnWorld(ent);
+	return SF_SpawnTrigger(ent) || SF_SpawnVehicle(ent) || SF_SpawnScript(ent) || SF_SpawnSound(ent) || SF_SpawnEffect(ent) || SF_SpawnProp(ent) || SF_SpawnPerson(ent) || SF_SpawnItem(ent) || SF_SpawnWorld(ent);
 }
 
