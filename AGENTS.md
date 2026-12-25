@@ -243,6 +243,9 @@ allocations. What a texture leaves joins the free places beside it and
 goes to whatever fits (`ref_gl/rhi/rhi_pool.h`, `tools/rhitest/pool.c`).
 Render targets keep their own.
 
+The level's file is read, and one of Soldier of Fortune's converted, once:
+the collision model lends it to the renderer (`FS_LendFile`).
+
 A change of level writes the level left and the server's and game's
 state, and brings the autosave slot up to date with those four files
 alone while the slot is known to hold the rest (`SV_UpdateAutosave`);

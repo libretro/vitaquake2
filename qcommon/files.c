@@ -481,6 +481,43 @@ static int FS_LoadFileAsIs (char *path, void **buffer)
 	return len;
 }
 
+/* A level's file, which its collision model has done with and the renderer
+ * asks for next: handed on as it is, and not read, and converted, again. */
+static struct
+{
+	char	name[MAX_QPATH];
+	void	*buffer;
+	int		len, from_pak;
+} fs_lent;
+
+/*
+============
+FS_LendFile
+
+What FS_LoadFile returned for path, instead of FS_FreeFile: the next one to
+load it has it. With no buffer, what was not asked for again is let go
+============
+*/
+void FS_LendFile (char *path, void *buffer, int len)
+{
+	void	*old = fs_lent.buffer;
+
+	fs_lent.buffer = NULL;
+	if (old)
+		Z_Free (old);
+	if (!buffer)
+		return;
+	if (strlen (path) >= sizeof(fs_lent.name))
+	{
+		Z_Free (buffer);
+		return;
+	}
+	strcpy (fs_lent.name, path);
+	fs_lent.buffer = buffer;
+	fs_lent.len = len;
+	fs_lent.from_pak = file_from_pak;
+}
+
 /*
 ============
 FS_LoadFile
@@ -491,8 +528,17 @@ a null buffer will just return the file length without loading
 */
 int FS_LoadFile (char *path, void **buffer)
 {
-	int		len = FS_LoadFileAsIs (path, buffer);
+	int		len;
 	byte	*buf, *level;
+
+	if (buffer && fs_lent.buffer && !strcmp (path, fs_lent.name))
+	{
+		*buffer = fs_lent.buffer;
+		fs_lent.buffer = NULL;
+		file_from_pak = fs_lent.from_pak;
+		return fs_lent.len;
+	}
+	len = FS_LoadFileAsIs (path, buffer);
 
 	/* (a level of Soldier of Fortune's is handed over as one of Quake
 	 * II's) */
@@ -761,6 +807,7 @@ void FS_SetGamedir (char *dir)
 	}
 
 	FS_MissClear ();
+	FS_LendFile (NULL, NULL, 0);
 
 	//
 	// free up any current game dir info
@@ -1048,6 +1095,7 @@ void FS_Shutdown (void)
 	for (s=fs_searchpaths ; s ; s=s->next)
 		if (s->pack)
 			rfclose (s->pack->handle);
+	FS_LendFile (NULL, NULL, 0);
 	FS_MissClear ();
 	fs_searchpaths = fs_base_searchpaths = NULL;
 	fs_links = NULL;

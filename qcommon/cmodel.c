@@ -759,7 +759,7 @@ cmodel_t *CM_LoadMap (char *name, qboolean clientload, unsigned *checksum)
 	CMod_LoadVisibility (&header.lumps[LUMP_VISIBILITY]);
 	CMod_LoadEntityString (&header.lumps[LUMP_ENTITIES]);
 
-	FS_FreeFile (buf);
+	FS_LendFile (name, buf, length);	/* to the renderer, which is next */
 	if (cmod_realigned)
 	{
 		free (cmod_realigned);

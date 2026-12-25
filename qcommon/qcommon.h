@@ -723,6 +723,7 @@ void	FS_Read (void *buffer, int len, RFILE *f);
 // properly handles partial reads
 
 void	FS_FreeFile (void *buffer);
+void	FS_LendFile (char *path, void *buffer, int len);
 
 void	FS_CreatePath (char *path);
 int FS_filelength(RFILE* f);

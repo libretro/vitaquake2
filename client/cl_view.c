@@ -341,6 +341,7 @@ void CL_PrepRefresh (void)
 
 	// the renderer can now free unneeded stuff
 	re.EndRegistration ();
+	FS_LendFile (NULL, NULL, 0);	/* (it had the level already) */
 	Ghoul_EndLevel ();
 
 	// clear any lines of console text
