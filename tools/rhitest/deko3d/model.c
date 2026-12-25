@@ -196,6 +196,8 @@ static bound_t submitted, running;
 
 static GLuint program, framebuffer, uniform_buffers[2];
 static unsigned barriers, invalidations;
+/* copies recorded since the last full barrier */
+static bool copies_open;
 static char *shader_text[2];
 
 static void fault_gl(const char *when)
@@ -786,6 +788,7 @@ void dkCmdBufCopyBufferToImage(DkCmdBuf obj, DkCopyBuf const *src, DkImageView c
    op->u.copy.w = r->width;
    op->u.copy.h = r->height;
    model_copies++;
+   copies_open = true;
 }
 void dkCmdBufBarrier(DkCmdBuf obj, DkBarrier mode, uint32_t flags)
 {
@@ -793,7 +796,10 @@ void dkCmdBufBarrier(DkCmdBuf obj, DkBarrier mode, uint32_t flags)
    op->u.barrier.mode = mode;
    op->u.barrier.flags = flags;
    if (mode == DkBarrier_Full)
+   {
       obj->list->entries += 2;
+      copies_open = false;
+   }
 }
 void dkCmdBufDrawIndexed(DkCmdBuf obj, DkPrimitive prim, uint32_t count, uint32_t instances, uint32_t first, int32_t base, uint32_t instance)
 {
@@ -979,6 +985,7 @@ void dkQueueSignalFence(DkQueue obj, DkFence *fence, bool flush)
 {
    fence_t f;
    (void)obj; (void)flush;
+   CHECK(!copies_open, "a fence behind copies with no full barrier: it is the 3D engine's, which does not wait for them");
    memset(&f, 0, sizeof(f));
    f.magic = MAGIC_FENCE;
    f.serial = ++serial_signalled;
@@ -1073,7 +1080,7 @@ static void run_draw(const bound_t *b, const op_t *op)
    if (!bound_all(b) || !texture_of(b, 0, &d, &s))
       return;
    CHECK(draw_sum(b, op, 0, &indices) == op->u.draw.sum, "vertices or indices written over with the GPU yet to draw them");
-   CHECK(images[d.image].copied != invalidations + 1, "a texture sampled with no barrier after the copy into it");
+   CHECK(images[d.image].copied != invalidations + 1, "a texture sampled with no full barrier after the copy into it");
    images[d.image].drawn = barriers + 1;
    if (!program)
       program = program_make();
@@ -1187,7 +1194,9 @@ static void run_op(bound_t *b, const op_t *op)
          break;
       }
       case OP_BARRIER:
-         if (op->u.barrier.mode >= DkBarrier_Primitives)
+         /* (the copy engine and the 3D engine wait for each other at a
+          * full one alone) */
+         if (op->u.barrier.mode == DkBarrier_Full)
          {
             barriers++;
             if (op->u.barrier.flags & DkInvalidateFlags_Image)
@@ -1201,7 +1210,7 @@ static void run_op(bound_t *b, const op_t *op)
          if (!from || !id)
             break;
          CHECK(sum(0, from, (size_t)op->u.copy.w * op->u.copy.h * 4) == op->u.copy.sum, "texels written over with the GPU yet to copy them");
-         CHECK(images[id].drawn != barriers + 1, "a texture copied into with no barrier after the draws with it");
+         CHECK(images[id].drawn != barriers + 1, "a texture copied into with no full barrier after the draws with it");
          images[id].copied = invalidations + 1;
          glBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0);
          gl_TextureSubImage2D(images[id].texture, (GLint)op->u.copy.level, (GLint)op->u.copy.x, (GLint)op->u.copy.y,

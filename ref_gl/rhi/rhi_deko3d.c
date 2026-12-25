@@ -119,6 +119,12 @@
 #define DRAW_BYTES 512
 #define COPY_BYTES 512
 
+/* The copy engine runs beside the 3D engine, and only a full barrier has
+ * one wait for the other. It is two pieces of the list deko3d keeps, in runs
+ * of 1 KB with room for 62, of which dkCmdBufClear loses all but the last:
+ * after this many the slot goes on in a list of its own. */
+#define LIST_WAITS 24
+
 /* The constants the shaders read, of one block: the vertex shader's four
  * rows, and the fragment shader's alpha reference */
 #define UNIFORM_FRAGMENT DK_UNIFORM_BUF_ALIGNMENT
@@ -204,7 +210,7 @@ typedef struct dk_slot
    DkFence fence;
    DkCmdBuf cmd;
    dk_memory commands[COMMAND_CHUNKS];
-   unsigned command_chunk, command_used;
+   unsigned command_chunk, command_used, waits;
    dk_memory vertices, indices;
    dk_staging *staging;
    dk_garbage *garbage;
@@ -530,6 +536,29 @@ static bool commands_room(unsigned bytes)
    return true;
 }
 
+/* What was copied or drawn so far is finished before what comes next */
+static void engines_wait(uint32_t invalidate)
+{
+   dk_slot *s = dk.cur;
+   if (s->waits >= LIST_WAITS && s->command_used + 2 * DRAW_BYTES <= COMMAND_CHUNK)
+   {
+      /* The queue has read the list when this returns. Its commands are
+       * the GPU's to read, so the memory behind them is next. What was
+       * bound stays bound. */
+      dkQueueSubmitCommands(dk.queue, dkCmdBufFinishList(s->cmd));
+      dkCmdBufClear(s->cmd);
+      dkCmdBufAddMemory(s->cmd, s->commands[s->command_chunk].block, s->command_used,
+            COMMAND_CHUNK - s->command_used);
+      /* (the caller's step, counted already, is recorded in this one) */
+      s->command_used += DRAW_BYTES;
+      s->waits = 0;
+   }
+   dkCmdBufBarrier(s->cmd, DkBarrier_Full, invalidate);
+   s->waits++;
+   dk.drawn = false;
+   dk.copied = false;
+}
+
 static void scissor_set(int x, int y, int width, int height)
 {
    DkScissor s;
@@ -649,6 +678,9 @@ static bool deko3d_frame_ready(void)
  * has passed */
 static void slot_send(dk_slot *s)
 {
+   /* (the fence is the 3D engine's; there is room, a copy left some) */
+   if (dk.copied)
+      engines_wait(DkInvalidateFlags_Image);
    dkQueueSubmitCommands(dk.queue, dkCmdBufFinishList(s->cmd));
    dkQueueSignalFence(dk.queue, &s->fence, true);
    dkQueueFlush(dk.queue);
@@ -680,7 +712,7 @@ static bool deko3d_frame_begin(rhi_frame_t *frame)
     * again) */
    dkCmdBufClear(s->cmd);
    dkCmdBufAddMemory(s->cmd, s->commands[0].block, 0, COMMAND_CHUNK);
-   s->command_chunk = s->command_used = 0;
+   s->command_chunk = s->command_used = s->waits = 0;
    dk.cur = s;
    while (dk.orphan_count && s->garbage_count < MAX_GARBAGE)
       s->garbage[s->garbage_count++] = dk.orphans[--dk.orphan_count];
@@ -781,13 +813,9 @@ static void texture_copy(const dk_texture *t, unsigned level, unsigned x, unsign
    if (!dst || !commands_room(COPY_BYTES))
       return;
    memcpy(dst, pixels, (size_t)width * height * 4);
-   /* (Primitives is enough, the copy engine's work being ordered with
-    * the 3D engine's where one gives way to the other. Full would be
-    * two entries more of the command buffer's list, of whose memory
-    * deko3d loses all but the last 1 KB when it is cleared.) */
+   /* (a frame may still sample what was there) */
    if (dk.drawn)
-      dkCmdBufBarrier(dk.cur->cmd, DkBarrier_Primitives, 0);
-   dk.drawn = false;
+      engines_wait(0);
    from.rowLength = 0;
    from.imageHeight = 0;
    dkImageViewDefaults(&view, &t->image);
@@ -948,8 +976,7 @@ static void deko3d_draw(const rhi_draw_t *d)
       return;
    first = dk.bound_key == ~0u;
    if (dk.copied)
-      dkCmdBufBarrier(s->cmd, DkBarrier_Primitives, DkInvalidateFlags_Image);
-   dk.copied = false;
+      engines_wait(DkInvalidateFlags_Image);
    dk.drawn = true;
    if (d->key != dk.bound_key)
       key_bind(d->key);
