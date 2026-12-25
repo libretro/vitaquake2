@@ -19,6 +19,7 @@
 #define TEX_ALPHA 1154
 #define TEX_LIGHTMAP 1024
 #define TEX_MIPPED 1155
+#define TEX_ORDER 1156
 
 static float verts[64 * 3];
 static float coords[64 * 2];
@@ -329,6 +330,29 @@ void scene_draw(int step)
    qglClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
    qglClearColor(1, 0, 0.5f, 0.5f);
    qglDisable(GL_SCISSOR_TEST);
+}
+
+const unsigned char scene_order_colors[SCENE_ORDER][4] =
+{
+   { 255, 0, 0, 255 }, { 0, 255, 0, 255 }, { 0, 0, 255, 255 }
+};
+
+void scene_order(void)
+{
+   static const unsigned char white[16] =
+   {
+      255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255
+   };
+   int i;
+   qglBindTexture(GL_TEXTURE_2D, TEX_ORDER);
+   qglTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 2, 2, 0, GL_RGBA, GL_UNSIGNED_BYTE, white);
+   qglTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+   qglTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+   for (i = 0; i < SCENE_ORDER; i++)
+   {
+      qglTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, scene_order_colors[i]);
+      quad(8.0f + 40.0f * (float)i, 180.0f, 40.0f + 40.0f * (float)i, 212.0f, 0);
+   }
 }
 
 void scene_touch(void)

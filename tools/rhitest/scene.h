@@ -15,6 +15,16 @@ void scene_draw(int step);
  * behind its plaque makes: the picture handed over before has to stand */
 void scene_touch(void);
 
+/* After scene_draw, in the same frame: a texture changed between things
+ * drawn with it, as a light moving over walls changes their lightmap.
+ * SCENE_ORDER squares of 32 pixels in a row from (8, 180), 40 apart: the
+ * top left quarter of each is the colour the texture's first texel was
+ * given just before it (scene_order_colors), the rest white. A renderer
+ * that puts a frame's uploads before its draws has them all the last. */
+#define SCENE_ORDER 3
+extern const unsigned char scene_order_colors[SCENE_ORDER][4];
+void scene_order(void);
+
 /* How the camera moves a step, in pixels, for what stands still far away */
 #define SCENE_STEP_YAW 2.0f
 

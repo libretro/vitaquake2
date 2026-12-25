@@ -1,0 +1,134 @@
+name: Metal
+
+# Whether Apple's Metal takes the AIR in ref_gl/rhi/shaders/q2_air.inc and
+# draws with it what OpenGL draws. The Metal renderer's own rules are held
+# on Linux, on a stand-in (renderers.yml: tools/rhitest/run.sh metal); this
+# is the real thing, on the runner's GPU under Metal's own validation. The
+# pictures it is held to are OpenGL's, made on Linux first.
+
+on:
+  push:
+    paths:
+      - 'ref_gl/**'
+      - 'libretro/**'
+      - 'libretro-common/include/libretro*.h'
+      - 'tools/rhitest/**'
+      - 'tools/shadergen/**'
+      - 'Makefile*'
+      - '.github/workflows/metal.yml'
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  references:
+    name: OpenGL's pictures
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libgl-dev libosmesa6-dev python3
+      - name: Core
+        run: make -j$(nproc) HAVE_VULKAN=0
+      - name: The scene and the core by OpenGL
+        run: |
+          T=tools/rhitest
+          mkdir -p references
+          cc -O1 -Wall -DSCENE_REAL_GL -D__LIBRETRO__ -Ilibretro-common/include -Ideps/vulkan-headers/include \
+            $T/host_gl.c $T/scene.c $T/qgl_defs.c -o host_gl -lOSMesa -lm -ldl
+          ./host_gl references/gl0.rgba 0
+          ./host_gl references/gl3.rgba 3
+          for data in data fire console; do
+            python3 $T/make_pak.py "$data" $([ $data = data ] || echo $data)
+          done
+          RHITEST_RENDERER=opengl ./host_gl references/gl_data.rgba 120 $PWD/vitaquake2_libretro.so data/baseq2/pak0.pak
+          RHITEST_RENDERER=opengl ./host_gl references/gl_fire.rgba 120 $PWD/vitaquake2_libretro.so fire/baseq2/pak0.pak
+          RHITEST_RENDERER=opengl ./host_gl references/gl_console.rgba 20 $PWD/vitaquake2_libretro.so console/baseq2/pak0.pak
+      - uses: actions/upload-artifact@v4
+        with:
+          name: opengl-pictures
+          path: references/*.rgba
+
+  metal:
+    name: The scene and the core on a Mac's GPU
+    needs: references
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: opengl-pictures
+          path: references
+
+      - name: Core, macOS
+        run: make -j"$(sysctl -n hw.ncpu)" platform=osx CC="cc -Werror=implicit-function-declaration"
+
+      - name: The core links the Objective-C runtime, and not Metal
+        run: |
+          otool -L vitaquake2_libretro.dylib | tee imports.txt
+          grep -q libobjc imports.txt
+          ! grep -i 'Metal' imports.txt
+
+      - name: The scene, under Metal's API validation
+        run: |
+          T=tools/rhitest
+          # (core_host.h's allocation counter is a library that is not here)
+          cc -O1 -Wall -D__LIBRETRO__ -DHAVE_METAL -Ilibretro-common/include -Ideps/vulkan-headers/include \
+            $T/host_metal.c $T/scene.c $T/qgl_defs.c ref_gl/rhi/rhi_qgl.c ref_gl/rhi/rhi_metal.c -o host_metal \
+            -framework Metal -framework Foundation -framework CoreGraphics -lobjc -lm \
+            -Wl,-U,_rhitest_alloc_arm -Wl,-U,_rhitest_alloc_count
+          # (the host's own result, not tee's)
+          set -o pipefail
+          rc=0
+          MTL_DEBUG_LAYER=1 RHITEST_VERBOSE=1 ./host_metal scene0.rgba 1 2>&1 | tee scene0.txt || rc=${PIPESTATUS[0]}
+          if grep -q 'no Metal device here' scene0.txt; then
+            echo "::warning::no Metal device on this runner; nothing was drawn"
+            echo "NO_METAL=1" >> "$GITHUB_ENV"
+            exit 0
+          fi
+          [ "$rc" = 0 ]
+          python3 $T/compare.py references/gl0.rgba scene0.rgba 320 240
+          MTL_DEBUG_LAYER=1 ./host_metal scene3.rgba 4
+          python3 $T/compare.py references/gl3.rgba scene3.rgba 320 240
+
+      # (the game is the same game on every machine; a GPU and its
+      # arithmetic are not Mesa's, so the pictures are held a little looser
+      # than on Linux)
+      - name: The core, under Metal's API validation
+        if: env.NO_METAL != '1'
+        run: |
+          T=tools/rhitest
+          for data in data fire console; do
+            python3 $T/make_pak.py "$data" $([ $data = data ] || echo $data)
+          done
+          core=$PWD/vitaquake2_libretro.dylib
+          MTL_DEBUG_LAYER=1 ./host_metal room.rgba 120 plain "$core" data/baseq2/pak0.pak
+          python3 $T/compare.py references/gl_data.rgba room.rgba 960 544
+          MTL_DEBUG_LAYER=1 ./host_metal fire.rgba 120 plain "$core" fire/baseq2/pak0.pak
+          python3 $T/compare.py references/gl_fire.rgba fire.rgba 960 544
+          MTL_DEBUG_LAYER=1 RHITEST_RENDERER=metal ./host_metal console.rgba 20 plain "$core" console/baseq2/pak0.pak
+          python3 $T/compare.py references/gl_console.rgba console.rgba 960 544
+          MTL_DEBUG_LAYER=1 RHITEST_SKIP=3 ./host_metal skip.rgba 120 plain "$core" data/baseq2/pak0.pak
+          python3 $T/compare.py references/gl_data.rgba skip.rgba 960 544
+
+      - name: Core, iOS and tvOS (the libraries for them are the ones built in)
+        run: |
+          make clean
+          make -j"$(sysctl -n hw.ncpu)" platform=ios-arm64
+          make clean
+          make -j"$(sysctl -n hw.ncpu)" platform=tvos-arm64
+
+      - name: Keep the pictures
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: metal-pictures
+          path: |
+            *.rgba
+            scene0.txt
+          if-no-files-found: ignore

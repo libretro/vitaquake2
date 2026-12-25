@@ -2,7 +2,7 @@
 # The hardware renderers' tests (ref_gl/rhi): the shaders are what the
 # generator writes, and every renderer draws what OpenGL draws.
 #
-#   sh tools/rhitest/run.sh [shaders] [linux] [deko3d] [windows]     (all of them by default)
+#   sh tools/rhitest/run.sh [shaders] [linux] [deko3d] [metal] [windows]     (all of them by default)
 #
 # shaders  tools/shadergen builds, its output is the committed one
 #          (ref_gl/rhi/shaders/*.inc), and the validators that are there
@@ -26,6 +26,13 @@
 #          deko3d (deko3d/model.c), which draws and holds it to deko3d's
 #          rules, and the core on it: built here with HAVE_DEKO3D=1, by
 #          CORE_CC (cc).
+# metal    the same scene by the Metal renderer over a stand-in for Metal
+#          and the Objective-C runtime (metal/mtlsim.c), which holds it to
+#          Metal's rules and draws by running the AIR the core carries
+#          (metal/air_native.py makes this machine's code of it: llvm-dis
+#          and clang), and the core on it: built here with HAVE_METAL=1 by
+#          CORE_CC (cc), and once more with no other hardware renderer, as
+#          iOS and tvOS have it. The real thing is .github/workflows/metal.yml.
 # windows  the same scene by Direct3D 9, 11 and 12 and the core's Windows
 #          build (CORE_DLL, ./vitaquake2_libretro.dll) on each, under wine
 #          (mingw-w64 builds the hosts).
@@ -39,7 +46,7 @@ ROOT=$(pwd)
 WORK=${TMPDIR:-/tmp}/rhitest.$$
 mkdir -p "$WORK"
 trap '[ -n "${XVFB_PID:-}" ] && kill $XVFB_PID 2>/dev/null; [ -n "${KEEP:-}" ] || rm -rf "$WORK"' EXIT
-[ $# -gt 0 ] || set -- shaders linux deko3d windows
+[ $# -gt 0 ] || set -- shaders linux deko3d metal windows
 fails=0
 T=tools/rhitest
 GAMES="baseq2 rogue xatrix zaero ctf"
@@ -1147,6 +1154,143 @@ deko3d() {
    fi
 }
 
+metal() {
+   # (a build of the core of its own, linked with the stand-in, and of a
+   # copy: the objects of the one beside this are not its)
+   MT=$WORK/metal
+   mkdir -p "$MT/tree" "$MT/alone" "$MT/native"
+   LLVM_DIS=${LLVM_DIS:-$(command -v llvm-dis || command -v llvm-dis-18 || command -v llvm-dis-17 || command -v llvm-dis-19 || true)}
+   export LLVM_DIS
+   CLANG=${CLANG:-$(command -v clang || command -v clang-18 || command -v clang-17 || command -v clang-19 || true)}
+   [ -n "$LLVM_DIS" ] && [ -n "$CLANG" ] || { echo "FAIL  metal: llvm-dis and clang make the shaders this machine's code, and one is not here"; fails=$((fails + 1)); return; }
+   # (the libraries are taken apart as Metal takes them: the container,
+   # the hash of the bitcode, what each function says it takes and gives)
+   check "metal: the AIR the core carries is libraries of functions with what they take" \
+      python3 $T/metal/air_native.py "$MT/native" ref_gl/rhi/shaders/q2_air.inc
+   for f in "$MT"/native/*.ll; do
+      "$CLANG" -O2 -w -fPIC -c -x ir "$f" -o "${f%.ll}.o" || { echo "FAIL  metal: $(basename "$f") did not compile"; fails=$((fails + 1)); return; }
+   done
+   cc -O2 -Wall -Wextra -shared -fPIC -I$T/metal $T/metal/mtlsim.c "$MT/native/air_native.c" "$MT"/native/*.o -o "$MT/libmtlsim.so" -lm \
+      || { echo "FAIL  metal: the stand-in did not build"; fails=$((fails + 1)); return; }
+   cc -O1 -Wall -D__LIBRETRO__ -DHAVE_METAL -DHOST_MTLSIM $INC -isystem $T/metal $T/host_metal.c $T/scene.c $T/qgl_defs.c ref_gl/rhi/rhi_qgl.c \
+      ref_gl/rhi/rhi_metal.c -o "$MT/host" -L"$MT" -lmtlsim -Wl,-rpath,"$MT" -lm -ldl || { fails=$((fails + 1)); return; }
+   c89() {
+      cc -std=c89 -ansi -pedantic -Werror=pedantic -Werror=declaration-after-statement -Wno-long-long -Wno-variadic-macros -Wall -Werror \
+         -D__LIBRETRO__ $INC -isystem $T/metal -DHAVE_METAL -c ref_gl/rhi/rhi_metal.c -o /dev/null
+   }
+   check "metal: the renderer is C89" c89
+   references || { echo "FAIL  metal: OpenGL's pictures could not be made (libOSMesa?)"; fails=$((fails + 1)); return; }
+   check "metal: scene" "$MT/host" "$MT/scene0.rgba" 1
+   check "metal: scene is OpenGL's" same "$WORK/gl0.rgba" "$MT/scene0.rgba" 320 240 0.5 0.005
+   # (...with a frame whose uploads and draws come by turns, as lights
+   # over walls make them: each draw has the texture as it was then, in the
+   # one pass the frame stays)
+   check "metal: scene, 4 frames over the sync indices, resized on the way, the GPU with no room for some" "$MT/host" "$MT/scene3.rgba" 4
+   check "metal: ...is OpenGL's" same "$WORK/gl3.rgba" "$MT/scene3.rgba" 320 240
+   # (a GPU that is not Apple's has no tile memory for the depth, takes
+   # constants at multiples of 256 and has the level copied into its own)
+   check "metal: the same on a GPU that is not Apple's" env MTLSIM_TILED=0 "$MT/host" "$MT/scene3u.rgba" 4
+   check "metal: ...is the same picture" cmp "$MT/scene3.rgba" "$MT/scene3u.rgba"
+   core_build() { # core_build DIR MAKE-ARGUMENTS...
+      dir=$1; shift
+      tar --exclude=./.git --exclude='*.o' --exclude='*.so' --exclude='*.dll' -cf - . | tar -xf - -C "$dir" || return 1
+      ( unset LD_PRELOAD
+        make -C "$dir" -j"$(nproc)" platform=unix HAVE_VULKAN=0 HAVE_METAL=1 "$@" \
+           CC="${CORE_CC:-cc} -Werror=implicit-function-declaration -isystem $ROOT/$T/metal" \
+           METAL_LIB="-L$MT -lmtlsim -Wl,-rpath,$MT" )
+   }
+   check "core with the Metal renderer builds" core_build "$MT/tree"
+   # (what it asks the system for is the Objective-C runtime, and no
+   # framework: Metal's objects come from the frontend)
+   runtime_alone() {
+      nm -D --undefined-only "$MT/tree/vitaquake2_libretro.so" | grep -q " objc_msgSend" || return 1
+      ! nm -D --undefined-only "$MT/tree/vitaquake2_libretro.so" | grep " MTL"
+   }
+   check "core with the Metal renderer: it links the Objective-C runtime, and not Metal" runtime_alone
+   CORE=$MT/tree/vitaquake2_libretro.so
+   [ -f "$CORE" ] || return
+   # (the picture it is held to: the same build's on OpenGL)
+   mtgl() { RHITEST_RENDERER=opengl "$WORK/host_gl" "$MT/gl_$1.rgba" $2 "$CORE" "$WORK/$1/${3:-baseq2}/pak0.pak"; }
+   mt() { # mt NAME DATA FRAMES [VAR=VALUE...]: the core on Metal, its picture $MT/NAME.rgba
+      pic=$1; data=$2; n=$3; shift 3
+      env "$@" "$MT/host" "$MT/$pic.rgba" $n plain "$CORE" "$WORK/$data/${MT_GAME:-baseq2}/pak0.pak"
+   }
+   python3 $T/make_pak.py "$WORK/fire" fire || return 1
+   for d in "data 120" "fire 120" "console 20"; do
+      set -- $d
+      check "core on OpenGL: $1" mtgl $1 $2
+   done
+   check "core on Metal: the room, a context lost on the way" mt room data 120 RHITEST_AUDIO=900
+   check "core on Metal: ...is the core's OpenGL picture" same "$MT/gl_data.rgba" "$MT/room.rgba" 960 544 0.5 0.005
+   check "core on Metal: the blaster fired at the wall" mt fire fire 120
+   check "core on Metal: ...is the core's OpenGL picture, spark for spark" same "$MT/gl_fire.rgba" "$MT/fire.rgba" 960 544 0.2 0.001
+   check "core on Metal: the console, asked for by name" mt console console 20 RHITEST_RENDERER=metal
+   check "core on Metal: ...is the core's OpenGL console" same "$MT/gl_console.rgba" "$MT/console.rgba" 960 544 0.5 0.005
+   check "core on Metal: the room with nothing tinting the view" mt door door 120
+   door Metal "$MT/door.rgba"
+   # (the other games' files and models, and Soldier of Fortune's effects)
+   python3 $T/make_pak.py "$WORK/h2" h2 && python3 $T/make_pak.py "$WORK/sof46" sof46 && python3 $T/make_pak.py "$WORK/sof" sof \
+      && python3 $T/make_pak.py "$WORK/sofeffect" sofeffect || fails=$((fails + 1))
+   check "core on Metal: the room of Heretic II's files (.m8, .fm)" mt h2 h2 120
+   check "core on Metal: ...is the room" same "$MT/room.rgba" "$MT/h2.rgba" 960 544 0.5 0.005
+   check "core on Metal: the room of Soldier of Fortune's files (version 46, .m32)" mt sof46 sof46 120
+   check "core on Metal: ...is the room" same "$MT/room.rgba" "$MT/sof46.rgba" 960 544 0.5 0.005
+   check "core on OpenGL: Soldier of Fortune's own layout and models (.ghb)" mtgl sof 120 base
+   check "core on Metal: Soldier of Fortune's own layout and models (.ghb)" "$MT/host" "$MT/sof.rgba" 120 plain "$CORE" "$WORK/sof/base/pak0.pak"
+   check "core on Metal: ...is OpenGL's picture" same "$MT/gl_sof.rgba" "$MT/sof.rgba" 960 544 1.0 0.01
+   check "core on Metal: Soldier of Fortune's effects" "$MT/host" "$MT/eft.rgba" 200 plain "$CORE" "$WORK/sofeffect/base/pak0.pak"
+   effects "core on Metal" "$MT/eft.rgba"
+   # (a film: its picture is a texture made anew every frame)
+   check "core on OpenGL: a film" mtgl cin 100
+   check "core on Metal: a film" mt cin cin 100
+   check "core on Metal: ...is the core's OpenGL picture" same "$MT/gl_cin.rgba" "$MT/cin.rgba" 960 544 0.5 0.005
+   gpu_mt() { "$MT/host" "$1" 120 plain "$CORE" "$WORK/$2/baseq2/pak0.pak"; }
+   check "core on Metal: a busy room is drawn from the GPU's memory, and is the picture the CPU's arrays make" on_gpu mt busy 0.01 0.0001 gpu_mt
+   check "core on Metal: ...and with the models' shadows" on_gpu mt still 0.25 0.02 gpu_mt
+   check "core on Metal: a level of hundreds of textures and sounds is in play within a twentieth of a second" \
+      mt heavy heavy 120 RHITEST_AUDIO=900 RHITEST_LOAD=50
+   check "core on Metal: ...and is the same room" same "$MT/room.rgba" "$MT/heavy.rgba" 960 544 0.5 0.005
+   check "core on Metal: a level's textures are uploaded once" mt once heavy 6 RHITEST_UPLOADS=3200
+   # (nothing of the core's waits for the GPU, in any run here: over a
+   # stall the frames are run, heard and not drawn)
+   check "core on Metal: the GPU stalled, no frame waits for it" mt stall data 240 RHITEST_STALL=150:170 RHITEST_AUDIO=900
+   check "core on Metal: the GPU six frames behind, more than there is to record with" mt behind data 120 RHITEST_LAG=6
+   check "core on Metal: ...and the room is drawn all the same" same "$MT/room.rgba" "$MT/behind.rgba" 960 544 0.5 0.005
+   for skip in 3 7; do
+      check "core on Metal: $skip frames in $((skip + 1)) the frontend skips, the GPU behind" mt skip data 120 RHITEST_SKIP=$skip
+      check "core on Metal: ...and the room is drawn all the same" same "$MT/room.rgba" "$MT/skip.rgba" 960 544 0.5 0.005
+   done
+   check "core on Metal: frames it is told are skipped are not drawn" mt hint data 120 RHITEST_SKIP=3 RHITEST_HINT=1
+   check "core on Metal: ...and the room is drawn all the same" same "$MT/room.rgba" "$MT/hint.rgba" 960 544 0.5 0.005
+   # (the frontend restarts its video, for fullscreen say: the core keeps
+   # its context, is not told, and goes on through the new interface)
+   check "core on Metal: the frontend's video restarted, the context kept" mt restart data 120 RHITEST_RESTART=100
+   check "core on Metal: ...and the room is drawn all the same" same "$MT/room.rgba" "$MT/restart.rgba" 960 544 0.5 0.005
+   check "core on Metal: the room on a GPU that is not Apple's" mt intel data 120 MTLSIM_TILED=0
+   check "core on Metal: ...is the same picture" cmp "$MT/room.rgba" "$MT/intel.rgba"
+   # (every frame drawn, not the last ones alone: the pictures the
+   # frontend draws from late are the ones it was handed)
+   check "core on Metal: every frame of the fight drawn, each picture what it was when the frontend comes to it" mt all fire 60 RHITEST_DRAWN=60
+   # (iOS and tvOS have the core in the frontend for good: one game after another)
+   python3 $T/make_pak.py "$MT/h2base" h2base || fails=$((fails + 1))
+   check "core on Metal: Quake II after Heretic II" mt after data 120 RHITEST_BEFORE="$MT/h2base/base/Htic2-0.pak"
+   check "core on Metal: ...is what it is by itself" cmp "$MT/room.rgba" "$MT/after.rgba"
+   check "core with the Metal renderer: a frontend with no such context gets OpenGL's" mtgl data 120
+   # (by a fight's last quarter the renderer has every buffer and texture
+   # it draws the fight with)
+   check "core on Metal: no buffer or texture is made in a frame of play" mt steady fire 240 RHITEST_STEADY=1
+   if [ -z "${LD_PRELOAD:-}" ] && cc -O1 -shared -fPIC $T/alloc_count.c -o "$MT/alloc_count.so" -ldl; then
+      check "core on Metal: the core allocates nothing in a frame of play" mt alloc data 240 LD_PRELOAD="$MT/alloc_count.so"
+   fi
+   # (iOS and tvOS have no other hardware renderer: the core links without
+   # OpenGL, and draws)
+   check "core with the Metal renderer alone builds" core_build "$MT/alone" HAVE_OPENGL=0 DEBUG=1
+   CORE=$MT/alone/vitaquake2_libretro.so
+   [ -f "$CORE" ] || return
+   check "core with the Metal renderer alone: the room" mt alone data 120
+   check "core with the Metal renderer alone: ...is the room" same "$MT/room.rgba" "$MT/alone.rgba" 960 544 0.5 0.005
+}
+
 windows() {
    DLL=${CORE_DLL:-$ROOT/vitaquake2_libretro.dll}
    MINGW=${CC_WIN:-x86_64-w64-mingw32-gcc}
@@ -1266,8 +1410,9 @@ for part in "$@"; do
       shaders) shaders ;;
       linux) linux ;;
       deko3d) deko3d ;;
+      metal) metal ;;
       windows) windows ;;
-      *) echo "usage: run.sh [shaders] [linux] [deko3d] [windows]"; exit 2 ;;
+      *) echo "usage: run.sh [shaders] [linux] [deko3d] [metal] [windows]"; exit 2 ;;
    esac
 done
 if [ $fails -ne 0 ]; then
