@@ -355,6 +355,7 @@ ExitLevel(void)
 
 	Com_sprintf(command, sizeof(command), "gamemap \"%s\"\n", level.changemap);
 	gi.AddCommandString(command);
+	SF_MenuAsks("updateinvfinal");
 	level.changemap = NULL;
 	level.exitintermission = 0;
 	level.intermissiontime = 0;

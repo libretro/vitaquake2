@@ -99,7 +99,8 @@ void D_ViewChanged (void)
 	if ( r_refsoft_newrefdef.rdflags & RDF_NOWORLDMODEL )
 	{
 		memset( d_pzbuffer, 0xff, vid.width * vid.height * sizeof( d_pzbuffer[0] ) );
-		SWR_Draw_Fill( r_refsoft_newrefdef.x, r_refsoft_newrefdef.y, r_refsoft_newrefdef.width, r_refsoft_newrefdef.height,( int ) sw_clearcolor->value & 0xff );
+		if ( !( r_refsoft_newrefdef.rdflags & RDF_OVER ) )
+			SWR_Draw_Fill( r_refsoft_newrefdef.x, r_refsoft_newrefdef.y, r_refsoft_newrefdef.width, r_refsoft_newrefdef.height,( int ) sw_clearcolor->value & 0xff );
 	}
 
 	alias_colormap = vid.colormap;

@@ -369,6 +369,8 @@ void CL_PrepRefresh (void)
 	re.SetSky (cl.configstrings[CS_SKY], rotate, axis);
 	Com_Printf ("                                     \r");
 
+	SofMenu_NewLevel ();
+
 	// the renderer can now free unneeded stuff
 	re.EndRegistration ();
 	FS_LendFile (NULL, NULL, 0);	/* (it had the level already) */

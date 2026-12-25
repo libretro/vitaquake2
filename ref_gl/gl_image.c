@@ -47,6 +47,14 @@ static unsigned	d_refgl_8to24lit[256];
 static void GL_LightScaleTexture (const uint32_t *in, uint32_t *out, int inwidth,
       int inheight, qboolean only_gamma );
 
+/* It is seen under a light, or from afar: it is made brighter then, and has
+ * mipmaps. (Not what the 2D is made of, and Soldier of Fortune's menus.) */
+static qboolean GL_IsLit (const image_t *image)
+{
+	return image->type != it_pic && image->type != it_sky &&
+		!strstr (image->name, "ghoul/menus/") && !strstr (image->name, "pics/menus/");
+}
+
 /*
 ===============
 GL_Upload32
@@ -408,7 +416,7 @@ void GL_TextureMode( char *string )
 	/* change all the existing mipmap texture objects */
 	for (i=0, glt=gltextures ; i<numgltextures ; i++, glt++)
 	{
-		if (glt->type != it_pic && glt->type != it_sky )
+		if (GL_IsLit (glt))
 		{
 			GL_Bind (glt->texnum);
 			qglTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, gl_filter_min);
@@ -821,9 +829,9 @@ image_t *GL_LoadPic (char *name, byte *pic, int width, int height, imagetype_t t
 		image->texnum = TEXNUM_IMAGES + (image - gltextures);
 		GL_Bind(image->texnum);
 		if (bits == 8) {
-			image->has_alpha = GL_Upload8 (pic, width, height, (image->type != it_pic) && (image->type != it_sky), image->type == it_sky );
+			image->has_alpha = GL_Upload8 (pic, width, height, GL_IsLit (image), image->type == it_sky );
 		} else {
-			image->has_alpha = GL_Upload32 ((uint32_t*)pic, width, height, (image->type != it_pic) && (image->type != it_sky) );	
+			image->has_alpha = GL_Upload32 ((uint32_t*)pic, width, height, GL_IsLit (image) );	
 		}
 		image->upload_width = upload_width;		/* after power of 2 and scales */
 		image->upload_height = upload_height;
@@ -1222,9 +1230,9 @@ void GL_ReloadPic (byte *pic, int bits, image_t *image)
 	{
 		GL_Bind(image->texnum);
 		if (bits == 8) {
-			GL_Upload8 (pic, image->width, image->height, (image->type != it_pic) && (image->type != it_sky), image->type == it_sky );
+			GL_Upload8 (pic, image->width, image->height, GL_IsLit (image), image->type == it_sky );
 		} else {
-			GL_Upload32 ((uint32_t*)pic, image->width, image->height, (image->type != it_pic) && (image->type != it_sky) );	
+			GL_Upload32 ((uint32_t*)pic, image->width, image->height, GL_IsLit (image) );	
 		}
 	}
 }

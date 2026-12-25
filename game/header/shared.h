@@ -577,6 +577,7 @@ typedef struct
 #define RDF_IRGOGGLES 4
 #define RDF_UVGOGGLES 8
 #define RDF_BRIGHT 16 /* (Soldier of Fortune) what light there is is made much of */
+#define RDF_OVER 32           /* (with no world) over what is drawn already */
 
 /* muzzle flashes / player effects */
 #define MZ_BLASTER 0

@@ -131,6 +131,7 @@ void M_PushMenu ( void (*draw) (void), const char *(*key) (int k) )
 
 void M_ForceMenuOff (void)
 {
+	SofMenu_Forget ();
 	m_drawfunc = 0;
 	m_keyfunc = 0;
 	cls.key_dest = key_game;
@@ -502,6 +503,11 @@ const char *M_Main_Key (int key)
 
 void M_Menu_Main_f (void)
 {
+	if (SofMenu_There ())
+	{
+		SofMenu_Open ("main");
+		return;
+	}
 	M_PushMenu (M_Main_Draw, M_Main_Key);
 }
 
@@ -2338,6 +2344,11 @@ const char *LoadGame_MenuKey( int key )
 
 void M_Menu_LoadGame_f (void)
 {
+	if (SofMenu_There ())
+	{
+		SofMenu_Open ("load");
+		return;
+	}
 	LoadGame_MenuInit();
 	M_PushMenu( LoadGame_MenuDraw, LoadGame_MenuKey );
 }
@@ -2409,6 +2420,11 @@ const char *SaveGame_MenuKey( int key )
 
 void M_Menu_SaveGame_f (void)
 {
+	if (SofMenu_There () && Com_ServerState ())
+	{
+		SofMenu_Open ("save");
+		return;
+	}
 	if (!Com_ServerState())
 		return;		// not playing a game
 
@@ -4344,6 +4360,7 @@ M_Init
 */
 void M_Init (void)
 {
+	SofMenu_Init ();
 	Cmd_AddCommand ("menu_main", M_Menu_Main_f);
 	Cmd_AddCommand ("menu_game", M_Menu_Game_f);
 		Cmd_AddCommand ("menu_loadgame", M_Menu_LoadGame_f);
@@ -4412,9 +4429,16 @@ void M_Keydown (int key)
 			S_StartLocalSound( ( char * ) s );
 }
 
+/* is it the one that is seen */
+qboolean M_IsUp (void (*draw) (void))
+{
+	return m_drawfunc == draw;
+}
+
 /* No menu is up, nor under another. */
 void M_Forget (void)
 {
+	SofMenu_Forget ();
 	m_drawfunc = 0;
 	m_keyfunc = 0;
 	m_menudepth = 0;

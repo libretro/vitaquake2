@@ -408,6 +408,8 @@ void Cvar_Set_f (void)
 			flags = CVAR_USERINFO;
 		else if (!strcmp(Cmd_Argv(3), "s"))
 			flags = CVAR_SERVERINFO;
+		else if (strlen (Cmd_Argv(3)) == 1 && strchr ("waim", Cmd_Argv(3)[0]))
+			flags = 0;	/* (Soldier of Fortune's: arms, what is shot, things) */
 		else
 		{
 			Com_Printf ("flags can only be 'u' or 's'\n");

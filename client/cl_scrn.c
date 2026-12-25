@@ -465,7 +465,7 @@ void SCR_DrawPause (void)
 	if (!scr_showpause->value)		// turn off for screenshots
 		return;
 
-	if (!cl_paused->value)
+	if (!cl_paused->value || SofMenu_Up ())
 		return;
 
 	re.DrawGetPicSize (&w, &h, "pause");

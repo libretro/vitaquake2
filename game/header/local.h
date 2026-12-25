@@ -1130,6 +1130,17 @@ qboolean SF_SpawnItem(edict_t *ent);
 qboolean SF_SpawnWorld(edict_t *ent);
 qboolean SF_SpawnTrigger(edict_t *ent);
 void SF_LoadBriefing(void);
+qboolean SF_HasMenus(void);
+void SF_Outfit(gclient_t *client);
+enum { SF_KILLED, SF_FRIENDS, SF_HEADSHOTS, SF_COUNTS };
+typedef struct
+{
+	int of[SF_COUNTS];
+	float since; /* (level.time) what is before is counted */
+} sf_counts_t;
+sf_counts_t *SF_Counts(void); /* sf_script.c: of this level, saved with it */
+void SF_KeepCounts(void);
+qboolean SF_MenuAsks(const char *what);
 qboolean SF_SpawnVehicle(edict_t *ent);
 qboolean SF_IsVehicle(const edict_t *ent);
 int SF_VehicleTakes(const edict_t *ent, int damage);

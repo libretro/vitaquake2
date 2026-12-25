@@ -97,7 +97,8 @@ static struct
 	float credit_until; /* a picture is up for who made it */
 	float shake_until, shake;
 	char nextmap[32];
-	sf_ride_t rides[RIDES]; /* (last: saved games had none) */
+	sf_ride_t rides[RIDES]; /* (later than the rest: saved games had none) */
+	sf_counts_t counts;
 } sf_play;
 
 /* (what is read from files, again when a level is loaded) */
@@ -126,10 +127,17 @@ typedef struct
 	const char *fields[SCRIPT_VARS];
 } sf_run_t;
 
+sf_counts_t *
+SF_Counts(void)
+{
+	return &sf_play.counts;
+}
+
 void
 SF_ClearScripts(void)
 {
 	memset(&sf_play, 0, sizeof(sf_play));
+	SF_KeepCounts();
 	memset(sf_code, 0, sizeof(sf_code));
 	memset(sf_size, 0, sizeof(sf_size));
 	memset(sf_path, 0, sizeof(sf_path));
@@ -2124,6 +2132,13 @@ SF_Console(const char *text)
 					DAMAGE_NO_PROTECTION, MOD_TRIGGER_HURT);
 		}
 	}
+	else if ((!strncmp(text, "menu ", 5) || !strncmp(text, "intermission ", 13)) && !strpbrk(text, ";\n\"$") &&
+		SF_HasMenus())
+	{
+		/* (those know what comes next by themselves) */
+		gi.AddCommandString(va("%s\n", text));
+		sf_play.nextmap[0] = 0;
+	}
 	else if (!strcmp(text, "intermission endgame") || !strcmp(text, "menu game"))
 	{
 		/* (there is no level after it, nor after the training one) */
@@ -2483,6 +2498,11 @@ SF_RunScript(int slot)
 			case OP_CVAR:
 				b = SF_Pop(&run);
 				a = SF_Pop(&run);
+
+				if (a.string && b.string && !strncmp(a.string, "menu_", 5))
+				{
+					gi.cvar_set((char *)a.string, (char *)b.string);
+				}
 
 				if (a.string && b.string && !strcmp(a.string, "menu_nextmap"))
 				{

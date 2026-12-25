@@ -548,8 +548,8 @@ static void R_DrawQuads (void)
 				*gVertexBuffer++ = q->xyz[c][0];
 				*gVertexBuffer++ = q->xyz[c][1];
 				*gVertexBuffer++ = q->xyz[c][2];
-				*gTexCoordBuffer++ = s[c];
-				*gTexCoordBuffer++ = t[c];
+				*gTexCoordBuffer++ = q->flags & QUAD_PART ? q->part[s[c]*2] : s[c];
+				*gTexCoordBuffer++ = q->flags & QUAD_PART ? q->part[t[c]*2 + 1] : t[c];
 				*gColorBuffer++ = q->rgba[0]*by*light[0];
 				*gColorBuffer++ = q->rgba[1]*by*light[1];
 				*gColorBuffer++ = q->rgba[2]*by*light[2];
@@ -726,7 +726,7 @@ void R_SetupFrame (void)
 		qglEnable( GL_SCISSOR_TEST );
 		qglClearColor( 0.3, 0.3, 0.3, 1 );
 		qglScissor( r_newrefdef.x, vid.height - r_newrefdef.height - r_newrefdef.y, r_newrefdef.width, r_newrefdef.height );
-		qglClear( GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT );
+		qglClear( r_newrefdef.rdflags & RDF_OVER ? GL_DEPTH_BUFFER_BIT : GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT );
 		qglClearColor( 1, 0, 0.5, 0.5 );
 		qglDisable( GL_SCISSOR_TEST );
 	}

@@ -210,8 +210,8 @@ void SWR_DrawQuads (void)
 		{
 			VectorSubtract (q->xyz[i], r_refsoft_origin, local);
 			TransformVector (local, in[i]);
-			in[i][3] = corner_s[i];
-			in[i][4] = corner_t[i];
+			in[i][3] = q->flags & QUAD_PART ? q->part[corner_s[i]*2] : corner_s[i];
+			in[i][4] = q->flags & QUAD_PART ? q->part[corner_t[i]*2 + 1] : corner_t[i];
 		}
 		/* (what is nearer than that of it is cut off) */
 		for (i=0 ; i<4 ; i++)

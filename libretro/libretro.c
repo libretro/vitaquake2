@@ -620,7 +620,7 @@ static void set_input_binds(void)
       if (game_is(GAME_MODULE_HERETIC2) || game_is(GAME_MODULE_SOF))
          Cbuf_AddText("bind e \"+use\"\n");
       if (game_is(GAME_MODULE_SOF))
-         Cbuf_AddText("bind MOUSE2 \"+altattack\"\nbind g \"use Grenade\"\nbind h \"use Medical kit\"\n");
+         Cbuf_AddText("bind MOUSE2 \"+altattack\"\nbind F1 \"menu objectives\"\nbind g \"use Grenade\"\nbind h \"use Medical kit\"\n");
       return;
    }
 
@@ -645,7 +645,7 @@ static void set_input_binds(void)
    if (game_is(GAME_MODULE_HERETIC2) || game_is(GAME_MODULE_SOF))
       Cbuf_AddText("bind AUX1 \"+use\"\n");
    if (game_is(GAME_MODULE_SOF))
-      Cbuf_AddText("bind AUX9 \"+altattack\"\n");
+      Cbuf_AddText("bind AUX9 \"+altattack\"\nbind SELECT \"menu objectives\"\n");
 }
 
 static bool context_needs_reinit = true;
@@ -1700,7 +1700,7 @@ static void kb_send_keys(void)
    if (wheel)
    {
       int key = wheel > 0 ? K_MWHEELUP : K_MWHEELDOWN;
-      if (cls.key_dest == key_menu)
+      if (cls.key_dest == key_menu && !SofMenu_Up())
          key = wheel > 0 ? K_UPARROW : K_DOWNARROW;
       else if (cls.key_dest == key_console)
          key = wheel > 0 ? K_PGUP : K_PGDN;
@@ -1720,6 +1720,25 @@ void Sys_SendKeyEvents (void)
 
    if (!input_cb)
       return;
+
+   /* (Soldier of Fortune's menus have a pointer) */
+   if (SofMenu_Up())
+   {
+      if (quake_input_device == RETRO_DEVICE_KEYBOARD)
+         SofMenu_Point(input_cb(0, RETRO_DEVICE_MOUSE, 0, RETRO_DEVICE_ID_MOUSE_X),
+               input_cb(0, RETRO_DEVICE_MOUSE, 0, RETRO_DEVICE_ID_MOUSE_Y),
+               input_cb(0, RETRO_DEVICE_MOUSE, 0, RETRO_DEVICE_ID_MOUSE_LEFT) != 0);
+      else
+      {
+         float x = input_cb(0, RETRO_DEVICE_ANALOG, RETRO_DEVICE_INDEX_ANALOG_LEFT, RETRO_DEVICE_ID_ANALOG_X);
+         float y = input_cb(0, RETRO_DEVICE_ANALOG, RETRO_DEVICE_INDEX_ANALOG_LEFT, RETRO_DEVICE_ID_ANALOG_Y);
+
+         /* (across the picture in a second or so) */
+         x = (x > analog_deadzone || x < -analog_deadzone) ? x / ANALOG_RANGE : 0;
+         y = (y > analog_deadzone || y < -analog_deadzone) ? y / ANALOG_RANGE : 0;
+         SofMenu_Point(x * scr_width * cls.frametime, y * scr_width * cls.frametime, false);
+      }
+   }
 
    if (quake_input_device == RETRO_DEVICE_KEYBOARD)
       kb_send_keys();

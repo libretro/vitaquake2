@@ -2210,6 +2210,16 @@ SF_PersonDie(edict_t *self, edict_t *inflictor, edict_t *attacker, int damage,
 	self->monsterinfo.aiflags &= AI_GOOD_GUY;
 	self->use = NULL;
 
+	if (attacker && attacker->client && !SF_IsBeast(SF_Person(self)))
+	{
+		SF_Counts()->of[(SF_Person(self)->side == SIDE_OURS) ? SF_FRIENDS : SF_KILLED]++;
+
+		if (P_HITIN(self) == PART_HEAD)
+		{
+			SF_Counts()->of[SF_HEADSHOTS]++;
+		}
+	}
+
 	SF_LoseWeapon(self);
 	self->s.skinnum = SKIN_NOWEAPON | SKIN_DEAD;
 

@@ -662,3 +662,13 @@ its end, so that older saved games are read. A turret is an entity of its
 own, put in its place once a frame after all that may have moved what it is
 on (`SF_FollowVehicles`). Their models are kits with a size to a piece and
 a picture for a material (`kits` in `ghoulkit.c`).
+
+Its menus (`client/sofmenu.c`) are its own pages, `menus/x.rmf`: tags that
+are laid out once, as a page is opened, on 640x480, and drawn as a scene with
+no world over what there is (`RDF_OVER`): quads of which a part of a picture
+is seen (`QUAD_PART`; a letter, and a plain area is a point of what is white
+in a font), and models before an eye so far away that they keep their size.
+What the core has a menu for itself is that one (`Core`), and without the
+pages all of it is. Pages and scripts tell each other by console variables
+and commands; what the player takes on a mission is `SF_Outfit`'s. A picture
+of a menu is neither made brighter nor given mipmaps (`GL_IsLit`).

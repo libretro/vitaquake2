@@ -609,7 +609,8 @@ void R_DrawAliasModel (entity_t *e)
 	vec3_t		bbox[8];
 	image_t		*skin;
 
-	if ( !( e->flags & RF_WEAPONMODEL ) )
+	/* (a menu's are on the screen, turned any way) */
+	if ( !( e->flags & RF_WEAPONMODEL ) && !( r_newrefdef.rdflags & RDF_OVER ) )
 	{
 		if ( R_CullAliasModel( bbox, e ) )
 			return;
@@ -785,6 +786,8 @@ void R_DrawAliasModel (entity_t *e)
 	shadevector[1] = sin(-an);
 	shadevector[2] = 1;
 	VectorNormalize (shadevector);
+	if ( r_newrefdef.rdflags & RDF_OVER )	/* (as it was painted, from any side) */
+		VectorClear (shadevector);
 
 	/* 
 	 * locate the proper data
@@ -819,7 +822,13 @@ void R_DrawAliasModel (entity_t *e)
 
     qglPushMatrix ();
 	e->angles[PITCH] = -e->angles[PITCH];	/* sigh. */
+	/* (it leans the other way than AngleVectors has it, always did; a
+	 * menu's are put together by that) */
+	if ( r_newrefdef.rdflags & RDF_OVER )
+		e->angles[ROLL] = -e->angles[ROLL];
 	R_RotateForEntity (e);
+	if ( r_newrefdef.rdflags & RDF_OVER )
+		e->angles[ROLL] = -e->angles[ROLL];
 	e->angles[PITCH] = -e->angles[PITCH];	/* sigh. */
 
 	/* select skin */

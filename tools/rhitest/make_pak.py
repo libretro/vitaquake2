@@ -26,7 +26,7 @@ import struct
 import sys
 
 # (Soldier of Fortune's layout)
-SOF_MODES = ('sof', 'sofbare', 'sofman', 'sofpast', 'soffoe', 'sofscene', 'sofsound', 'sofeffect', 'sofequip', 'sofmission', 'sofdog')
+SOF_MODES = ('sof', 'sofbare', 'sofman', 'sofpast', 'soffoe', 'sofscene', 'sofsound', 'sofeffect', 'sofequip', 'sofmission', 'sofdog', 'sofmenu', 'sofpage')
 
 
 def pcx(width, height, pixels, palette):
@@ -947,6 +947,41 @@ def bsp46(data):
     return header + bytes(body)
 
 
+def sof_menus():
+    """Soldier of Fortune's menus, as few as show what they are made of: a
+    page of what there is to do, one to choose arms on, one that pops up over
+    that and goes to the level, and a font of which each letter is a block."""
+    def page(*lines):
+        return ('<stm>\r\n' + '\r\n'.join(lines) + '\r\n</stm>\r\n').encode()
+
+    letters = b''.join(struct.pack('<4f3i', 0.25, 0.25, 0.75, 0.75, 6, 8, 8) for _ in range(224))
+    files = {'pics/menus/fonts/%s.fnt' % name: letters for name in ('font1', 'font2', 'font4', 'inttext')}
+    for name in ('fonts/font1', 'fonts/font2', 'fonts/font4', 'fonts/inttext', 'cursor/cursor', 'weapons/open', 'weapons/box'):
+        files['pics/menus/%s.m32' % name] = m32(name, 32, 32, b'\xff' * 4096)
+    files['ghoul/menus/panel.ghb'] = ghb('PANEL', 100.0, [('NULL_LEFT', (-150.0, 100.0, 0.0)), ('NULL_RIGHT', (150.0, 100.0, 0.0))])
+    files['ghoul/menus/knob.ghb'] = ghb('KNOB', 40.0, [('MIDDLE', (0.0, 0.0, 0.0))])
+    files['ghoul/menus/panel.tga'] = tga(32, 32, lambda x, y: (0, 255, 0))
+    files['ghoul/menus/knob.tga'] = tga(32, 32, lambda x, y: (0, 0, 255))
+    files['strip/menu_rhi.sp'] = (b'VERSION 1\r\nID 202\r\nREFERENCE MENU_RHI\r\n'
+                                  b'INDEX 1\r\n{\r\n   REFERENCE SAID\r\n   TEXT_ENGLISH "It is "so" said."\r\n}\r\n')
+    files['menus/tints.rmf'] = b'<tint red 0xff0000ff>\r\n<tint blue 0xffff0000>\r\n'
+    files['menus/main.rmf'] = page('<text "main" key mouse1 "menu outfit">')
+    files['menus/objectives.rmf'] = page(
+        '<include tints>', '<strings menu_rhi>', '<ikey "menu objectives" "popmenu">', '<cbuf "shotgun;sv getgamestats;stat_guyskilled">', '<backdrop bgcolor red>',
+        '<bghoul "panel" xoff 320 yoff 160 time 0.0>', '<ghoul "knob" bgbolt "NULL_LEFT" "MIDDLE">',
+        '<frame said 200 0 page said border 4 1 blue>', '<center>', '<text "^MENU_RHI_SAID^" tint blue>',
+        '<blank 40 40 bbolt "NULL_RIGHT" key mouse1 "menu outfit" tip "on">').replace(b'<stm>', b'<stm command updateinven>')
+    files['menus/said.rmf'] = page('<vbar>', *['a line of it that goes on<br>'] * 60)
+    files['menus/outfit.rmf'] = page(
+        '<set shotgun 0>', '<set shotgun_info "weapons/box,1,shells,2">', '<set shells_info "weapons/box,20,none,1">',
+        '<center>', '<hbr>' * 20, '<selection "weapons/open" 320 64>', '<hbr>' * 4, '<text "take it" key mouse1 "select shotgun">',
+        '<hbr>' * 4, '<text "go" key mouse1 "menu sure">', '<slider min 0 max 1 cvar menu_rhi>', '<list "a,b" cvar menu_rhi>',
+        '<input cvar name>', '<loadbox cvar menu_save>')
+    files['menus/sure.rmf'] = page('<center>', '<hbr>' * 10, '<text "yes" key mouse1 "loading;gamemap box">').replace(
+        b'<stm>', b'<stm resize 200 200>')
+    return files
+
+
 def ghb(texture, size, bolts=(), sequences=(('BOX', ()),), place=(0.0, 0.0, 0.0)):
     """A model of Soldier of Fortune's: a box that grows by half over the
     second half of a sequence, one frame to a chunk; with a node for each of
@@ -1180,7 +1215,7 @@ def main():
                             + b'alias l3 "w100;w100;w100;say again-host;status"\n'
                             + b'alias w10 "' + b'wait;' * 9 + b'wait"\n'
                             + b'alias w100 "' + b'w10;' * 9 + b'w10"\n'
-                            + b'alias d1 "' + start + b'"\n'
+                            + b'alias d1 "' + start + (b';w10;w10;w10;w10;menu objectives' if mode == 'sofpage' else b'') + b'"\n'
                             # (the room has nothing behind its water and
                             # sky: without a clear OpenGL keeps there what
                             # the frames before left, and the others black)
@@ -1239,6 +1274,8 @@ def main():
                                                   (b'OBJHEADER', b'OBJECTIVES:'), (b'OBJ1', b'- Leave'), (b'OBJ10', b'none'))))
             files['strip/box.sp'] = (b'VERSION 1\r\nID 200\r\nREFERENCE BOX\r\n'
                                      b'INDEX 1\r\n{\r\n   REFERENCE L1\r\n   TEXT_ENGLISH "It is up there."\r\n}\r\n')
+        if mode in ('sofmenu', 'sofpage', 'sofman'):
+            files.update(sof_menus())
         if mode == 'sofsound':
             files['sound/sound.ams'] = sound_sets([
                 [('Empty', None, [], 0.0), ('Room', 'amb/room.wav', ['amb/drip.wav'], 0.0), ('Yard', 'amb/yard.wav', [], 0.0)],

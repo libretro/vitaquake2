@@ -326,6 +326,11 @@ ServerCommand(void)
 
 	cmd = gi.argv(1);
 
+	if (SF_MenuAsks(cmd))
+	{
+		return;
+	}
+
 	if (Q_stricmp(cmd, "test") == 0)
 	{
 		Svcmd_Test_f();

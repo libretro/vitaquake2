@@ -141,6 +141,12 @@ damaged() { # damaged RUN NAME COUNT [DIR GAME]: the core survives COUNT damaged
    [ -z "$bad" ] || { echo "the core did not survive:$bad"; return 1; }
 }
 
+menu_page() { # menu_page NAME PICTURE: after a run on the "sofpage" data, or on "sofmenu" to there
+   check "$1: ...as large as the picture is high" colour "$2" 960 544 255 0 0 300000 335000
+   check "$1: ...with a model on it" colour "$2" 960 544 0 255 0 12000 15000
+   check "$1: ...another on that one, words and a border" colour "$2" 960 544 0 0 255 2300 6500
+}
+
 effects() { # effects NAME PICTURE: after a run on the "sofeffect" data
    check "$1: ...one that stays" colour "$2" 960 544 0 255 255 14000 15000
    check "$1: ...the trail of one that falls" colour "$2" 960 544 0 0 255 100 400
@@ -391,6 +397,13 @@ linux() {
    effects "core on OpenGL" "$WORK/eft_gl.rgba"
    check "core on Vulkan: Soldier of Fortune's effects" "$WORK/host_vulkan" "$WORK/eft_vk.rgba" 200 plain "$CORE" "$WORK/sofeffect/base/pak0.pak"
    effects "core on Vulkan" "$WORK/eft_vk.rgba"
+   # (a page of Soldier of Fortune's menus, before and after the context is
+   # lost)
+   python3 $T/make_pak.py "$WORK/sofpage" sofpage || fails=$((fails + 1))
+   check "core on OpenGL: Soldier of Fortune's menus" env RHITEST_RENDERER=opengl "$WORK/host_gl" "$WORK/page_gl.rgba" 140 "$CORE" "$WORK/sofpage/base/pak0.pak"
+   menu_page "core on OpenGL" "$WORK/page_gl.rgba"
+   check "core on Vulkan: Soldier of Fortune's menus" "$WORK/host_vulkan" "$WORK/page_vk.rgba" 140 plain "$CORE" "$WORK/sofpage/base/pak0.pak"
+   menu_page "core on Vulkan" "$WORK/page_vk.rgba"
    python3 $T/make_pak.py "$WORK/h2base" h2base || fails=$((fails + 1))
    check "core on OpenGL: Heretic II's own layout (base/Htic2-0.pak, no palette)" env RHITEST_RENDERER=opengl "$WORK/host_gl" "$WORK/core_h2bgl.rgba" 120 "$CORE" "$WORK/h2base/base/Htic2-0.pak"
    # (Heretic II is seen from behind its player: the player's model is in
@@ -672,6 +685,8 @@ linux() {
       grep -a "no ghoul\|man is dead\| died" "$WORK/met.txt" && { echo "the man did not just stand there"; return 1; }
       met sofman 300 RHITEST_PAD=120:13:150 || return 1
       grep -a -q "man is dead" "$WORK/met.txt" || { echo "the man lives, shot at"; return 1; }
+      met sofman 400 RHITEST_PAD=120:13:150,350:2:4 || return 1
+      grep -a -q '"stat_guyskilled" is "1"' "$WORK/met.txt" || { echo "the man was shot, and is not counted"; return 1; }
       met sofpast 300 RHITEST_PAD=120:13:150 || return 1
       grep -a -q "man is dead" "$WORK/met.txt" && { echo "the shots that went past the man killed him"; return 1; }
       grep -a -q "is broken" "$WORK/met.txt" || { echo "the shots that went past the man went nowhere"; return 1; }
@@ -760,6 +775,20 @@ linux() {
    for f in strip/menu_box.sp ds/rhitest/ride.os ghoul/enemy/rottweiler/rottweiler.ghb; do
       case $f in *rott*) of=sofdog ;; *) of=sofmission ;; esac
       check "core in software: damaged $f is survived" damaged "$WORK/host_soft" $f 40 $of base
+   done
+   # (the menus: a page with a model on it that a button is on, arms that
+   # are chosen on the next, and a way back into the level with them)
+   python3 $T/make_pak.py "$WORK/sofmenu" sofmenu || fails=$((fails + 1))
+   check "core in software: Soldier of Fortune's menus" env RHITEST_PAD=60:2:4 RHITEST_PICTURE="$WORK/page.rgba" "$WORK/host_soft" "$CORE" "$WORK/sofmenu/base/pak0.pak" 90 960x544 960 544
+   menu_page "core in software" "$WORK/page.rgba"
+   check "core in software: ...what is chosen there is what one has" sof_says sofmenu 60:2:4,80:7:3,90:8:3,110:5:3,120:8:3,130:5:3,140:8:3,160:4:3,170:8:3,260:2:4 300 '"shotgun" is "0"' '"shotgun" is "1"'
+   page_none() { sof_says sofmenu 60:2:4,80:7:3,90:8:3,110:5:3,130:5:3,140:8:3,160:4:3,170:8:3,260:2:4 300 '"shotgun" is "0"' && ! grep -a -q '"shotgun" is "1"' "$WORK/said.txt"; }
+   check "core in software: ...what is not is not" page_none
+   page_away() { sof_says sofmenu 60:2:4,80:2:4,100:2:4 120 '"shotgun" is "0"' && [ $(grep -a -c '"shotgun" is' "$WORK/said.txt") = 2 ]; }
+   check "core in software: ...and the same key takes the page away" page_away
+   page_damaged() { RHITEST_PAD=20:2:4,34:7:3,40:8:3 damaged "$@"; }
+   for f in menus/objectives.rmf menus/said.rmf menus/outfit.rmf menus/tints.rmf strip/menu_rhi.sp pics/menus/fonts/font1.fnt pics/menus/fonts/font1.m32 ghoul/menus/panel.ghb ghoul/menus/knob.ghb; do
+      check "core in software: damaged $f is survived" page_damaged "$WORK/host_soft" $f 40 sofmenu base
    done
    for f in effects/rhitest/glow.eft effects/rhitest/drop.eft effects/rhitest/land.eft; do
       check "core in software: damaged $f is survived" damaged "$WORK/host_soft" $f 40 sofeffect base

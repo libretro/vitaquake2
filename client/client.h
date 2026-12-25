@@ -592,6 +592,16 @@ void M_Draw (void);
 void M_Menu_Main_f (void);
 void M_ForceMenuOff (void);
 void M_Forget (void);
+qboolean M_IsUp (void (*draw) (void));
+
+/* sofmenu.c: Soldier of Fortune's own */
+void SofMenu_Init (void);
+void SofMenu_Forget (void);
+void SofMenu_NewLevel (void);
+qboolean SofMenu_There (void);
+qboolean SofMenu_Up (void);
+void SofMenu_Open (const char *name);
+void SofMenu_Point (float dx, float dy, qboolean down);
 void SCR_Forget (void);
 void M_AddToServerList (netadr_t adr, char *info);
 

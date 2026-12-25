@@ -109,6 +109,7 @@ typedef struct
 #define	QUAD_LIT		2			/* as light as where it is */
 #define	QUAD_NODEPTH	4			/* over everything */
 #define	QUAD_ALIKE		8			/* lit as the one before it is */
+#define	QUAD_PART		16			/* not all of the picture: part says what */
 
 typedef struct
 {
@@ -116,6 +117,7 @@ typedef struct
 	float	xyz[4][3];
 	byte	rgba[4];
 	int		flags;
+	float	part[4];		/* s and t of its first corner, and of the third */
 } scenequad_t;
 
 typedef struct

@@ -1722,6 +1722,11 @@ PutClientInServer(edict_t *ent)
 	memset(client, 0, sizeof(*client));
 	client->pers = saved;
 
+	if (sof_active)
+	{
+		SF_Outfit(client);
+	}
+
 	if (client->pers.health <= 0)
 	{
 		InitClientPersistant(client);
