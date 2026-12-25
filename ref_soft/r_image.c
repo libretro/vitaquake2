@@ -110,6 +110,7 @@ static image_t *SWR_LoadPic (char *name, byte *pic, int width, int height, image
 	if (strlen(name) >= sizeof(image->name))
 		ri.Sys_Error (ERR_DROP, "Draw_LoadPic: \"%s\" is too long", name);
 	strcpy (image->name, name);
+	image->stands = 0;
 	image->registration_sequence = refsoft_registration_sequence;
 
 	image->width = width;
@@ -168,6 +169,7 @@ image_t *R_LoadWal (char *name)
 
 	image = R_FindFreeImage ();
 	strcpy (image->name, name);
+	image->stands = 0;
 	image->width = LittleLong (mt->width);
 	image->height = LittleLong (mt->height);
 	image->type = it_wall;
@@ -252,6 +254,7 @@ static image_t *R_LoadM8 (char *name, imagetype_t type)
 
 	image = R_FindFreeImage ();
 	strcpy (image->name, name);
+	image->stands = 0;
 	image->width = (int)w;
 	image->height = (int)h;
 	image->type = type;
@@ -408,6 +411,7 @@ static image_t *R_LoadM32 (char *name, imagetype_t type)
 	}
 
 	image = R_FindFreeImage ();
+	image->stands = 0;
 	strncpy (image->name, name, sizeof(image->name) - 1);
 	image->name[sizeof(image->name) - 1] = 0;
 	image->width = width;
@@ -460,7 +464,7 @@ static image_t	*R_FindImageLoad (char *name, imagetype_t type)
 	// look for it
 	for (i=0, image=r_images ; i<numr_images ; i++,image++)
 	{
-		if (!strcmp(name, image->name))
+		if (R_ImageAskedAs(name, len, image->name, image->stands))
 		{
 			image->registration_sequence = refsoft_registration_sequence;
 			return image;
@@ -491,6 +495,7 @@ static image_t	*R_FindImageLoad (char *name, imagetype_t type)
 		}
 		if (!image)
 			return NULL;
+		image->stands = R_ImageStands (name, image->name);
 	}
 	else if (!strcmp(name+len-4, ".pcx"))
 	{
@@ -521,7 +526,9 @@ static image_t	*R_FindImageLoad (char *name, imagetype_t type)
 				}
 			}
 		}
-		if (!image)
+		if (image)
+			image->stands = R_ImageStands (name, image->name);
+		else
 			image = R_LoadWal (name);
 	}
 	else if (!strcmp(name+len-3, ".m8"))

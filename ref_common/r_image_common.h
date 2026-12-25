@@ -39,6 +39,13 @@ unsigned R_FlexNodes (const char *name);
 qboolean R_FlexFileName (const char *name, char *out);
 void R_SpriteImageName (char *name);
 
+/* An image that is there as another kind of file than it was asked for as (a
+ * .wal that is an .m32, a .pcx that is a .tga) is known by both names: what
+ * it is to keep of the first, and whether a name (of so many letters) is one
+ * of its two. */
+char R_ImageStands (const char *asked, const char *name);
+qboolean R_ImageAskedAs (const char *asked, int len, const char *name, char stands);
+
 /* Names an image was looked for under and not found, so that asking again
  * (the HUD asks every frame) does not go back to the file system.
  * Forgotten when a map is registered, and when the list is full. */

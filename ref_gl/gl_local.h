@@ -80,6 +80,7 @@ typedef struct image_s
 	int		width, height;				// source image
 	int		upload_width, upload_height;	// after power of two and picmip
 	int		registration_sequence;		// 0 = free
+	char	stands;						/* it was asked for as another kind of file: that kind's last letter */
 	struct msurface_s	*texturechain;	// for sort-by-texture world drawing
 	int		texnum;						// gl texture binding
 	float	sl, tl, sh, th;				// 0,0 - 1,1 unless part of the scrap

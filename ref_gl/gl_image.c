@@ -806,6 +806,7 @@ image_t *GL_LoadPic (char *name, byte *pic, int width, int height, imagetype_t t
 	if (strlen(name) >= sizeof(image->name))
 		ri.Sys_Error (ERR_DROP, "Draw_LoadPic: \"%s\" is too long", name);
 	strcpy (image->name, name);
+	image->stands = 0;
 	image->registration_sequence = refgl_registration_sequence;
 
 	image->width = width;
@@ -909,7 +910,7 @@ static image_t	*GL_FindImageLoad (char *name, imagetype_t type, bool force)
       /* look for it */
       for (i=0, image=gltextures ; i<numgltextures ; i++,image++)
       {
-         if (!strcmp(name, image->name))
+         if (R_ImageAskedAs(name, len, image->name, image->stands))
          {
             image->registration_sequence = refgl_registration_sequence;
             return image;
@@ -943,14 +944,19 @@ static image_t	*GL_FindImageLoad (char *name, imagetype_t type, bool force)
       s[len-3]='t'; s[len-2]='g'; s[len-1]='a';
       image = GL_FindImageLoad(s,type,false);
       if (image) 
+      {
+         image->stands = R_ImageStands(name, image->name);
          return image;
+      }
       strncpy (s, name, sizeof(s) - 1);
       s[sizeof(s) - 1] = '\0';
       s[len-3]='j'; s[len-2]='p'; s[len-1]='g';
       image = GL_FindImageLoad(s,type,false);
       if (image)
+      {
+         image->stands = R_ImageStands(name, image->name);
          return image;
-      image = NULL;
+      }
       if (ri.FS_LoadFile (name, NULL) < 0)
       {
          /* (Heretic II's walls, skins and pictures: the name with .m8 or
@@ -966,7 +972,10 @@ static image_t	*GL_FindImageLoad (char *name, imagetype_t type, bool force)
          }
       }
       if (image)
+      {
+         image->stands = R_ImageStands(name, image->name);
          return image;
+      }
       if (!strcmp(name+len-4, ".pcx")) {
          LoadPCX (name, &pic, &palette, &width, &height);
          if (!pic)

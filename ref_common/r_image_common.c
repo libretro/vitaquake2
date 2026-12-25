@@ -515,6 +515,23 @@ static struct
 } other_pics[OTHER_PICS];
 static int  other_pic_count;
 
+char R_ImageStands (const char *asked, const char *name)
+{
+	int len = (int)strlen(asked);
+
+	/* (not what is shown for a picture that is broken) */
+	return (len > 4 && !strncmp(asked, name, len - 3)) ? asked[len - 1] : 0;
+}
+
+qboolean R_ImageAskedAs (const char *asked, int len, const char *name, char stands)
+{
+	if (!stands || asked[len - 1] != stands)
+		return !strcmp(asked, name);
+	/* (.pcx and .wal are the two that others stand for) */
+	return !strncmp(asked, name, len - 3) && (!strcmp(asked + len - 3, "pcx") || !strcmp(asked + len - 3, "wal"))
+		&& !strchr(name + len - 3, '/') && !strchr(name + len - 3, '.');
+}
+
 qboolean R_ImageKnownMissing (const char *name)
 {
 	int i;

@@ -67,6 +67,7 @@ typedef struct image_s
 	int             width, height;
 	qboolean        transparent;    // true if any 255 pixels in image
 	int             registration_sequence;  // 0 = free
+	char	stands;						/* it was asked for as another kind of file: that kind's last letter */
 	byte		*pixels[4];				// mip levels
 	unsigned	*rgb;					/* a wall that has colours of its own: they,
 										 * as pixels[0] and on is laid out */
