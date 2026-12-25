@@ -1169,6 +1169,9 @@ void CL_AddPacketEntities (frame_t *frame)
 			ent.alpha = 0;
 			//PGM
 		}
+		/* (of Soldier of Fortune's these are an effect: cl_eft.c) */
+		if (cl.sof)
+			continue;
 		if (s1->modelindex3)
 		{
 			/* (...and what he wears) */
@@ -1348,12 +1351,16 @@ extern cvar_t *hand;
 CL_AddViewWeapon
 ==============
 */
+entity_t	cl_held;
+
 void CL_AddViewWeapon (player_state_t *ps, player_state_t *ops)
 {
 	entity_t	gun;		// view model
 	int			i;
 	vec3_t	anglemove, anglemove2; // RIOT - Centered gun
 	
+	cl_held.model = NULL;
+
 	// allow the gun to be completely removed
 	if (!cl_gun->value)
 		return;
@@ -1412,6 +1419,7 @@ void CL_AddViewWeapon (player_state_t *ps, player_state_t *ops)
 	VectorCopy (gun.origin, gun.oldorigin);	// don't lerp at all
 	/* (after every packet entity's key) */
 	gun.key = MAX_EDICTS + 2;
+	cl_held = gun;
 	V_AddEntity (&gun);
 }
 

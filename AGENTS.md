@@ -634,3 +634,9 @@ go a sixtieth of a second at a time, whatever the picture's rate, in room set
 aside with the level. A particle is a quad of the scene (`scenequad_t` in
 `client/ref.h`, `V_AddQuad`): `R_DrawQuads` in `gl_rmain.c`, `r_quad.c` in
 software, where it is mixed in 16 bits and not through the palette.
+A shot is one message (`SF_Impact`): what the surface is made of, which is in
+its flags from bit 24 on, and the client has the hole, the sound and the dust
+of each (`fx_materials`). What the weapon in the hand shows is in its model
+(`effect NAME WHERE`), and is told as which event of which sequence
+(`TE_SF_HELD`); where a part of a model is `GhoulKit_Bolt` knows, and that is
+where a person's shot is seen too.

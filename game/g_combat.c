@@ -679,9 +679,16 @@ T_Damage(edict_t *targ, edict_t *inflictor, edict_t *attacker,
 	{
 		if ((targ->svflags & SVF_MONSTER) || (client))
 		{
-			SpawnDamage(TE_BLOOD, point, normal);
+			if (sof_active)
+			{
+				SF_Bleed(targ, point, dir);
+			}
+			else
+			{
+				SpawnDamage(TE_BLOOD, point, normal);
+			}
 		}
-		else
+		else if (!sof_active) /* (what shoots says what it hits) */
 		{
 			SpawnDamage(te_sparks, point, normal);
 		}

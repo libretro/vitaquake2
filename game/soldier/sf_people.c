@@ -17,6 +17,8 @@ int GhoulKit_Sequence(const char *name, const char *sequence, int *first,
 		int *count, float *ms);
 qboolean GhoulKit_SequenceAt(const char *name, int sequence, int *first,
 		int *count, float *ms);
+qboolean GhoulKit_Bolt(const char *name, const char *held, const char *bolt,
+		int frame, float m[4][3]);
 qboolean GhoulKit_Event(const char *name, int sequence, int n, float *ms,
 		const char **type, const char **what);
 qboolean GhoulKit_Step(const char *name, int frame, float *step);
@@ -38,23 +40,35 @@ typedef struct
 	float spread, delay, range;
 	int burst; /* so often is its sequence played, at most */
 	const char *noise;
+	const char *flash; /* his shot, as others see it: weapons/othermz */
+	const char *held; /* ghoul/enemy/bolt */
 } sf_arm_t;
 
 enum { W_NONE, W_PISTOL1, W_PISTOL2, W_MPISTOL, W_ASSAULT, W_SNIPER, W_SLUGGER, W_SHOTGUN, W_MGUN, W_ROCKET, W_MPG, W_FLAME };
 
 static const sf_arm_t sf_arms[] = {
-	{ NULL, ARMS_NONE, 0, 0, 0, 0, 0, 0, NULL },
-	{ "item_weapon_pistol1", ARMS_PISTOL, 18, 45, 0.1f, 0.8f, 1000, 3, "weapons/gpistol/fire.wav" },
-	{ "item_weapon_pistol2", ARMS_PISTOL, 9, 120, 0.1f, 1.5f, 1000, 1, "weapons/dpistol/fire.wav" },
-	{ "item_weapon_machinepistol", ARMS_AUTO, 33, 40, 0.3f, 0.6f, 900, 1, "weapons/ipistol/fire.wav" },
-	{ "item_weapon_assault_rifle", ARMS_RIFLE, 40, 45, 0.25f, 0.5f, 1200, 4, "weapons/assault/fire.wav" },
-	{ "item_weapon_sniper_rifle", ARMS_SNIPER, 6, 80, 0.02f, 2.5f, 3000, 1, "weapons/sniper/fire.wav" },
-	{ "item_weapon_autoshotgun", ARMS_SHOTGUN, 10, 80, 0.1f, 1, 900, 1, "weapons/autoshot/fire.wav" },
-	{ "item_weapon_shotgun", ARMS_SHOTGUN, 8, 40, 0.1f, 2, 600, 1, "weapons/shotgun/fire.wav" },
-	{ "item_weapon_machinegun", ARMS_RIFLE, 30, 100, 0.2f, 1, 1200, 3, "weapons/mgun/fire.wav" },
-	{ "item_weapon_rocketlauncher", ARMS_LAUNCHER, 4, 60, 0.02f, 4, 1600, 1, "weapons/rocket/fire.wav" },
-	{ NULL, ARMS_SHOTGUN, 100, 100, 0.02f, 5, 900, 1, "weapons/mpg/altfire.wav" },
-	{ NULL, ARMS_RIFLE, 100, 15, 0.1f, 0.2f, 260, 4, "weapons/flamegun/fire.wav" }
+	{ NULL, ARMS_NONE, 0, 0, 0, 0, 0, 0, NULL, NULL, NULL },
+	{ "item_weapon_pistol1", ARMS_PISTOL, 18, 45, 0.1f, 0.8f, 1000, 3, "weapons/gpistol/fire.wav",
+		"weapons/othermz/pistol1", "ghoul/enemy/bolt/w_pistol1.ghb" },
+	{ "item_weapon_pistol2", ARMS_PISTOL, 9, 120, 0.1f, 1.5f, 1000, 1, "weapons/dpistol/fire.wav",
+		"weapons/othermz/pistol2", "ghoul/enemy/bolt/w_pistol2.ghb" },
+	{ "item_weapon_machinepistol", ARMS_AUTO, 33, 40, 0.3f, 0.6f, 900, 1, "weapons/ipistol/fire.wav",
+		"weapons/othermz/machinepistol", "ghoul/enemy/bolt/w_machinepistol.ghb" },
+	{ "item_weapon_assault_rifle", ARMS_RIFLE, 40, 45, 0.25f, 0.5f, 1200, 4, "weapons/assault/fire.wav",
+		"weapons/othermz/assaultrifle", "ghoul/enemy/bolt/w_assault_rifle.ghb" },
+	{ "item_weapon_sniper_rifle", ARMS_SNIPER, 6, 80, 0.02f, 2.5f, 3000, 1, "weapons/sniper/fire.wav",
+		"weapons/othermz/sniperenemy", "ghoul/enemy/bolt/w_sniperrifle.ghb" },
+	{ "item_weapon_autoshotgun", ARMS_SHOTGUN, 10, 80, 0.1f, 1, 900, 1, "weapons/autoshot/fire.wav",
+		"weapons/othermz/autoshot", "ghoul/enemy/bolt/w_autoshotgun.ghb" },
+	{ "item_weapon_shotgun", ARMS_SHOTGUN, 8, 40, 0.1f, 2, 600, 1, "weapons/shotgun/fire.wav",
+		"weapons/othermz/shotgun", "ghoul/enemy/bolt/w_shotgun.ghb" },
+	{ "item_weapon_machinegun", ARMS_RIFLE, 30, 100, 0.2f, 1, 1200, 3, "weapons/mgun/fire.wav",
+		"weapons/othermz/machinegun", "ghoul/enemy/bolt/w_machinegun.ghb" },
+	{ "item_weapon_rocketlauncher", ARMS_LAUNCHER, 4, 60, 0.02f, 4, 1600, 1, "weapons/rocket/fire.wav",
+		"weapons/othermz/rocket", "ghoul/enemy/bolt/w_rocket.ghb" },
+	{ NULL, ARMS_SHOTGUN, 100, 100, 0.02f, 5, 900, 1, "weapons/mpg/altfire.wav",
+		"weapons/othermz/mpgbeam1", "ghoul/enemy/bolt/w_mpg.ghb" },
+	{ NULL, ARMS_RIFLE, 100, 15, 0.1f, 0.2f, 260, 4, "weapons/flamegun/fire.wav", NULL, NULL }
 };
 
 /* what they do with each kind, the first there is */
@@ -818,13 +832,7 @@ SF_Bullet(edict_t *self, vec3_t start, vec3_t aim, int damage, int kick,
 
 		if ((tr.fraction < 1.0) && (tr.contents & MASK_WATER))
 		{
-			gi.WriteByte(svc_temp_entity);
-			gi.WriteByte(TE_SPLASH);
-			gi.WriteByte(8);
-			gi.WritePosition(tr.endpos);
-			gi.WriteDir(tr.plane.normal);
-			gi.WriteByte((tr.contents & CONTENTS_WATER) ? SPLASH_BLUE_WATER : SPLASH_LAVA);
-			gi.multicast(tr.endpos, MULTICAST_PVS);
+			SF_Impact(&tr, dir, damage);
 		}
 	}
 
@@ -881,16 +889,17 @@ SF_Bullet(edict_t *self, vec3_t start, vec3_t aim, int damage, int kick,
 			take = take < 1 ? 1 : take;
 		}
 
+		if (!tr.ent->client && !(tr.ent->svflags & SVF_MONSTER))
+		{
+			SF_Impact(&tr, dir, damage);
+		}
+
 		VectorCopy(tr.plane.normal, v);
 		T_Damage(tr.ent, self, self, dir, tr.endpos, v, take, kick, DAMAGE_BULLET, mod);
 		return;
 	}
 
-	gi.WriteByte(svc_temp_entity);
-	gi.WriteByte(TE_GUNSHOT);
-	gi.WritePosition(tr.endpos);
-	gi.WriteDir(tr.plane.normal);
-	gi.multicast(tr.endpos, MULTICAST_PVS);
+	SF_Impact(&tr, dir, damage);
 }
 
 /* is one of the words in a name */
@@ -949,11 +958,7 @@ SF_ShotPerson(edict_t *self, edict_t *who, const char *part, int damage,
 		if (damage <= P_ARMOR(who))
 		{
 			P_ARMOR(who) -= damage;
-			gi.WriteByte(svc_temp_entity);
-			gi.WriteByte(TE_BULLET_SPARKS);
-			gi.WritePosition(point);
-			gi.WriteDir(normal);
-			gi.multicast(point, MULTICAST_PVS);
+			SF_Effect(SF_EffectIndex("armorhit"), point, normal, NULL);
 			gi.sound(who, CHAN_BODY, gi.soundindex("impact/armor/hit.wav"), 0.6f, ATTN_NORM, 0);
 			M_ReactToDamage(who, self);
 			return;
@@ -985,6 +990,34 @@ SF_ShotPerson(edict_t *self, edict_t *who, const char *part, int damage,
 	}
 }
 
+/* his shot is seen where the end of his weapon is, and heard with that */
+static void
+SF_Flash(edict_t *self, vec3_t start, vec3_t dir)
+{
+	const sf_arm_t *arm = SF_Arm(self);
+	int effect = arm->flash ? SF_EffectIndex(arm->flash) : 0;
+	vec3_t forward, right, up, at;
+	float m[4][3];
+
+	if (!effect)
+	{
+		gi.sound(self, CHAN_WEAPON, gi.soundindex((char *)arm->noise), 1, ATTN_NORM, 0);
+		return;
+	}
+
+	VectorCopy(start, at);
+
+	if (GhoulKit_Bolt(self->model, arm->held, "FLASH", self->s.frame, m))
+	{
+		AngleVectors(self->s.angles, forward, right, up);
+		VectorMA(self->s.origin, m[3][0], forward, at);
+		VectorMA(at, -m[3][1], right, at);
+		VectorMA(at, m[3][2], up, at);
+	}
+
+	SF_Effect(effect, at, dir, NULL);
+}
+
 /* one shot of his, towards somewhere */
 static void
 SF_ShootAt(edict_t *self, vec3_t start, vec3_t dir)
@@ -998,7 +1031,7 @@ SF_ShootAt(edict_t *self, vec3_t start, vec3_t dir)
 		return;
 	}
 
-	gi.sound(self, CHAN_WEAPON, gi.soundindex((char *)arm->noise), 1, ATTN_NORM, 0);
+	SF_Flash(self, start, dir);
 	SF_Noise(start);
 	SF_Danger((self->enemy && self->enemy->client) ? self->enemy : NULL);
 
@@ -1789,7 +1822,10 @@ SF_PersonThink(edict_t *self)
 
 			if (over)
 			{
+				vec3_t down = { 0, 0, -1 };
+
 				P_DOES(self) = DO_LIE;
+				SF_Effect(SF_EffectIndex("gore/bloodpool"), self->s.origin, down, NULL);
 			}
 
 			break;
@@ -2112,6 +2148,14 @@ SF_PrecachePerson(const sf_person_t *who, const char *model)
 	if (arm->noise)
 	{
 		gi.soundindex((char *)arm->noise);
+	}
+
+	if (arm->flash)
+	{
+		float m[4][3];
+
+		SF_EffectIndex(arm->flash);
+		GhoulKit_Bolt(model, arm->held, "FLASH", 0, m);
 	}
 
 	SF_PrecacheMove(model, moves_fire[arm->kind]);

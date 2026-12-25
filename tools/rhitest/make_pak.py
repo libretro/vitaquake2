@@ -1212,6 +1212,9 @@ def main():
             files['effects/rhitest/drop.eft'] = eft(('emit', white + '.m32', dict(
                 color=(255, 0, 0), size=2, fall=-300, how=0x8031, hit='rhitest/land', trail='rhitest/trail')))
             files['effects/rhitest/land.eft'] = eft(('emit', white, dict(color=(128, 0, 255), look=2)), ('mark', white, 14))
+            # (what a shot is seen as: a flash at the weapon, and a hole)
+            files['effects/rhitest/flash.eft'] = eft(('emit', white, dict(color=(255, 0, 128), size=1)))
+            files['textures/sprites/bhole2.m32'] = files['textures/sprites/white.m32']
             files['effects/rhitest/trail.eft'] = eft(('emit', white, dict(color=(0, 0, 255), size=1)))
         if mode != 'sofbare':
             crate = 'ghoul/objects/iraq/pottery/pottery'
@@ -1222,8 +1225,9 @@ def main():
             files['ghoul/objects/generic/chair_office/top.ghb'] = ghb('OFFICE', 14.0, [('DUMMY01', (0.0, 0.0, 0.0))])
             # (the pistol: its shot comes a frame into its sequence)
             gun = 'ghoul/weapon/inview/pistol1/pistol1'
-            files[gun + '.ghb'] = ghb('PISTOL1', 2.0, place=(-4.0, -12.0, -5.0), sequences=(
-                ('READY_A', ()), ('IDLE_A', ()), ('FIRE1_A', ((50.0, 'fire', ''),)),
+            files[gun + '.ghb'] = ghb('PISTOL1', 2.0, [('FLASH', (6.0, -24.0, 0.0))], place=(-4.0, -12.0, -5.0), sequences=(
+                ('READY_A', ()), ('IDLE_A', ()), ('FIRE1_A', ((50.0, 'fire', ''),) + (
+                    ((50.0, 'effect', 'rhitest/flash flash'),) if mode == 'sofeffect' else ())),
                 ('RELOAD_A', ((0.0, 'sound', '/weapons/gpistol/reloadout'),)), ('DONE_A', ()), ('DRYFIRE_1HAND', ())))
             files[gun + '.tga'] = tga(32, 32, lambda x, y: (200, 200, 60))
             files['sound/weapons/gpistol/fire.wav'] = wav(22050, 0.2, 90)

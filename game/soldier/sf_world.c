@@ -7,6 +7,7 @@
  * use button is for, doors that open away from who opens them. */
 
 #include "../header/local.h"
+#include "sf_effects.h"
 #include "sf_models.h"
 
 /* (st.item says what a thing is broken into: a number of the game's) */
@@ -216,6 +217,10 @@ SF_FireRocket(edict_t *self, vec3_t start, vec3_t dir, int damage)
 		if ((rocket->owner == self) && (rocket->s.modelindex != SF_HASMODEL))
 		{
 			SF_SetModel(rocket, "ghoul/weapon/projectiles/rocket/rocket.ghb");
+			rocket->s.effects = 0;
+			rocket->s.sound = gi.soundindex("weapons/rocket/flylp.wav");
+			rocket->s.modelindex3 = SF_EffectIndex(self->client ? "weapons/world/rockettrail_p" : "weapons/world/rockettrail2");
+			rocket->s.modelindex4 = SF_EFFECT_ENTITY;
 		}
 	}
 }

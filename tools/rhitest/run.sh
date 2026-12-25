@@ -716,6 +716,9 @@ linux() {
    python3 $T/make_pak.py "$WORK/sofeffect" sofeffect || fails=$((fails + 1))
    check "core in software: Soldier of Fortune's effects" env RHITEST_PICTURE="$WORK/eft_soft.rgba" "$WORK/host_soft" "$CORE" "$WORK/sofeffect/base/pak0.pak" 200 960x544 960 544
    effects "core in software" "$WORK/eft_soft.rgba"
+   check "core in software: ...of a shot" env RHITEST_PAD=120:13:400 RHITEST_PICTURE="$WORK/eft_shot.rgba" "$WORK/host_soft" "$CORE" "$WORK/sofeffect/base/pak0.pak" 400 960x544 960 544
+   check "core in software: ...a flash at the end of the weapon" colour "$WORK/eft_shot.rgba" 960 544 255 0 128 1500 1700
+   check "core in software: ...and holes in the wall" colour "$WORK/eft_shot.rgba" 960 544 96 96 96 100 1500
    for f in effects/rhitest/glow.eft effects/rhitest/drop.eft effects/rhitest/land.eft; do
       check "core in software: damaged $f is survived" damaged "$WORK/host_soft" $f 40 sofeffect base
    done
@@ -949,6 +952,7 @@ linux() {
       rm -rf "$WORK/sofscene/base/save"
       check "core in software: ...nor when a picture of theirs is up in a scene" env LD_PRELOAD="$WORK/alloc_count.so" "$WORK/host_soft" "$CORE" "$WORK/sofscene/base/pak0.pak" 400 960x544 960 544
       check "core in software: ...nor with effects that come and go" env LD_PRELOAD="$WORK/alloc_count.so" "$WORK/host_soft" "$CORE" "$WORK/sofeffect/base/pak0.pak" 120 320x240 320 240
+      check "core in software: ...nor as shots go into a wall" env RHITEST_PAD=120:13:300 LD_PRELOAD="$WORK/alloc_count.so" "$WORK/host_soft" "$CORE" "$WORK/sofeffect/base/pak0.pak" 400 320x240 320 240
       check "core in software: ...nor with their music, and seventy things in view" env LD_PRELOAD="$WORK/alloc_count.so" "$WORK/host_soft" "$CORE" "$WORK/sofsound/base/pak0.pak" 720 320x240 320 240
       rm -rf "$WORK/sofscene/base/save"
       check "core on Vulkan: ...nor there" env LD_PRELOAD="$WORK/alloc_count.so" "$WORK/host_vulkan" "$WORK/core_alloc.rgba" 400 plain "$CORE" "$WORK/sofscene/base/pak0.pak"

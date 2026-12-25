@@ -138,7 +138,22 @@ struct image_s *R_GhoulImage (const rghoul_t *r, int piece, int material, int fr
 	i += skin;
 	if (i < 0 || i >= r->count[material])
 		i = 0;
+	/* (some lists name pictures the game came without) */
+	if (!r->images[r->first[material] + i])
+		for (i=r->count[material]-1 ; i>0 && !r->images[r->first[material] + i] ; i--)
+			;
 	return r->images[r->first[material] + i];
+}
+
+/* as many times its size (0: once) */
+void R_GhoulScale (const rghoul_t *r, int piece, float scale)
+{
+	int		i;
+
+	if (scale <= 0 || scale == 1)
+		return;
+	for (i=0 ; i<r->kit.pieces[piece].g->numcorners ; i++)
+		VectorScale (r_ghoulxyz[i], scale, r_ghoulxyz[i]);
 }
 
 float R_GhoulGunScale (float fov_y)

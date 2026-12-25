@@ -350,8 +350,8 @@ static qboolean R_CullAliasModel( vec3_t bbox[8], entity_t *e )
 	{
 		const rghoul_t	*r = (rghoul_t *)currentmodel->extradata;
 
-		VectorCopy (r->mins, mins);
-		VectorCopy (r->maxs, maxs);
+		VectorScale (r->mins, e->scale > 0 ? e->scale : 1, mins);
+		VectorScale (r->maxs, e->scale > 0 ? e->scale : 1, maxs);
 		goto boxed;
 	}
 
@@ -503,6 +503,7 @@ static void GL_DrawGhoul (const rghoul_t *r, int piece, float backlerp)
 	viewer[1] = -DotProduct (delta, vectors[1]);
 	viewer[2] = DotProduct (delta, vectors[2]);
 	frame = R_GhoulPose (r, piece, currententity->frame, currententity->oldframe, backlerp, viewer);
+	R_GhoulScale (r, piece, currententity->scale);
 	VectorSubtract (currententity->oldorigin, currententity->origin, delta);
 	move[0] = DotProduct (delta, vectors[0]) * backlerp;
 	move[1] = -DotProduct (delta, vectors[1]) * backlerp;

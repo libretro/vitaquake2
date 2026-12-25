@@ -48,6 +48,7 @@ SF_Spawn(edict_t *ent)
 	{
 		SF_ClearScripts();
 		SF_ClearEffects();
+		SF_PrecacheEffects();
 		SF_LevelSounds(st.musicset, st.startmusic);
 		SF_LevelScript(st.script);
 		ent->style = st.noweapons ? SF_UNARMED : 0;

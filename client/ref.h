@@ -81,7 +81,7 @@ typedef struct entity_s
 	*/
 	int		key;
 
-	float	scale;					// of a sprite: 0 is 1, its own size
+	float	scale;					// of a sprite, or a model of Soldier of Fortune's: 0 is 1, its own size
 } entity_t;
 
 #define ENTITY_FLAGS  68

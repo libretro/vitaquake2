@@ -70,8 +70,8 @@ qboolean GhoulKit_Open (ghoulkit_t *k, const char *name)
 	k->pieces[0].host = k->pieces[0].own = k->ground = -1;
 	for (i=0 ; i<GHOUL_PIECES ; i++)
 		k->pieces[i].scale = 1;
-	/* (people, and what is held before one, look along -y) */
-	k->turned = !Q_strncasecmp ((char *)name, "ghoul/weapon/", 13) || !Q_strncasecmp ((char *)name, "ghoul/enemy/", 12);
+	/* (people, and what is held, look along -y; a rocket does not) */
+	k->turned = (!Q_strncasecmp ((char *)name, "ghoul/weapon/", 13) && Q_strncasecmp ((char *)name, "ghoul/weapon/projectiles/", 25)) || !Q_strncasecmp ((char *)name, "ghoul/enemy/", 12);
 	k->scale = Q_strncasecmp ((char *)name, "ghoul/weapon/inview/", 20) ? 1.0f : 4.0f;
 	if (!colon)
 	{
@@ -299,6 +299,67 @@ qboolean GhoulKit_Step (const char *name, int frame, float *step)
 		return true;
 	}
 	return false;
+}
+
+/*
+=================
+GhoulKit_Bolt
+
+Where a node of a model is, in the space of who or what has the model: three
+axes and a place. With "held", a node of that model, in his right hand.
+=================
+*/
+qboolean GhoulKit_Bolt (const char *name, const char *held, const char *bolt, int frame, float m[4][3])
+{
+	static ghoulkit_t	k;
+	const ghoul_t		*g;
+	float				place[4][3], at[4][3];
+	int					piece = held ? 1 : 0, node, i, j;
+	qboolean			moved;
+
+	if (IsPerson (name))
+	{
+		memset (&k, 0, sizeof(k));
+		k.pieces[0].g = GhoulKit_PersonBody (name);
+		k.pieces[0].host = k.pieces[0].own = -1;
+		k.turned = true;
+		if (!k.pieces[0].g)
+			return false;
+		k.ground = Ghoul_FindNode (k.pieces[0].g, "QUAKE_GROUND");
+	}
+	else if (!GhoulKit_Open (&k, name))
+		return false;
+	if (frame < 0 || frame >= k.pieces[0].g->numframes)
+		return false;
+	if (held)
+	{
+		g = Ghoul_Load (held);
+		if (!g)
+			return false;
+		k.pieces[1].g = (ghoul_t *)g;
+		k.pieces[1].scale = 1;
+		k.pieces[1].host = Ghoul_FindNode (k.pieces[0].g, "WBOLT_HAND_R");
+		k.pieces[1].own = Ghoul_FindNode (g, "TO_WBOLT_HAND_R");
+		if (k.pieces[1].own < 0)
+			k.pieces[1].own = Ghoul_FindNode (g, "_TO_WBOLT_HAND_R");
+		if (k.pieces[1].host < 0 || k.pieces[1].own < 0)
+			return false;
+	}
+	g = k.pieces[piece].g;
+	node = Ghoul_FindNode (g, bolt);
+	if (node < 0)
+		return false;
+	Ghoul_NodeMatrix (g, &g->nodes[node], held ? 0 : frame, at);
+	moved = GhoulKit_Place (&k, piece, frame, place);
+	if (!moved)
+	{
+		memcpy (m, at, sizeof(at));
+		return true;
+	}
+	for (i=0 ; i<4 ; i++)
+		for (j=0 ; j<3 ; j++)
+			m[i][j] = at[i][0]*place[0][j] + at[i][1]*place[1][j] + at[i][2]*place[2][j] + (i == 3 ? place[3][j] : 0);
+	return true;
 }
 
 /*

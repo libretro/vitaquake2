@@ -9,6 +9,7 @@
  * its sequences, and what a shot is. */
 
 #include "../header/local.h"
+#include "sf_effects.h"
 
 /* qcommon/ghoulkit.c */
 int GhoulKit_Sequence(const char *name, const char *sequence, int *first,
@@ -109,6 +110,41 @@ SF_FillClip(gclient_t *client, const gitem_t *item)
 	}
 }
 
+/* (an effect as a model has it: its name, and where on it) */
+static void
+SF_EventEffect(const char *what)
+{
+	char name[MAX_QPATH];
+	int n;
+
+	for (n = 0; what[n] && (what[n] != ' ') && (n < (int)sizeof(name) - 1); n++)
+	{
+		name[n] = what[n];
+	}
+
+	name[n] = 0;
+	SF_EffectIndex(name);
+}
+
+/* is there a flash in what it does to fire, with the sound of the shot */
+static qboolean
+SF_Flashes(const sf_weapon_t *weapon)
+{
+	const char *type, *what;
+	float ms;
+	int first, count, n, seq = GhoulKit_Sequence(SF_WeaponModel(weapon), weapon->fire, &first, &count, &ms);
+
+	for (n = 0; seq >= 0 && GhoulKit_Event(SF_WeaponModel(weapon), seq, n, &ms, &type, &what); n++)
+	{
+		if (!strcmp(type, "effect") && !strstr(what, "/shell") && !strstr(what, "/exhaust"))
+		{
+			return true;
+		}
+	}
+
+	return false;
+}
+
 void
 SF_PrecacheWeapon(const gitem_t *item)
 {
@@ -147,6 +183,10 @@ SF_PrecacheWeapon(const gitem_t *item)
 			if (!strcmp(type, "sound"))
 			{
 				SF_EventSound(NULL, what);
+			}
+			else if (!strcmp(type, "effect"))
+			{
+				SF_EventEffect(what);
 			}
 		}
 	}
@@ -248,18 +288,16 @@ SF_Slash(edict_t *ent, const sf_weapon_t *weapon, vec3_t start, vec3_t forward)
 		return;
 	}
 
+	if (!tr.ent->client && !(tr.ent->svflags & SVF_MONSTER))
+	{
+		SF_Impact(&tr, forward, weapon->damage);
+	}
+
 	if (tr.ent->takedamage)
 	{
 		T_Damage(tr.ent, ent, ent, forward, tr.endpos, tr.plane.normal,
 				weapon->damage, 0, 0, MOD_BLASTER);
-		return;
 	}
-
-	gi.WriteByte(svc_temp_entity);
-	gi.WriteByte(TE_GUNSHOT);
-	gi.WritePosition(tr.endpos);
-	gi.WriteDir(tr.plane.normal);
-	gi.multicast(tr.endpos, MULTICAST_PVS);
 }
 
 static void
@@ -307,7 +345,8 @@ SF_Fire(edict_t *ent, const sf_weapon_t *weapon)
 
 	client->kick_angles[0] = -weapon->kick;
 
-	if (weapon->noise)
+	/* (who sees the flash hears the shot with it) */
+	if (weapon->noise && ((maxclients->value > 1) || !SF_Flashes(weapon)))
 	{
 		gi.sound(ent, CHAN_WEAPON, gi.soundindex((char *)weapon->noise), 1, ATTN_NORM, 0);
 	}
@@ -488,6 +527,15 @@ SF_WeaponThink(edict_t *ent)
 		if (!strcmp(type, "sound"))
 		{
 			SF_EventSound(ent, what);
+		}
+		else if (!strcmp(type, "effect"))
+		{
+			gi.WriteByte(svc_temp_entity);
+			gi.WriteByte(TE_SF_HELD);
+			gi.WriteByte(client->ps.gunindex);
+			gi.WriteShort(seq);
+			gi.WriteByte(n);
+			gi.unicast(ent, false);
 		}
 		else if (!strcmp(type, "fire") && (client->weaponstate == WEAPON_FIRING))
 		{

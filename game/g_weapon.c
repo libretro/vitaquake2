@@ -790,7 +790,7 @@ rocket_touch(edict_t *ent, edict_t *other, cplane_t *plane, csurface_t *surf)
 	else
 	{
 		/* don't throw any debris in net games */
-		if (!deathmatch->value && !coop->value)
+		if (!deathmatch->value && !coop->value && !sof_active)
 		{
 			if ((surf) && !(surf->flags &
 				  (SURF_WARP | SURF_TRANS33 | SURF_TRANS66 | SURF_FLOWING)))
@@ -808,6 +808,13 @@ rocket_touch(edict_t *ent, edict_t *other, cplane_t *plane, csurface_t *surf)
 
 	T_RadiusDamage(ent, ent->owner, ent->radius_dmg, other, ent->dmg_radius,
 			MOD_R_SPLASH);
+
+	if (sof_active)
+	{
+		SF_Burst(ent, plane);
+		G_FreeEdict(ent);
+		return;
+	}
 
 	gi.WriteByte(svc_temp_entity);
 

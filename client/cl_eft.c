@@ -20,6 +20,11 @@
 
 #include "client.h"
 #include "../game/soldier/sf_effects.h"
+#include "../game/soldier/sf_models.h"
+
+/* qcommon/ghoulkit.c */
+qboolean GhoulKit_Bolt (const char *name, const char *held, const char *bolt, int frame, float m[4][3]);
+qboolean GhoulKit_Event (const char *name, int sequence, int n, float *ms, const char **type, const char **what);
 
 extern void vectoangles2 (vec3_t value1, vec3_t angles);
 
@@ -69,6 +74,14 @@ enum { PART_EMITTER, PART_SOUND, PART_LIGHT, PART_MARK, PART_VIEW };
 
 enum { LOOK_SPRITE, LOOK_LINE, LOOK_FLAT, LOOK_MODEL, LOOK_DEBRIS };
 
+enum { PUFF_SMOKE, PUFF_DIRT, PUFF_POWDER, PUFFS };
+enum { HOLE_NONE, HOLE_STONE, HOLE_METAL, HOLE_WOOD, HOLE_GLASS, HOLES };
+enum { HIT_NONE, HIT_STONE, HIT_METAL, HIT_METAL2, HIT_METAL3, HIT_WATER, HIT_WOOD, HIT_GRASS, HIT_GRAVEL,
+	HIT_SAND, HIT_SNOW, HIT_GLASS, HITS };
+enum { DOES_CHIP, DOES_DUST, DOES_FLESH, DOES_GLASS, DOES_SPARK, DOES_SPLASH, DOES_GREEN, DOES_ORANGE,
+	DOES_BROWN, DOES_RED, DOES_BLACK, DOES_WATER, DOES_OIL, DOES_CHEMICAL, DOES_COMPUTER, DOES_PANEL,
+	DOES_STEAM, DOES };
+
 typedef struct { float lo, hi; } range_t;
 
 typedef struct
@@ -116,6 +129,8 @@ typedef struct
 	int		entity;				/* it goes along with, or 0 */
 	int		particle;			/* the same, and one */
 	unsigned	birth;			/* of that particle */
+	int			held;				/* the weapon in the hand it is at, or 0 */
+	char		bolt[16];			/* ...and what of it */
 	qboolean	loose;			/* what it went along with is gone */
 	double	start;
 	vec3_t	origin, axis[3], to;
@@ -148,6 +163,7 @@ typedef struct
 	vec3_t	origin, up, right;
 	double	born;
 	float	size, grown, accel, growth;
+	byte	rgba[4];
 } fxmark_t;
 
 /* (all of it a level's, of a game that has effects) */
@@ -161,6 +177,12 @@ typedef struct
 	int		freebit;			/* and one */
 	unsigned	births;
 	fxmark_t	marks[FX_MARKS];
+	/* what shots do */
+	fxpart_t	puffs[PUFFS];
+	int			does[DOES], dust;	/* effects */
+	struct image_s	*holes[HOLES], *blood[3];
+	struct sfx_s	*hits[HITS];
+	double		quiet[DOES], heard;	/* until then it does not again */
 	int		nextmark;
 	double	now;
 	/* an entity's: which effect it had, and when it is begun again */
@@ -170,12 +192,80 @@ typedef struct
 
 static fxstate_t	*fx;
 
+/* what a wall is made of: the color of its dust, what a hole in it looks
+ * like, how it sounds, and what comes of it besides */
+typedef struct
+{
+	byte	r, g, b;
+	byte	hole, hit, does;
+} fxmaterial_t;
+
+static const fxmaterial_t	fx_materials[IMPACT_MATERIALS] = {
+	{ 96, 96, 96, HOLE_STONE, HIT_STONE, DOES_CHIP },
+	{ 250, 250, 250, HOLE_METAL, HIT_METAL, DOES_SPARK },
+	{ 180, 140, 100, HOLE_STONE, HIT_SAND, DOES_DUST },
+	{ 200, 200, 200, HOLE_STONE, HIT_SAND, DOES_DUST },
+	{ 180, 130, 70, HOLE_STONE, HIT_SAND, DOES_DUST },
+	{ 120, 90, 20, HOLE_STONE, HIT_SAND, DOES_DUST },
+	{ 160, 160, 160, HOLE_STONE, HIT_GRAVEL, DOES_DUST },
+	{ 120, 90, 20, HOLE_STONE, HIT_GRAVEL, DOES_DUST },
+	{ 180, 140, 30, HOLE_STONE, HIT_GRAVEL, DOES_DUST },
+	{ 230, 230, 230, HOLE_STONE, HIT_SNOW, DOES_DUST },
+	{ 0, 200, 200, HOLE_NONE, HIT_WATER, DOES_SPLASH },
+	{ 0, 100, 50, HOLE_NONE, HIT_WATER, DOES_GREEN },
+	{ 190, 100, 40, HOLE_NONE, HIT_WATER, DOES_ORANGE },
+	{ 180, 140, 20, HOLE_NONE, HIT_WATER, DOES_BROWN },
+	{ 180, 140, 60, HOLE_WOOD, HIT_WOOD, DOES_CHIP },
+	{ 120, 90, 30, HOLE_WOOD, HIT_WOOD, DOES_CHIP },
+	{ 80, 80, 80, HOLE_WOOD, HIT_WOOD, DOES_CHIP },
+	{ 180, 180, 180, HOLE_STONE, HIT_STONE, DOES_CHIP },
+	{ 90, 90, 90, HOLE_STONE, HIT_STONE, DOES_CHIP },
+	{ 180, 140, 50, HOLE_STONE, HIT_STONE, DOES_CHIP },
+	{ 130, 90, 30, HOLE_STONE, HIT_STONE, DOES_CHIP },
+	{ 240, 240, 240, HOLE_STONE, HIT_STONE, DOES_CHIP },
+	{ 80, 140, 80, HOLE_STONE, HIT_STONE, DOES_CHIP },
+	{ 120, 20, 20, HOLE_STONE, HIT_STONE, DOES_CHIP },
+	{ 10, 10, 10, HOLE_STONE, HIT_STONE, DOES_CHIP },
+	{ 20, 120, 20, HOLE_STONE, HIT_GRASS, DOES_CHIP },
+	{ 120, 120, 20, HOLE_STONE, HIT_GRASS, DOES_CHIP },
+	{ 100, 25, 25, HOLE_NONE, HIT_WATER, DOES_RED },
+	{ 250, 250, 250, HOLE_METAL, HIT_METAL, DOES_SPARK },
+	{ 250, 250, 250, HOLE_METAL, HIT_METAL, DOES_WATER },
+	{ 250, 250, 250, HOLE_METAL, HIT_METAL, DOES_OIL },
+	{ 250, 250, 250, HOLE_METAL, HIT_METAL, DOES_CHEMICAL },
+	{ 250, 250, 250, HOLE_METAL, HIT_METAL, DOES_COMPUTER },
+	{ 180, 140, 50, HOLE_STONE, HIT_STONE, DOES_DUST },
+	{ 180, 180, 180, HOLE_STONE, HIT_STONE, DOES_DUST },
+	{ 105, 0, 0, HOLE_NONE, HIT_NONE, DOES_FLESH },
+	{ 23, 25, 25, HOLE_NONE, HIT_WATER, DOES_BLACK },
+	{ 250, 250, 250, HOLE_GLASS, HIT_GLASS, DOES_GLASS },
+	{ 250, 250, 250, HOLE_GLASS, HIT_GLASS, DOES_PANEL },
+	{ 250, 250, 250, HOLE_GLASS, HIT_METAL, DOES_SPARK },
+	{ 240, 240, 240, HOLE_WOOD, HIT_WOOD, DOES_CHIP },
+	{ 23, 25, 25, HOLE_STONE, HIT_WOOD, DOES_CHIP },
+	{ 250, 250, 250, HOLE_METAL, HIT_METAL, DOES_STEAM }
+};
+
+/* (NULL: no effect of a file's) */
+static const char	*fx_does[DOES] = {
+	NULL, NULL, NULL, NULL, "environ/wallspark", "environ/bulletsplash", "environ/splatgreen", "environ/splatorange",
+	"environ/splatbrown", "environ/splatred", "environ/splatblack", "environ/waterspurt", "environ/oilspurt",
+	"environ/chemspurt", "environ/metal_computer", "environ/glass_computer", "environ/metal_steam"
+};
+
 static int FX_Find (const char *name);
 static fx_t *FX_Start (int def, const vec3_t origin, const vec3_t forward);
 
 static float FX_Rand (range_t r)
 {
 	return r.lo + frand ()*(r.hi - r.lo);
+}
+
+static int FX_Pick (int of)
+{
+	int		n = (int)(frand ()*of);
+
+	return n < of ? n : of - 1;
 }
 
 /* --- the files --- */
@@ -520,6 +610,52 @@ void CL_FreeEffects (void)
 	fx = NULL;
 }
 
+/* what shots do, for any level */
+static void FX_RegisterHits (void)
+{
+	static const char	*puffs[PUFFS] = { "smoke2", "dirt", "powder" };
+	static const char	*holes[HOLES] = { "", "bhole2", "bhole_mtl", "bhole_wd", "bhole_glass3" };
+	static const char	*hits[HITS] = { "", "surfs/stone", "surfs/metal1", "surfs/metal2", "surfs/metal3", "surfs/water",
+		"surfs/wood", "surfs/grass", "surfs/gravel", "surfs/sand", "surfs/snow", "glassbreak/gbsmall" };
+	char	name[MAX_QPATH];
+	int		i;
+
+	for (i=0 ; i<PUFFS ; i++)
+	{
+		fxpart_t	*p = &fx->puffs[i];
+
+		Com_sprintf (name, sizeof(name), "textures/sprites/%s", puffs[i]);
+		p->image = FX_Image (name, false);
+		p->onhit = p->trail = -1;
+		p->trailevery = 1;
+	}
+	for (i=1 ; i<HOLES ; i++)
+	{
+		Com_sprintf (name, sizeof(name), "textures/sprites/%s", holes[i]);
+		fx->holes[i] = FX_Image (name, false);
+	}
+	for (i=0 ; i<3 ; i++)
+	{
+		Com_sprintf (name, sizeof(name), "textures/sprites/bldglob%d", 4 + i);
+		fx->blood[i] = FX_Image (name, false);
+	}
+	for (i=1 ; i<HITS ; i++)
+	{
+		Com_sprintf (name, sizeof(name), "impact/%s.wav", hits[i]);
+		fx->hits[i] = S_RegisterSound (name);
+	}
+	for (i=0 ; i<DOES ; i++)
+		fx->does[i] = fx_does[i] ? FX_Find (fx_does[i]) : -1;
+	/* (what the puffs of dust are kept in) */
+	if (fx->numdefs < FX_DEFS)
+	{
+		fx->dust = fx->numdefs;
+		strcpy (fx->defs[fx->numdefs].name, "?");
+		fx->defs[fx->numdefs].parts = (fxpart_t *)Z_Malloc (sizeof(fxpart_t));
+		fx->defs[fx->numdefs++].numparts = 1;
+	}
+}
+
 /* A level's are read: after its sounds and before its pictures are done. */
 void CL_RegisterEffects (void)
 {
@@ -538,6 +674,7 @@ void CL_RegisterEffects (void)
 		name = cl.configstrings[CS_EFFECTS + i];
 		fx->slots[i] = (short)((i && name[0]) ? FX_Find (name) : -1);
 	}
+	FX_RegisterHits ();
 }
 
 /* --- what is seen --- */
@@ -629,13 +766,55 @@ static trace_t FX_Trace (const vec3_t from, const vec3_t to, const vec3_t mins, 
 	return CM_BoxTrace (a, b, c, d, 0, MASK_SOLID);
 }
 
+/* a mark on what is there: NULL, there is no picture of it */
+static fxmark_t *FX_Mark (struct image_s *image, vec3_t at, vec3_t normal, float size, float grown)
+{
+	fxmark_t	*m;
+	vec3_t		edge, in;
+	float		most, fits;
+	int			i, k;
+
+	if (!image)
+		return NULL;
+	m = &fx->marks[fx->nextmark];
+	fx->nextmark = (fx->nextmark + 1) % FX_MARKS;
+	memset (m, 0, sizeof(*m));
+	m->image = image;
+	m->born = fx->now;
+	k = fabs (normal[0]) < fabs (normal[1]) ? 0 : 1;
+	k = fabs (normal[2]) < fabs (normal[k]) ? 2 : k;
+	VectorScale (normal, -normal[k], m->right);
+	m->right[k] += 1;
+	VectorNormalize (m->right);
+	CrossProduct (normal, m->right, m->up);
+
+	/* (it does not hang over an edge) */
+	most = grown > size ? grown : size;
+	fits = most;
+	for (i=0 ; most > 3 && i<4 ; i++)
+		while (fits > most*0.1f)
+		{
+			VectorMA (at, (i & 1) ? fits : -fits, (i & 2) ? m->up : m->right, edge);
+			VectorMA (edge, -2, normal, in);
+			VectorMA (edge, 1, normal, edge);
+			if (FX_Trace (edge, in, vec3_origin, vec3_origin).fraction < 1)
+				break;
+			fits -= most*0.2f;
+		}
+	m->size = size > fits ? fits : size;
+	m->grown = grown < 0 ? m->size : grown > fits ? fits : grown;
+	/* (over what it is on, by a hair) */
+	VectorMA (at, 0.2f, normal, m->origin);
+	m->rgba[0] = m->rgba[1] = m->rgba[2] = 255;
+	m->rgba[3] = 250;
+	return m;
+}
+
 static void FX_AddMark (fx_t *e, const fxpart_t *p)
 {
 	fxmark_t	*m;
 	trace_t		tr;
-	vec3_t		to, edge, in;
-	float		most, fits;
-	int			i, k;
+	vec3_t		to;
 
 	if (p->style == 1)
 		VectorSet (to, 0, 0, -1);
@@ -643,40 +822,14 @@ static void FX_AddMark (fx_t *e, const fxpart_t *p)
 		VectorCopy (e->axis[0], to);
 	VectorMA (e->origin, p->style == 2 ? -512 : 512, to, to);
 	tr = FX_Trace (e->origin, to, vec3_origin, vec3_origin);
-	if (!p->image || tr.fraction == 1 || tr.startsolid || (tr.surface && (tr.surface->flags & (SURF_SKY | SURF_WARP | SURF_FLOWING))))
+	if (tr.fraction == 1 || tr.startsolid || (tr.surface && (tr.surface->flags & (SURF_SKY | SURF_WARP | SURF_FLOWING))))
 		return;
-
-	m = &fx->marks[fx->nextmark];
-	fx->nextmark = (fx->nextmark + 1) % FX_MARKS;
-	m->image = p->image;
-	m->born = fx->now;
-	VectorSet (to, 0, 0, 0);
-	k = fabs (tr.plane.normal[0]) < fabs (tr.plane.normal[1]) ? 0 : 1;
-	k = fabs (tr.plane.normal[2]) < fabs (tr.plane.normal[k]) ? 2 : k;
-	to[k] = 1;
-	VectorMA (to, -tr.plane.normal[k], tr.plane.normal, m->right);
-	VectorNormalize (m->right);
-	CrossProduct (tr.plane.normal, m->right, m->up);
-
-	/* (it does not hang over an edge) */
-	most = p->low[1] > p->low[0] ? p->low[1] : p->low[0];
-	fits = most;
-	for (i=0 ; most > 3 && i<4 ; i++)
-		while (fits > most*0.1f)
-		{
-			VectorMA (tr.endpos, (i & 1) ? fits : -fits, (i & 2) ? m->up : m->right, edge);
-			VectorMA (edge, -2, tr.plane.normal, in);
-			VectorMA (edge, 1, tr.plane.normal, edge);
-			if (FX_Trace (edge, in, vec3_origin, vec3_origin).fraction < 1)
-				break;
-			fits -= most*0.2f;
-		}
-	m->size = p->low[0] > fits ? fits : p->low[0];
-	m->grown = p->low[1] < 0 ? m->size : p->low[1] > fits ? fits : p->low[1];
-	m->growth = p->high[1];
-	m->accel = p->high[0];
-	/* (over what it is on, by a hair) */
-	VectorMA (tr.endpos, 0.2f, tr.plane.normal, m->origin);
+	m = FX_Mark (p->image, tr.endpos, tr.plane.normal, p->low[0], p->low[1]);
+	if (m)
+	{
+		m->growth = p->high[1];
+		m->accel = p->high[0];
+	}
 }
 
 static void FX_Once (fx_t *e, const fxpart_t *p)
@@ -972,9 +1125,46 @@ static void FX_Burst (fx_t *e, int part)
 	}
 }
 
+/* Where the weapon in the hand is seen, or a part of it. It is drawn as it is
+ * for one width of view, and what is at it has to be moved to where that is. */
+static qboolean FX_AtHeld (fx_t *e)
+{
+	const char	*name = cl.configstrings[CS_GENERAL + e->held];
+	float		now[4][3], old[4][3], narrow;
+	vec3_t		axis[3], v;
+	int			i, j;
+
+	if (!cl_held.model || cl.frame.playerstate.gunindex != e->held
+		|| !GhoulKit_Bolt (name, NULL, e->bolt, cl_held.frame, now))
+		return false;
+	if (cl_held.backlerp > 0 && cl_held.oldframe != cl_held.frame && GhoulKit_Bolt (name, NULL, e->bolt, cl_held.oldframe, old))
+		for (j=0 ; j<3 ; j++)
+			now[3][j] += (old[3][j] - now[3][j])*cl_held.backlerp;
+	/* (its z is the way it points, and y and x are to the right and up) */
+	AngleVectors (cl_held.angles, axis[0], axis[1], axis[2]);
+	for (i=0 ; i<3 ; i++)
+		for (j=0 ; j<3 ; j++)
+			e->axis[2-i][j] = now[i][0]*axis[0][j] - now[i][1]*axis[1][j] + now[i][2]*axis[2][j];
+	narrow = (float)tan (cl.refdef.fov_y*M_PI/360)/0.8185f;
+	narrow = narrow > 0.05f && narrow < 1 ? narrow : 1;
+	VectorCopy (cl_held.origin, e->origin);
+	VectorMA (e->origin, now[3][0], axis[0], e->origin);
+	VectorMA (e->origin, -now[3][1]*narrow, axis[1], e->origin);
+	VectorMA (e->origin, now[3][2]*narrow, axis[2], e->origin);
+	VectorMA (e->origin, 1024, e->axis[0], v);
+	VectorCopy (v, e->to);
+	return true;
+}
+
 /* what it goes along with */
 static void FX_Follow (fx_t *e)
 {
+	if (e->held)
+	{
+		if (!FX_AtHeld (e))
+			e->loose = true;
+		return;
+	}
 	if (e->entity)
 	{
 		centity_t	*cent = &cl_entities[e->entity];
@@ -1196,7 +1386,7 @@ static void FX_StepEffect (fx_t *e)
 	qboolean		busy = false;
 	int				i, n, next, before;
 
-	if (!e->loose && (e->entity || e->particle))
+	if (!e->loose && (e->entity || e->particle || e->held))
 		FX_Follow (e);
 
 	for (i=0 ; i<def->numparts ; i++)
@@ -1269,11 +1459,14 @@ static void FX_AddBit (fxbit_t *b, qboolean *alike)
 	{
 		entity_t	ent;
 
+		if (b->height < 0.01f)
+			return;
 		memset (&ent, 0, sizeof(ent));
 		ent.model = p->model;
 		VectorCopy (b->origin, ent.origin);
 		VectorCopy (b->origin, ent.oldorigin);
 		VectorCopy (b->angles, ent.angles);
+		ent.scale = b->height;
 		ent.alpha = b->alpha/255;
 		if (b->alpha < 254)
 			ent.flags = RF_TRANSLUCENT;
@@ -1359,8 +1552,7 @@ static void FX_AddMarks (void)
 		}
 		q->image = m->image;
 		q->flags = QUAD_LIT;
-		q->rgba[0] = q->rgba[1] = q->rgba[2] = 255;
-		q->rgba[3] = 250;
+		memcpy (q->rgba, m->rgba, sizeof(q->rgba));
 		for (k=0 ; k<4 ; k++)
 		{
 			VectorMA (m->origin, (k == 0 || k == 3) ? -size : size, m->up, q->xyz[k]);
@@ -1378,18 +1570,20 @@ static void FX_Entities (void)
 	{
 		const entity_state_t	*s = &cl_parse_entities[(cl.frame.parse_entities + i) & (MAX_PARSE_ENTITIES-1)];
 		int						n = s->number & (MAX_EDICTS-1), def;
+		qboolean				own = ((unsigned)s->renderfx & SF_MODEL_MASK) != 0;	/* a model */
+		int						slot = own ? s->modelindex3 : s->frame;
 		vec3_t					forward;
 		fx_t					*e;
 
-		if (s->modelindex4 != SF_EFFECT_ENTITY || s->frame < 1 || s->frame >= SF_EFFECTS)
+		if (s->modelindex4 != SF_EFFECT_ENTITY || slot < 1 || slot >= SF_EFFECTS)
 		{
 			fx->entity[n] = 0;
 			continue;
 		}
-		if (fx->entity[n] == s->frame && fx->now < fx->again[n])
+		if (fx->entity[n] == slot && fx->now < fx->again[n])
 			continue;
-		def = fx->slots[s->frame];
-		fx->entity[n] = (short)s->frame;
+		def = fx->slots[slot];
+		fx->entity[n] = (short)slot;
 		if (def < 0 || !fx->defs[def].numparts)
 			continue;
 		AngleVectors ((float *)s->angles, forward, NULL, NULL);
@@ -1397,7 +1591,7 @@ static void FX_Entities (void)
 		if (e)
 		{
 			e->entity = n;
-			e->scale = s->skinnum > 0 ? s->skinnum/16.0f : 1;
+			e->scale = !own && s->skinnum > 0 ? s->skinnum/16.0f : 1;
 		}
 		fx->again[n] = fx->now + FX_Rand (fx->defs[def].again);
 	}
@@ -1478,4 +1672,180 @@ void CL_ParseEffect (void)
 		if (e)
 			VectorCopy (to, e->to);
 	}
+}
+
+/* a puff of what a shot knocks out: how many times its size it is after a
+ * second it says in "grows" */
+static void FX_Puff (fx_t *e, int puff, float size, float grows, float life, const vec3_t velocity, float rise, const byte *rgb, float alpha)
+{
+	fxbit_t	*b;
+	int		i;
+
+	if (!e || !fx->puffs[puff].image)
+		return;
+	b = FX_NewBit (e, 0);
+	if (!b)
+		return;
+	b->part = &fx->puffs[puff];
+	b->how = PF_LIT;
+	b->born = b->trailed = fx->now;
+	b->die = fx->now + life;
+	VectorCopy (e->origin, b->origin);
+	VectorCopy (velocity, b->velocity);
+	b->accel[2] = rise;
+	b->height = b->width = size;
+	b->dheight = b->dwidth = grows;
+	b->angle = frand ()*6.28f;
+	b->alpha = alpha;
+	b->dalpha = -alpha/life;
+	for (i=0 ; i<3 ; i++)
+		b->color[i] = rgb[i];
+}
+
+static void FX_Dust (fx_t *e, qboolean fine, int count, const vec3_t dir, const vec3_t normal, const byte *rgb)
+{
+	float	f1 = 0.8f + 0.4f*frand (), f2 = 0.8f + 0.4f*frand (), life = fine ? 0.5f : 0.6f;
+	vec3_t	v;
+	int		i, k;
+
+	count = count > 4 ? (count - 4)/2 + 4 : count;
+	for (i=1 ; i<=count ; i++)
+	{
+		for (k=0 ; k<3 ; k++)
+			v[k] = dir[k]*10*i*f2 + normal[k]*(fine ? 20 : 30)*i*f1;
+		v[2] += 8*i;
+		FX_Puff (e, fine ? PUFF_POWDER : PUFF_DIRT, (float)count, (fine ? 2 : 3)*i/life, life, v,
+			(fine ? -100.0f : -150.0f)*i, rgb, 250);
+	}
+}
+
+/* a shot goes into something */
+void CL_ParseImpact (void)
+{
+	static const byte	grey[3] = { 200, 200, 200 };
+	const fxmaterial_t	*m;
+	int		material = MSG_ReadByte (&net_message), power = MSG_ReadByte (&net_message), i, k, hit;
+	vec3_t	at, normal, dir, up, v;
+	fxmark_t	*mark;
+	fx_t	*e;
+	byte	rgb[3];
+
+	MSG_ReadPos (&net_message, at);
+	MSG_ReadDir (&net_message, normal);
+	MSG_ReadDir (&net_message, dir);
+	if (!fx)
+		return;
+	if (material == IMPACT_BLOOD)
+	{
+		mark = FX_Mark (fx->blood[FX_Pick (3)], at, normal, 8 + 8*frand (), -1);
+		if (mark)
+		{
+			mark->rgba[0] = (byte)(80 + FX_Pick (81));
+			mark->rgba[1] = mark->rgba[2] = 80;
+			mark->rgba[3] = (byte)(175 + FX_Pick (76));
+		}
+		return;
+	}
+	if (material < 0 || material >= IMPACT_MATERIALS)
+		return;
+	m = &fx_materials[material];
+	rgb[0] = m->r;
+	rgb[1] = m->g;
+	rgb[2] = m->b;
+	mark = NULL;
+	if (!(power & IMPACT_NOMARK))
+	{
+		k = power > 3 ? 3 : power;
+		mark = FX_Mark (fx->holes[m->hole], at, normal, k*0.6f + 0.1f*frand (), -1);
+	}
+	power &= ~IMPACT_NOMARK;
+	if (mark)
+	{
+		memcpy (mark->rgba, rgb, 3);
+		mark->rgba[3] = (byte)(200 + FX_Pick (41));
+	}
+	hit = m->hit == HIT_METAL ? HIT_METAL + FX_Pick (3) : m->hit;
+	/* (of the pellets of one shot, not each) */
+	if (fx->hits[hit] && fx->now >= fx->heard)
+	{
+		float	loud = 0.4f + power*0.0533f;
+
+		S_StartSound (at, 0, 0, fx->hits[hit], loud > 1 ? 1 : loud, ATTN_NORM, 0);
+		fx->heard = fx->now + 0.05;
+	}
+
+	/* (some of it not each time) */
+	k = m->does;
+	if ((k >= DOES_WATER || k == DOES_GLASS) && k != DOES_PANEL)
+	{
+		if (fx->quiet[k] > fx->now)
+			k = DOES_SPARK;
+		else
+		{
+			fx->quiet[k] = fx->now + 0.3;
+			if (k != DOES_GLASS && k != DOES_COMPUTER)
+				FX_Start (fx->does[DOES_SPARK], at, normal);
+		}
+	}
+	VectorSet (up, 0, 0, 1);
+	if (fx->does[k] >= 0)
+	{
+		FX_Start (fx->does[k], at, k == DOES_SPLASH ? up : normal);
+		return;
+	}
+	if (k > DOES_GLASS)
+		return;
+	e = FX_Start (fx->dust, at, normal);
+	if (!e)
+		return;
+	/* (its one part is over before it begins) */
+	e->when[0] = -1;
+	if (k == DOES_DUST)
+		FX_Dust (e, false, power, dir, normal, rgb);
+	else if (k == DOES_FLESH)
+		for (i=0 ; i<5 ; i++)
+		{
+			VectorScale (normal, 15.0f*i, v);
+			v[2] = 10.0f*i;
+			FX_Puff (e, PUFF_SMOKE, 3, 1.6667f*i, 0.6f, v, -40.0f*i, rgb, 100);
+		}
+	else
+	{
+		for (i=0 ; k == DOES_CHIP && i<3 ; i++)
+		{
+			int		j, c = FX_Pick (32768);
+
+			for (j=0 ; j<3 ; j++)
+				v[j] = (normal[j] + 0.1f*crand ())*(c % 32 + 16) + c % 16 - 7;
+			FX_Puff (e, PUFF_SMOKE, power*1.5f, power*1.6667f, 0.6f, v, 40, grey, 100);
+		}
+		FX_Dust (e, true, power <= 2 ? 1 : 2, dir, normal, rgb);
+	}
+}
+
+/* what the weapon in the hand is seen to do: its model has it, "effect NAME
+ * [WHERE]" */
+void CL_ParseHeld (void)
+{
+	int			gun = MSG_ReadByte (&net_message);
+	int			sequence = MSG_ReadShort (&net_message);
+	int			n = MSG_ReadByte (&net_message), i;
+	const char	*type, *what;
+	char		name[MAX_QPATH];
+	float		ms;
+	fx_t		*e;
+
+	if (!fx || gun < 1 || !GhoulKit_Event (cl.configstrings[CS_GENERAL + gun], sequence, n, &ms, &type, &what)
+		|| strcmp (type, "effect"))
+		return;
+	for (i=0 ; what[i] && what[i] != ' ' && i<MAX_QPATH-1 ; i++)
+		name[i] = what[i];
+	name[i] = 0;
+	e = FX_Start (FX_Find (name), cl.refdef.vieworg, cl.v_forward);
+	if (!e)
+		return;
+	e->held = gun;
+	while (what[i] == ' ')
+		i++;
+	Q_strlcpy (e->bolt, what[i] ? what + i : "flash", sizeof(e->bolt));
 }

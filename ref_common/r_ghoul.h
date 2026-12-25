@@ -42,6 +42,7 @@ int R_GhoulPose (const rghoul_t *r, int piece, int frame, int oldframe, float ba
  * that high: how much smaller it is drawn in one that is less high (1 or
  * less), a wide screen's. */
 float R_GhoulGunScale (float fov_y);
+void R_GhoulScale (const rghoul_t *r, int piece, float scale);
 
 /* is a mesh of it to be drawn */
 qboolean R_GhoulSeen (const rghoul_t *r, int piece, int mesh, int frame, int skin);

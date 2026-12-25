@@ -465,7 +465,8 @@ void R_AliasProjectAndClipTestFinalVert( finalvert_t *fv )
 	z = fv->xyz[2];
 	zi = 1.0 / z;
 
-	fv->zi = zi * s_ziscale;
+	/* (a weapon in the hand is brought so near that it would be too much) */
+	fv->zi = zi * s_ziscale < 2147483000.0f ? (int)(zi * s_ziscale) : 2147483000;
 
 	fv->u = (x * aliasxscale * zi) + aliasxcenter;
 	fv->v = (y * aliasyscale * zi) + aliasycenter;
@@ -724,6 +725,7 @@ static void R_AliasDrawGhoulPiece (const rghoul_t *r, int piece)
 	viewer[2] = DotProduct (delta, s_alias_up);
 	frame = R_GhoulPose (r, piece, refsoft_currententity->frame, refsoft_currententity->oldframe,
 		refsoft_currententity->backlerp, viewer);
+	R_GhoulScale (r, piece, refsoft_currententity->scale);
 	VectorSubtract (refsoft_currententity->oldorigin, refsoft_currententity->origin, delta);
 	move[0] = DotProduct (delta, s_alias_forward) * refsoft_currententity->backlerp;
 	move[1] = -DotProduct (delta, s_alias_right) * refsoft_currententity->backlerp;
@@ -843,12 +845,13 @@ static void R_AliasDrawGhoulPiece (const rghoul_t *r, int piece)
 static void R_AliasDrawGhoul (const rghoul_t *r)
 {
 	static daliasframe_t	box;
+	float	scale = refsoft_currententity->scale > 0 ? refsoft_currententity->scale : 1;
 	int		i;
 
 	for (i=0 ; i<3 ; i++)
 	{
-		box.translate[i] = r->mins[i];
-		box.scale[i] = (r->maxs[i] - r->mins[i]) / 255;
+		box.translate[i] = r->mins[i]*scale;
+		box.scale[i] = (r->maxs[i] - r->mins[i])*scale / 255;
 	}
 	r_thisframe = r_lastframe = &box;
 	R_AliasSetUpTransform ();
@@ -857,8 +860,9 @@ static void R_AliasDrawGhoul (const rghoul_t *r)
 	r_amodels_drawn++;
 	R_AliasSetupLighting ();
 	iractive = (r_refsoft_newrefdef.rdflags & RDF_IRGOGGLES && refsoft_currententity->flags & RF_IR_VISIBLE);
+	/* (what is drawn larger is as much further off: no wall is before it for that) */
 	if (refsoft_currententity->flags & RF_DEPTHHACK)
-		s_ziscale = (float)0x8000 * (float)0x10000 * 3.0;
+		s_ziscale = (float)0x8000 * (float)0x10000 * 3.0 * r->kit.scale;
 	else
 		s_ziscale = (float)0x8000 * (float)0x10000;
 	for (i=0 ; i<r->kit.numpieces ; i++)

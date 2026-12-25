@@ -80,6 +80,104 @@ SF_Effect(int effect, vec3_t origin, vec3_t dir, const vec3_t to)
 	gi.multicast(origin, MULTICAST_PVS);
 }
 
+/* a shot goes into what is not somebody */
+void
+SF_Impact(trace_t *tr, vec3_t dir, int damage)
+{
+	int material = tr->surface ? (int)(((unsigned)tr->surface->flags >> 24) & 63) : 0;
+	int power = 2 + damage / 30;
+
+	if (tr->contents & MASK_WATER)
+	{
+		material = IMPACT_WATER;
+	}
+
+	power = (power > 6) ? 6 : power;
+
+	if ((tr->ent != g_edicts) || (tr->contents & MASK_WATER))
+	{
+		power |= IMPACT_NOMARK;
+	}
+
+	gi.WriteByte(svc_temp_entity);
+	gi.WriteByte(TE_SF_IMPACT);
+	gi.WriteByte((material < IMPACT_MATERIALS) ? material : 0);
+	gi.WriteByte(power);
+	gi.WritePosition(tr->endpos);
+	gi.WriteDir(tr->plane.normal);
+	gi.WriteDir(dir);
+	gi.multicast(tr->endpos, MULTICAST_PVS);
+}
+
+/* a shot that way goes into somebody: he bleeds, and so does the wall that
+ * is close behind him */
+void
+SF_Bleed(edict_t *who, vec3_t point, vec3_t dir)
+{
+	vec3_t way, back, end;
+	trace_t tr;
+
+	VectorCopy(dir, way);
+
+	if (VectorNormalize(way) < 0.01f)
+	{
+		return;
+	}
+
+	VectorNegate(way, back);
+	SF_Effect(SF_EffectIndex("gore/bloodcloud_s"), point, back, NULL);
+	gi.sound(who, CHAN_BODY, gi.soundindex(va("impact/gore/impact%d.wav", 1 + randk() % 3)), 0.6f, ATTN_NORM, 0);
+	VectorMA(point, 128, way, end);
+	tr = gi.trace(point, NULL, NULL, end, who, MASK_SOLID);
+
+	if ((tr.fraction < 1) && !tr.startsolid && (tr.ent == g_edicts) &&
+		!(tr.surface && (tr.surface->flags & (SURF_SKY | SURF_NODRAW))))
+	{
+		gi.WriteByte(svc_temp_entity);
+		gi.WriteByte(TE_SF_IMPACT);
+		gi.WriteByte(IMPACT_BLOOD);
+		gi.WriteByte(0);
+		gi.WritePosition(tr.endpos);
+		gi.WriteDir(tr.plane.normal);
+		gi.WriteDir(way);
+		gi.multicast(tr.endpos, MULTICAST_PVS);
+	}
+}
+
+/* a rocket is no more */
+void
+SF_Burst(edict_t *rocket, cplane_t *plane)
+{
+	vec3_t normal = { 0, 0, 1 };
+
+	if (plane)
+	{
+		VectorCopy(plane->normal, normal);
+	}
+
+	SF_Effect(SF_EffectIndex("weapons/world/rocketexplode"), rocket->s.origin, normal, NULL);
+	SF_Noise(rocket->s.origin);
+}
+
+/* what any level can have */
+void
+SF_PrecacheEffects(void)
+{
+	int i;
+
+	SF_EffectIndex("gore/bloodcloud_s");
+	SF_EffectIndex("gore/bloodpool");
+	SF_EffectIndex("armorhit");
+	SF_EffectIndex("weapons/world/rocketexplode");
+	SF_EffectIndex("weapons/world/rockettrail_p");
+	SF_EffectIndex("weapons/world/rockettrail2");
+
+	for (i = 1; i <= 3; i++)
+	{
+		gi.soundindex(va("impact/gore/impact%d.wav", i));
+	}
+}
+
 /* ------------------------------------------------------- what stays there */
 
 static qboolean
@@ -196,11 +294,9 @@ SF_SparkThink(edict_t *self)
 	vec3_t forward;
 
 	AngleVectors(self->s.angles, forward, NULL, NULL);
-	gi.WriteByte(svc_temp_entity);
-	gi.WriteByte(TE_SPARKS);
-	gi.WritePosition(self->s.origin);
-	gi.WriteDir(forward);
-	gi.multicast(self->s.origin, MULTICAST_PVS);
+	SF_Effect(E_EFFECT(self), self->s.origin, forward, NULL);
+	gi.positioned_sound(self->s.origin, g_edicts, CHAN_AUTO,
+			gi.soundindex(va("ambient/gen/electric/spark%d.wav", 1 + (randk() & 1))), 0.6f, ATTN_STATIC, 0);
 
 	if (!(self->spawnflags & 2))
 	{
@@ -323,7 +419,7 @@ static const sf_environ_t sf_environs[] = {
 	{ "environ_effect_continual", KIND_THERE, NULL },
 	{ "environ_effect", KIND_ONCE, NULL },
 	{ "environ_smoke_burst", KIND_ONCE, "environ/gb_dustcloud01" },
-	{ "environ_sparkgen", KIND_SPARKS, NULL },
+	{ "environ_sparkgen", KIND_SPARKS, "spark" },
 	{ "environ_dustsource", KIND_DUST, "environ/gb_dustcloud01" },
 	{ "environ_linetrap", KIND_TRIP, "environ/tripbeam" },
 	{ "environ_invisible_attack", KIND_ATTACK, NULL },
@@ -448,6 +544,8 @@ SF_SpawnEffect(edict_t *ent)
 		case KIND_SPARKS:
 			ent->use = SF_SparkUse;
 			ent->think = SF_SparkThink;
+			gi.soundindex("ambient/gen/electric/spark1.wav");
+			gi.soundindex("ambient/gen/electric/spark2.wav");
 
 			if (!(ent->spawnflags & 3))
 			{
