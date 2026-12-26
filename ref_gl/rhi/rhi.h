@@ -226,6 +226,9 @@ const rhi_backend_t *rhi_backend_for_context(unsigned context_type);
 void rhi_install(const rhi_backend_t *backend);
 const rhi_backend_t *rhi_active(void);
 
+/* None is: what is drawn from here on is with OpenGL itself, or in software */
+void rhi_uninstall(void);
+
 bool rhi_context_reset(retro_environment_t env, retro_log_printf_t log);
 void rhi_context_destroy(void);
 bool rhi_context_ready(void);

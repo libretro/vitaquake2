@@ -28,7 +28,7 @@ typedef struct
 
 void R_Clear (void);
 
-extern viddef_t	vid;
+viddef_t	gl_vid;	/* (ref_soft has a vid of its own, which is laid out otherwise) */
 
 model_t		*r_worldmodel;
 
@@ -726,7 +726,7 @@ void R_SetupFrame (void)
 	{
 		qglEnable( GL_SCISSOR_TEST );
 		qglClearColor( 0.3, 0.3, 0.3, 1 );
-		qglScissor( r_newrefdef.x, vid.height - r_newrefdef.height - r_newrefdef.y, r_newrefdef.width, r_newrefdef.height );
+		qglScissor( r_newrefdef.x, gl_vid.height - r_newrefdef.height - r_newrefdef.y, r_newrefdef.width, r_newrefdef.height );
 		qglClear( r_newrefdef.rdflags & RDF_OVER ? GL_DEPTH_BUFFER_BIT : GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT );
 		qglClearColor( 1, 0, 0.5, 0.5 );
 		qglDisable( GL_SCISSOR_TEST );
@@ -768,10 +768,10 @@ void R_SetupGL (void)
 	/*
 	 * set up viewport
 	 */
-	x = floor(r_newrefdef.x * vid.width / vid.width);
-	x2 = ceil((r_newrefdef.x + r_newrefdef.width) * vid.width / vid.width);
-	y = floor(vid.height - r_newrefdef.y * vid.height / vid.height);
-	y2 = ceil(vid.height - (r_newrefdef.y + r_newrefdef.height) * vid.height / vid.height);
+	x = floor(r_newrefdef.x * gl_vid.width / gl_vid.width);
+	x2 = ceil((r_newrefdef.x + r_newrefdef.width) * gl_vid.width / gl_vid.width);
+	y = floor(gl_vid.height - r_newrefdef.y * gl_vid.height / gl_vid.height);
+	y2 = ceil(gl_vid.height - (r_newrefdef.y + r_newrefdef.height) * gl_vid.height / gl_vid.height);
 
 	w = x2 - x;
 	h = y - y2;
@@ -904,10 +904,10 @@ void R_RenderView (refdef_t *fd)
 void	R_SetGL2D (void)
 {
 	/* set 2D virtual screen size */
-	qglViewport (0,0, vid.width, vid.height);
+	qglViewport (0,0, gl_vid.width, gl_vid.height);
 	qglMatrixMode(GL_PROJECTION);
     qglLoadIdentity ();
-	qglOrtho  (0, vid.width, vid.height, 0, -99999, 99999);
+	qglOrtho  (0, gl_vid.width, gl_vid.height, 0, -99999, 99999);
 	qglMatrixMode(GL_MODELVIEW);
     qglLoadIdentity ();
 	qglDisable (GL_DEPTH_TEST);
@@ -1072,7 +1072,7 @@ qboolean R_SetMode (void)
 
 	gl_mode->modified = false;
 
-	if ( ( err = GLimp_SetMode((int*)&vid.width, (int*)&vid.height, gl_mode->value ) ) == rserr_ok )
+	if ( ( err = GLimp_SetMode((int*)&gl_vid.width, (int*)&gl_vid.height, gl_mode->value ) ) == rserr_ok )
 	{
 		gl_state.prev_mode = gl_mode->value;
 	}
@@ -1086,7 +1086,7 @@ qboolean R_SetMode (void)
 		}
 
 		/* try setting it back to something safe */
-		if ( GLimp_SetMode((int*)&vid.width, (int*)&vid.height, gl_state.prev_mode ) != rserr_ok )
+		if ( GLimp_SetMode((int*)&gl_vid.width, (int*)&gl_vid.height, gl_state.prev_mode ) != rserr_ok )
 		{
 			ri.Con_Printf( PRINT_ALL, "ref_gl::R_SetMode() - could not revert to safe mode\n" );
 			return false;
@@ -1219,10 +1219,10 @@ static void R_BeginFrame( float camera_separation )
 	/*
 	** go into 2D mode
 	*/
-	qglViewport (0,0, vid.width, vid.height);
+	qglViewport (0,0, gl_vid.width, gl_vid.height);
 	qglMatrixMode(GL_PROJECTION);
     qglLoadIdentity ();
-	qglOrtho  (0, vid.width, vid.height, 0, -99999, 99999);
+	qglOrtho  (0, gl_vid.width, gl_vid.height, 0, -99999, 99999);
 	qglMatrixMode(GL_MODELVIEW);
     qglLoadIdentity ();
 	qglDisable (GL_DEPTH_TEST);

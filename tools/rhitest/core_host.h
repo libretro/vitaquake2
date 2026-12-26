@@ -23,6 +23,9 @@
 static struct retro_hw_render_callback core_hw;
 static unsigned core_frames, core_runs;
 static unsigned core_width, core_height;
+static bool core_is_before;          /* the game of RHITEST_BEFORE plays */
+static unsigned core_soft_frames;    /* drawn in software, and all of them: */
+static unsigned long core_soft_hash = 2166136261u;
 static char core_dir[1024];
 
 /* what a core asks beside the render interface */
@@ -71,7 +74,9 @@ static bool core_environment(unsigned cmd, void *data)
       case RETRO_ENVIRONMENT_SET_HW_RENDER:
       {
          struct retro_hw_render_callback *cb = (struct retro_hw_render_callback *)data;
-         if (cb->context_type != CORE_CONTEXT)
+         /* (RHITEST_BEFORE_CONTEXT: the game before is given a context of
+          * any kind, which never comes up) */
+         if (cb->context_type != CORE_CONTEXT && !(core_is_before && getenv("RHITEST_BEFORE_CONTEXT")))
             return false;
          core_hw = *cb;
          return true;
@@ -83,6 +88,9 @@ static bool core_environment(unsigned cmd, void *data)
          /* (RHITEST_RENDERER: the renderer option, "auto" without it) */
          if (!strcmp(var->key, "vitaquakeii_renderer"))
             var->value = getenv("RHITEST_RENDERER") ? getenv("RHITEST_RENDERER") : "auto";
+         /* (...and another one for the game that is played before) */
+         if (core_is_before && !strcmp(var->key, "vitaquakeii_renderer") && getenv("RHITEST_BEFORE_RENDERER"))
+            var->value = getenv("RHITEST_BEFORE_RENDERER");
          return var->value != NULL;
       }
       default:
@@ -93,7 +101,6 @@ static bool core_environment(unsigned cmd, void *data)
 
 static void RETRO_CALLCONV core_video(const void *data, unsigned width, unsigned height, size_t pitch)
 {
-   (void)pitch;
    core_runs++;
    if (data == RETRO_HW_FRAME_BUFFER_VALID)
    {
@@ -101,6 +108,14 @@ static void RETRO_CALLCONV core_video(const void *data, unsigned width, unsigned
       core_width = width;
       core_height = height;
       core_frame_shown();
+   }
+   else if (data)
+   {
+      unsigned x, y;
+      core_soft_frames++;
+      for (y = 0; y < height; y++)
+         for (x = 0; x < width * 2; x++)
+            core_soft_hash = ((core_soft_hash ^ ((const unsigned char *)data)[y * pitch + x]) * 16777619u) & 0xffffffffu;
    }
 }
 #include "audio_check.h"
@@ -185,21 +200,30 @@ static int core_run(const char *who, const char *core, const char *game, int fra
       void (RETRO_CALLCONV *deinit)(void);
       *(void **)&unload = CORE_SYM(lib, "retro_unload_game");
       *(void **)&deinit = CORE_SYM(lib, "retro_deinit");
+      core_is_before = true;
       init();
       info.path = getenv("RHITEST_BEFORE");
-      if (!unload || !deinit || !load(&info) || !core_hw.context_reset)
+      if (!unload || !deinit || !load(&info))
       {
          fprintf(stderr, "%s: the core did not load %s\n", who, info.path);
          return 1;
       }
-      core_hw.context_reset();
-      for (i = 0; i < 100; i++)
-         run();
-      idle();
-      core_hw.context_destroy();
+      if (!getenv("RHITEST_BEFORE_CONTEXT"))
+      {
+         if (core_hw.context_reset)
+            core_hw.context_reset();
+         for (i = 0; i < 100; i++)
+            run();
+         idle();
+         if (core_hw.context_destroy)
+            core_hw.context_destroy();
+      }
       unload();
       deinit();
-      core_runs = core_frames = 0;
+      core_runs = core_frames = core_soft_frames = 0;
+      core_soft_hash = 2166136261u;
+      memset(&core_hw, 0, sizeof(core_hw));
+      core_is_before = false;
    }
    init();
    info.path = game;
@@ -207,6 +231,15 @@ static int core_run(const char *who, const char *core, const char *game, int fra
    {
       fprintf(stderr, "%s: the core did not load %s\n", who, game);
       return 1;
+   }
+   /* (what is drawn in software, where that is asked for, is known by its
+    * hash: there is no picture for the host to read) */
+   if (getenv("RHITEST_RENDERER") && !strcmp(getenv("RHITEST_RENDERER"), "software"))
+   {
+      for (i = 0; i < frames; i++)
+         run();
+      printf("core: %u frames in software, hash %08lx\n", core_soft_frames, core_soft_hash);
+      exit(core_soft_frames && !core_frames && !core_hw.context_reset ? 0 : 1);
    }
    if (!core_hw.context_reset)
    {

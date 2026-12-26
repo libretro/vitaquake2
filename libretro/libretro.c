@@ -989,11 +989,6 @@ bool initialize_opengl(void)
 
    return true;
 }
-
-void destroy_opengl(void)
-{
-   libretro_shared_context = false;
-}
 #endif
 
 #ifdef HAVE_RHI
@@ -2882,6 +2877,12 @@ bool retro_load_game(const struct retro_game_info *info)
       return false;
    }
 
+   /* (the game before this one may have had another) */
+   is_soft_render = false;
+#ifdef HAVE_RHI
+   hw_backend     = NULL;
+   rhi_uninstall();
+#endif
    if (!enable_opengl
 #ifdef HAVE_REF_GL
          || !initialize_hw_renderer()

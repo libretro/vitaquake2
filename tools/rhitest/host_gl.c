@@ -48,7 +48,7 @@ static bool environment(unsigned cmd, void *data)
    {
       struct retro_hw_render_callback *cb = (struct retro_hw_render_callback *)data;
       if (cb->context_type != RETRO_HW_CONTEXT_OPENGL)
-         return false;
+         return core_environment(cmd, data);
       cb->get_current_framebuffer = current_framebuffer;
       cb->get_proc_address = proc_address;
       core_hw = *cb;

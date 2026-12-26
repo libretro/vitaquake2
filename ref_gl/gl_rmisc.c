@@ -138,19 +138,19 @@ void GL_ScreenShot_f (void)
    }
 
 
-   buffer = malloc(vid.width*vid.height*3 + 18);
+   buffer = malloc(gl_vid.width*gl_vid.height*3 + 18);
    memset (buffer, 0, 18);
    buffer[2] = 2;		/* uncompressed type */
-   buffer[12] = vid.width&255;
-   buffer[13] = vid.width>>8;
-   buffer[14] = vid.height&255;
-   buffer[15] = vid.height>>8;
+   buffer[12] = gl_vid.width&255;
+   buffer[13] = gl_vid.width>>8;
+   buffer[14] = gl_vid.height&255;
+   buffer[15] = gl_vid.height>>8;
    buffer[16] = 24;	/* pixel size */
 
-   qglReadPixels (0, 0, vid.width, vid.height, GL_RGB, GL_UNSIGNED_BYTE, buffer+18 ); 
+   qglReadPixels (0, 0, gl_vid.width, gl_vid.height, GL_RGB, GL_UNSIGNED_BYTE, buffer+18 ); 
 
    /* swap rgb to bgr */
-   c = 18+vid.width*vid.height*3;
+   c = 18+gl_vid.width*gl_vid.height*3;
    for (i=18 ; i<c ; i+=3)
    {
       temp = buffer[i];

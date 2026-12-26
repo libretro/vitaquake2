@@ -48,7 +48,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 // fall over
 #define	ROLL	2
 
-extern	viddef_t	vid;
+extern	viddef_t	gl_vid;
 
 
 /*

@@ -262,7 +262,7 @@ void Draw_FadeScreen (int transparent)
 {
 	qglDisable(GL_TEXTURE_2D);
 	qglEnable (GL_BLEND);
-	DrawQuad_NoTex(0, 0, vid.width, vid.height, 0, 0, 0, transparent ? 0.8f : 1.0f);
+	DrawQuad_NoTex(0, 0, gl_vid.width, gl_vid.height, 0, 0, 0, transparent ? 0.8f : 1.0f);
 	qglColor4f (1,1,1,1);
 	qglEnable(GL_TEXTURE_2D);
 	qglDisable (GL_BLEND);

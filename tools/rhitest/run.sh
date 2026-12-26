@@ -106,6 +106,12 @@ same_run() { # same_run COMMAND...: twice
    [ -s "$WORK/run1.txt" ] && cmp "$WORK/run1.txt" "$WORK/run2.txt"
 }
 
+soft_after() { # soft_after RUN...: RUN runs a host on the data: in software it is the same after a game of the host's renderer
+   alone=$(RHITEST_RENDERER=software "$@") || return 1
+   after=$(RHITEST_RENDERER=software RHITEST_BEFORE_RENDERER=auto RHITEST_BEFORE="$SOFT_BEFORE" "$@") || { echo "$after"; return 1; }
+   [ -n "$alone" ] && [ "$alone" = "$after" ] || { echo "alone: $alone, after: $after"; return 1; }
+}
+
 static_memory() { # static_memory CORE MB: the core's zero-initialised data is no larger
    bss=$(size "$1" | awk 'NR == 2 { print $3 }')
    echo "core: $((bss / 1048576)) MB of static memory"
@@ -461,6 +467,21 @@ linux() {
    check "core on OpenGL: ...is what it is by itself" cmp "$WORK/core_gl.rgba" "$WORK/core_aftergl.rgba"
    check "core on Vulkan: Quake II after Heretic II" env RHITEST_BEFORE="$WORK/h2base/base/Htic2-0.pak" "$WORK/host_vulkan" "$WORK/core_aftervk.rgba" 120 plain "$CORE" "$WORK/data/baseq2/pak0.pak"
    check "core on Vulkan: ...is what it is by itself" cmp "$WORK/core_vk.rgba" "$WORK/core_aftervk.rgba"
+   # (...and when the game before was drawn by another renderer, or was to be
+   # and its context never came)
+   other_before() { # other_before HOST BEFORE'S OPTION CONTEXT("" where it comes up) ALONE [MODE]: Quake II after Heretic II on another renderer
+      ( RHITEST_BEFORE="$WORK/h2base/base/Htic2-0.pak"; RHITEST_BEFORE_RENDERER=$2; export RHITEST_BEFORE RHITEST_BEFORE_RENDERER
+        [ -z "$3" ] || { RHITEST_BEFORE_CONTEXT=1; export RHITEST_BEFORE_CONTEXT; }
+        [ $1 = host_gl ] && { RHITEST_RENDERER=opengl; export RHITEST_RENDERER; }
+        "$WORK/$1" "$WORK/other.rgba" 120 ${5:-} "$CORE" "$WORK/data/baseq2/pak0.pak" ) && cmp "$4" "$WORK/other.rgba"
+   }
+   check "core on OpenGL: after a game in software" other_before host_gl software "" "$WORK/core_gl.rgba"
+   check "core on OpenGL: after a game on Vulkan" other_before host_gl vulkan 1 "$WORK/core_gl.rgba"
+   check "core on Vulkan: after a game in software" other_before host_vulkan software "" "$WORK/core_vk.rgba" plain
+   check "core on Vulkan: after a game on OpenGL" other_before host_vulkan opengl 1 "$WORK/core_vk.rgba" plain
+   SOFT_BEFORE="$WORK/h2base/base/Htic2-0.pak"
+   check "core in software: after a game on OpenGL" soft_after "$WORK/host_gl" "$WORK/soft.rgba" 60 "$CORE" "$WORK/data/baseq2/pak0.pak"
+   check "core in software: after a game on Vulkan" soft_after "$WORK/host_vulkan" "$WORK/soft.rgba" 60 plain "$CORE" "$WORK/data/baseq2/pak0.pak"
    RHITEST_VERBOSE=1 RHITEST_RENDERER=opengl "$WORK/host_gl" "$WORK/core_h2bgl.rgba" 120 "$CORE" "$WORK/h2base/base/Htic2-0.pak" > "$WORK/h2third.txt" 2>&1
    check "core on OpenGL: ...and its player is seen from behind" h2_third
    check "core on Vulkan: drawn for an upscaler" "$WORK/host_vulkan" "$WORK/core_vku.rgba" 120 upscaler "$CORE" "$WORK/data/baseq2/pak0.pak"
@@ -1508,9 +1529,20 @@ windows() {
    # (the one core that is loaded plays Heretic II and then Quake II)
    python3 $T/make_pak.py "$WORK/h2base_win" h2base || fails=$((fails + 1))
    wafter() { RHITEST_BEFORE="Z:$WORK/h2base_win/base/Htic2-0.pak" w "$@"; }
-   for api in d3d11 d3d12; do
-      check "core on $api: Quake II after Heretic II" wafter host_$api.exe "$WORK/core_after_$api.rgba" 120 v2 "Z:$WORK/core.dll" "Z:$WORK/data/baseq2/pak0.pak"
-      check "core on $api: ...is what it is by itself" cmp "$WORK/core_${api}v2.rgba" "$WORK/core_after_$api.rgba"
+   # (...the first of them on the same renderer, in software, or on another
+   # one whose context never came)
+   wother() { RHITEST_BEFORE_RENDERER=software wafter "$@"; }
+   wnever() { RHITEST_BEFORE_RENDERER=$NEVER RHITEST_BEFORE_CONTEXT=1 wafter "$@"; }
+   for run in "d3d9 - d3d12" "d3d11 v2 d3d9" "d3d12 v2 d3d11"; do
+      set -- $run
+      api=$1; NEVER=$3; export NEVER
+      for how in after other never; do
+         case $how in after) said="Quake II after Heretic II" ;; other) said="...and after it in software" ;; never) said="...and after it on $3" ;; esac
+         check "core on $api: $said" w$how host_$api.exe "$WORK/core_${how}_$api.rgba" 120 $2 "Z:$WORK/core.dll" "Z:$WORK/data/baseq2/pak0.pak"
+         check "core on $api: ...is what it is by itself" cmp "$WORK/core_$api$2.rgba" "$WORK/core_${how}_$api.rgba"
+      done
+      SOFT_BEFORE="Z:$WORK/h2base_win/base/Htic2-0.pak"
+      check "core in software: after a game on $api" soft_after w host_$api.exe "$WORK/soft.rgba" 60 $2 "Z:$WORK/core.dll" "Z:$WORK/data/baseq2/pak0.pak"
    done
    check "core on d3d12: drawn for an upscaler" w host_d3d12.exe "$WORK/core_d3d12u.rgba" 120 upscaler "Z:$WORK/core.dll" "Z:$WORK/data/baseq2/pak0.pak"
    check "core on d3d11: a level of hundreds of textures and sounds" w host_d3d11.exe "$WORK/core_heavy11.rgba" 60 v2 "Z:$WORK/core.dll" "Z:$WORK/heavy/baseq2/pak0.pak"

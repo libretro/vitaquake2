@@ -1439,6 +1439,11 @@ const rhi_backend_t *rhi_active(void)
    return backend;
 }
 
+void rhi_uninstall(void)
+{
+   backend = NULL;
+}
+
 bool rhi_context_ready(void)
 {
    return context_ready;
