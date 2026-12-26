@@ -10,12 +10,15 @@ a CD is kept, and archives of the directory and of the CD.
 directory with the same files, a tab, the pack it is known by ("-": it is to
 be refused).
 """
+import gzip
 import hashlib
+import io
 import lzma
 import os
 import random
 import struct
 import sys
+import tarfile
 import zipfile
 import zlib
 
@@ -317,6 +320,24 @@ def wav(data):
             + b'data' + struct.pack('<I', len(data)) + data)
 
 
+def pak(files):
+    data, table = b'', b''
+    for name, body in files.items():
+        table += name.encode().ljust(56, b'\0') + struct.pack('<ii', 12 + len(data), len(body))
+        data += body
+    return b'PACK' + struct.pack('<ii', 12 + len(data), len(table)) + data + table
+
+
+def targz(files, form=tarfile.GNU_FORMAT):
+    b = io.BytesIO()
+    with tarfile.open(fileobj=b, mode='w', format=form) as t:
+        for name, data in files.items():
+            about = tarfile.TarInfo('./' + name)
+            about.size = len(data)
+            t.addfile(about, io.BytesIO(data))
+    return gzip.compress(b.getvalue(), 6, mtime=0)
+
+
 class Out:
     def __init__(self, path):
         self.path, self.list = path, []
@@ -433,6 +454,24 @@ def made_up(out):
         how = {'files': backslash, **how}
         out.put('cab%s.iso' % name, iso({'SETUP/' + n.upper(): d for n, d in cabinets(**how).items()}))
         out.image('cab%s.iso' % name, 'sof', 'base/pak0.pak')
+
+    # Its disc for Linux; a demo's pack on a disc beside the game's; and packs
+    # that are known by what is in them alone, in two directories, or in none
+    bulk = {'base/pak0.pak': rnd.randbytes(1300000) + stuff(900000), 'base/pak1.pak': stuff(30000)}
+    out.game('linux', bulk)
+    out.put('linux.iso', iso({'PAKS_TAR.GZ': targz(bulk), 'SETUP.SH': b'#!/bin/sh\n'}))
+    out.image('linux.iso', 'linux', 'base/pak0.pak')
+    out.put('linux2.iso', iso({'PAKS.TGZ': targz(bulk, tarfile.USTAR_FORMAT)}))
+    out.image('linux2.iso', 'linux', 'base/pak0.pak')
+    out.put('demo.iso', iso({'A/DEMO/BASE/PAK0.PAK': b'demo' * 99, **on_disc(sof, 'FULL/')}))
+    out.image('demo.iso', 'sof', 'base/pak0.pak')
+    known = {'base/pak0.pak': pak({'pics/colormap.pcx': b'x', 'ghoul/a.ghb': stuff(90000)}), 'base/pak1.pak': pak({'ghoul/b.ghb': stuff(20000)})}
+    out.game('known', known)
+    apart = {'One\\pak0.pak': known['base/pak0.pak'], 'Two\\pak1.pak': known['base/pak1.pak'], 'Three\\pak2.pak': pak({'x': b'x'})}
+    out.put('apart.iso', iso({'SETUP/' + n.upper(): d for n, d in cabinets(apart).items()}))
+    out.image('apart.iso', 'known', 'base/pak0.pak')
+    out.put('bare.rar', rar({n[5:]: d for n, d in known.items()}))
+    out.image('bare.rar', 'known', 'base/pak0.pak')
 
     # Archives: of a game's directory, and of a disc
     there = {'Some Game/' + n: d for n, d in heretic.items()}

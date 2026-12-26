@@ -1551,24 +1551,41 @@ static const struct { const char *ask, *dir, *pack; } games[] =
 
 #define NUM_GAMES ((int)(sizeof(games) / sizeof(games[0])))
 
-/* The file that is this game's pack, -1: it has none */
+/* The file that is this game's pack, -1: it has none. Of several (a disc has
+ * demos on it) it is the largest */
 static int Game_Find(int game)
 {
 	const char *base;
 	size_t n = strlen(games[game].dir);
-	int i;
+	int i, best = -1;
 
 	for (i = 0 ; i < numfiles ; i++)
 	{
 		base = Name_Base(files[i].name);
-		if (strcmp(base, games[game].pack))
+		if (strcmp(base, games[game].pack) || (best >= 0 && files[i].size <= files[best].size))
 			continue;
 		/* (Heretic II's is known by its name) */
 		if (game == 1 || (base - files[i].name > (int)n && base[-1] == '/' && !strncmp(base - 1 - n, games[game].dir, n)
 			&& (base - 1 - n == files[i].name || base[-2 - (int)n] == '/')))
-			return i;
+			best = i;
 	}
-	return -1;
+	return best;
+}
+
+/* File i under another name, which is the one that is kept */
+static bool File_As(int i, const char *path)
+{
+	dfile_t *f = File_Add(path, files[i].source, files[i].begin, files[i].stored);
+
+	if (!f)
+		return false;
+	f->size = files[i].size;
+	f->block = files[i].block;
+	f->blocks = files[i].blocks;
+	f->lead = files[i].lead;
+	files[i].blocks = NULL;
+	files[i].block = 0;
+	return true;
 }
 
 /* All that is in a pack's directory, in the game's own now */
@@ -1577,7 +1594,6 @@ static bool Game_Take(int found, const char *dir)
 	const size_t n = (size_t)(Name_Base(files[found].name) - files[found].name);
 	char path[NAME_ROOM * 2], from[NAME_ROOM];
 	int i, last = numfiles;
-	dfile_t *f;
 
 	memcpy(from, files[found].name, n);
 	for (i = 0 ; i < last ; i++)
@@ -1600,15 +1616,8 @@ static bool Game_Take(int found, const char *dir)
 		snprintf(path, sizeof(path), "%s/%s", dir, files[i].name + n);
 		if (strlen(path) >= NAME_ROOM || File_Find(path))
 			continue;
-		f = File_Add(path, files[i].source, files[i].begin, files[i].stored);
-		if (!f)
+		if (!File_As(i, path))
 			return false;
-		f->size = files[i].size;
-		f->block = files[i].block;
-		f->blocks = files[i].blocks;
-		f->lead = files[i].lead;
-		files[i].blocks = NULL;
-		files[i].block = 0;
 	}
 	return true;
 }
@@ -2004,6 +2013,76 @@ static int RETRO_CALLCONV Disc_Stat(const char *path, int32_t *size)
 		? RETRO_VFS_STAT_IS_VALID | RETRO_VFS_STAT_IS_DIRECTORY : 0;
 }
 
+/* The game a pack is of, by what is in it: 2 is Soldier of Fortune, whose
+ * models are like no other's, 0 Quake II; -1: neither */
+static int Pack_Game(int i)
+{
+	handle_t h;
+	uint8_t head[12], *list = NULL;
+	char name[57];
+	uint32_t at, size, k;
+	int game = -1;
+
+	if ((files[i].source < 0 && File_Source(&files[i]) < 0) || (files[i].block && !files[i].blocks && !Cab_Blocks(&files[i])))
+		return -1;
+	memset(&h, 0, sizeof(h));
+	h.file = &files[i];
+	h.number = -1;
+	if (Disc_Read((vfile_t *)(void *)&h, head, 12) == 12 && !memcmp(head, "PACK", 4))
+	{
+		at = Le32(head + 4);
+		size = Le32(head + 8) & ~63u;
+		h.pos = at;
+		if (size <= 32768 * 64 && (int64_t)at + size <= files[i].size && (list = (uint8_t *)malloc((size_t)size + 1)) != NULL
+			&& Disc_Read((vfile_t *)(void *)&h, list, size) == (int64_t)size)
+			for (k = 0 ; k < size && game != 2 ; k += 64)
+			{
+				memcpy(name, list + k, 56);
+				name[56] = 0;
+				if (Name_Ends(name, ".ghb") || !strcasecmp(name, "sound/sound.ams"))
+					game = 2;
+				else if (!strcasecmp(name, "pics/colormap.pcx"))
+					game = 0;
+			}
+	}
+	free(list);
+	if (h.inflate)
+		rinflate_free(h.inflate);
+	free(h.packed);
+	free(h.block);
+	return game;
+}
+
+/* Packs that are in no directory of a game's name, as a setup program may
+ * have them (and an archive of nothing but them): "pak1.pak" may be in
+ * another one than "pak0.pak" then. The game; -1: there is none */
+static int Game_Guess(const char *ask)
+{
+	const int last = numfiles;
+	char path[NAME_ROOM];
+	const char *base;
+	int i, first = -1, game = -1;
+
+	for (i = 0 ; i < last && first < 0 ; i++)
+		if (!strcmp(Name_Base(files[i].name), "pak0.pak") && (game = Pack_Game(i)) >= 0
+			&& (!ask[0] || !strcasecmp(ask, games[game].ask)))
+			first = i;
+	if (first < 0)
+		return -1;
+	if (!Game_Take(first, games[game].dir))
+		return -1;
+	for (i = 0 ; i < last ; i++)
+	{
+		base = Name_Base(files[i].name);
+		if (strlen(base) != 8 || strncmp(base, "pak", 3) || base[3] < '1' || base[3] > '9' || strcmp(base + 4, ".pak"))
+			continue;
+		snprintf(path, sizeof(path), "%s/%s", games[game].dir, base);
+		if (!File_Find(path) && Pack_Game(i) == game)
+			File_As(i, path);
+	}
+	return game;
+}
+
 /* A directory: what is beside the image in it, and then what is on it */
 typedef struct
 {
@@ -2265,6 +2344,79 @@ static void Cabs_List(void)
 	}
 }
 
+/* A disc for Linux has the game in a .tar.gz: gone through once, as a ZIP's
+ * is, and read where it lies */
+static int64_t Tar_Number(const uint8_t *p)
+{
+	int64_t n = 0;
+	int i;
+
+	for (i = 0 ; i < 11 && p[i] == ' ' ; i++)
+		;
+	for ( ; i < 12 && p[i] >= '0' && p[i] <= '7' ; i++)
+		n = n * 8 + (p[i] - '0');
+	return n;
+}
+
+static void Gzip_List(int packed)
+{
+	const dfile_t z = files[packed];
+	const int dirlen = (int)(Name_Base(z.name) - z.name);
+	uint8_t head[1024], tail[8];
+	char path[NAME_ROOM * 2];
+	int64_t at = 10, have = Source_Read(z.source, head, z.begin, sizeof(head)), size;
+	int n, flag;
+
+	if (have < 18 || head[0] != 0x1f || head[1] != 0x8b || head[2] != 8
+		|| !Source_All(z.source, tail, z.begin + z.size - 8, 8))
+		return;
+	if (head[3] & 4)
+		at += 2 + (int64_t)Le16(head + 10);
+	for (flag = 8 ; flag <= 16 ; flag *= 2)		/* its name, and a comment */
+		if (head[3] & flag)
+		{
+			while (at < have && head[at])
+				at++;
+			at++;
+		}
+	if (head[3] & 2)
+		at += 2;
+	size = Le32(tail + 4);
+	if (at >= have || at + 8 >= z.size || size / 1032 > z.size)
+		return;
+	n = Source_New(FROM_DEFLATE, z.source, z.begin + at, size);
+	if (n < 0)
+		return;
+	sources[n].stored = z.size - at - 8;
+	if (!Deflate_Index(&sources[n], Le32(tail)))
+	{
+		Disc_Say("damaged on the disc", z.name);
+		return;
+	}
+	for (at = 0 ; Source_All(n, head, at, 512) && !memcmp(head + 257, "ustar", 5) ; at += 512 + ((size + 511) & ~(int64_t)511))
+	{
+		size = Tar_Number(head + 124);
+		if (head[156] != '0' && head[156])
+			continue;
+		/* (GNU's has something else where the others have more of the name) */
+		snprintf(path, sizeof(path), "%.*star/%.*s/%.*s", dirlen, z.name, head[263] == '0' ? 155 : 0, (const char *)head + 345,
+			100, (const char *)head);
+		if (strlen(path) < NAME_ROOM && !File_Find(path))
+			File_Add(path, n, at + 512, size);
+	}
+}
+
+static void Gzips_List(void)
+{
+	const int last = numfiles;
+	int i;
+
+	for (i = 0 ; i < last ; i++)		/* (.tar: a short name of one; and no manual, that is packed too) */
+		if ((Name_Ends(files[i].name, ".gz") || Name_Ends(files[i].name, ".tgz") || Name_Ends(files[i].name, ".tar")) && files[i].source >= 0
+			&& files[i].size > 1024 * 1024)
+			Gzip_List(i);
+}
+
 static bool Disc_AnyGame(void)
 {
 	int i;
@@ -2420,6 +2572,8 @@ bool Disc_Mount(const char *path, const struct retro_vfs_interface_info *fronten
 		return false;
 	}
 	Cabs_List();
+	if (!Disc_AnyGame())
+		Gzips_List();
 	for (i = 0 ; i < NUM_GAMES && found < 0 ; i++)
 		if (!ask[0] || !strcasecmp(ask, games[i].ask))
 		{
@@ -2428,7 +2582,14 @@ bool Disc_Mount(const char *path, const struct retro_vfs_interface_info *fronten
 		}
 	first = numfiles;
 	quake = Game_Find(0);
-	if (found < 0 || !Game_Take(found, games[game].dir) || (game > 1 && quake >= 0 && strcmp(games[game].dir, "base")
+	if (found < 0)
+	{
+		game = Game_Guess(ask);
+		found = game >= 0 ? 0 : -1;
+	}
+	else if (!Game_Take(found, games[game].dir))
+		found = -1;
+	if (found < 0 || (game > 1 && quake >= 0 && strcmp(games[game].dir, "base")
 		&& !Game_Take(quake, "baseq2")))
 	{
 		Disc_Say("there is no game of these in it", image);
