@@ -214,11 +214,13 @@ static const float	r_turbsin[] =
 =============
 EmitWaterPolys
 
-Does a water warp on the pre-fragmented glpoly_t chain
+Does a water warp on the pre-fragmented glpoly_t chain. (@alpha is for water
+that is lit, a corner at a time: the current color does for what is not.)
 =============
 */
-void EmitWaterPolys (msurface_t *fa)
+void EmitWaterPolys (msurface_t *fa, float alpha)
 {
+	qboolean	lit = r_look == LOOK_SOF && r_worldmodel && r_worldmodel->lightdata;
 	glpoly_t	*p, *bp;
 	float		*v;
 	int			i;
@@ -230,13 +232,16 @@ void EmitWaterPolys (msurface_t *fa)
 		scroll = -64 * ( (r_newrefdef.time*0.5) - (int)(r_newrefdef.time*0.5) );
 	else
 		scroll = 0;
-	if (fa->polys && GL_GpuWarp (fa->polys, rdt, scroll))
+	if (!lit && fa->polys && GL_GpuWarp (fa->polys, rdt, scroll))
 		return;
+	if (lit)
+		qglEnableClientState (GL_COLOR_ARRAY);
 	for (bp=fa->polys ; bp ; bp=bp->next)
 	{
 		p = bp;
 		float* pUV = gTexCoordBuffer;
 		float* pPoint = gVertexBuffer;
+		float* pColor = gColorBuffer;
 		for (i=0,v=p->verts[0] ; i<p->numverts ; i++, v+=VERTEXSIZE)
 		{
 			os = v[3];
@@ -253,11 +258,21 @@ void EmitWaterPolys (msurface_t *fa)
 			*gTexCoordBuffer++ = t;
 			memcpy(gVertexBuffer, &v[0], sizeof(vec3_t));
 			gVertexBuffer += 3;
+			if (lit)
+			{
+				R_WaterLight (v, gColorBuffer);
+				gColorBuffer[3] = alpha;
+				gColorBuffer += 4;
+			}
 		}
 		glVertexAttribPointerMapped(0, pPoint);
 		glVertexAttribPointerMapped(1, pUV);
+		if (lit)
+			glVertexAttribPointerMapped(2, pColor);
 		GL_DrawPolygon(GL_TRIANGLE_FAN, p->numverts);
 	}
+	if (lit)
+		qglDisableClientState (GL_COLOR_ARRAY);
 }
 
 

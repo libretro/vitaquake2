@@ -336,6 +336,77 @@ static void R_LightSample (const msurface_t *surf, int sample)
 
 /*
 ===============
+R_FindWaterLight
+
+The level is there: what lights each corner of Soldier of Fortune's water,
+which has no light samples of its own and is as light as what is under it. In
+place of a corner's lightmap coordinates: the face, from 1, and the sample.
+===============
+*/
+void R_FindWaterLight (void)
+{
+	msurface_t	*fa;
+	glpoly_t	*p;
+	vec3_t		at, to;
+	int			i, j, k, found[2];
+
+	if (r_look != LOOK_SOF || !r_worldmodel || !r_worldmodel->lightdata)
+		return;
+	for (i=0, fa=r_worldmodel->surfaces ; i<r_worldmodel->numsurfaces ; i++, fa++)
+	{
+		if (!(fa->flags & SURF_DRAWTURB))
+			continue;
+		for (p=fa->polys ; p ; p=p->next)
+			for (j=0 ; j<p->numverts ; j++)
+			{
+				float	*v = p->verts[j];
+
+				/* (a corner is at a wall: a little out of it) */
+				VectorSubtract (p->verts[0], v, to);
+				VectorNormalize (to);
+				for (k=0 ; k<3 ; k++)
+					at[k] = to[k] = v[k] + to[k];
+				to[2] -= 2048;
+				found[0] = found[1] = 0;
+				if (RecursiveLightPoint (r_worldmodel->nodes, at, to) == 1)
+				{
+					found[0] = (int)(lightsurf - r_worldmodel->surfaces) + 1;
+					found[1] = lightsample;
+				}
+				memcpy (&v[5], found, sizeof(found));
+			}
+	}
+}
+
+/* ...and what that light is now */
+void R_WaterLight (const float *v, vec3_t color)
+{
+	const dlight_t	*dl = r_newrefdef.dlights;
+	vec3_t			dist;
+	float			add;
+	int				found[2], i;
+
+	memcpy (found, &v[5], sizeof(found));
+	if (found[0])
+	{
+		R_LightSample (r_worldmodel->surfaces + found[0] - 1, found[1]);
+		VectorCopy (pointcolor, color);
+	}
+	else
+		color[0] = color[1] = color[2] = 0.1f;
+	for (i=0 ; i<r_newrefdef.num_dlights ; i++, dl++)
+	{
+		VectorSubtract (v, dl->origin, dist);
+		add = (dl->intensity - VectorLength (dist))/256;
+		if (add > 0)
+			VectorMA (color, add, (float *)dl->color, color);
+	}
+	for (i=0 ; i<3 ; i++)
+		color[i] = color[i] > 1 ? 1 : color[i] < 0 ? 0 : color[i];
+}
+
+/*
+===============
 R_LightPoint
 ===============
 */

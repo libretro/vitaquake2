@@ -853,6 +853,8 @@ void D_TurbulentSurf (surf_t *s)
 	pface = s->msurf;
 	miplevel = 0;
 	cacheblock = pface->texinfo->image->pixels[0];
+	if (pface->texinfo->flags & SURF_WARP)
+		cacheblock = SWR_LitWater (pface, cacheblock, 64*64);
 	cachewidth = 64;
 
 	if (s->insubmodel)

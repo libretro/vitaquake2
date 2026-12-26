@@ -1445,6 +1445,7 @@ void R_BeginRegistration (char *model)
 	if ( strcmp(mod_known[0].name, fullname) || flushmap->value)
 		Mod_Free (&mod_known[0]);
 	r_worldmodel = Mod_ForName(fullname, true);
+	R_FindWaterLight ();
 
 	r_viewcluster = -1;
 }

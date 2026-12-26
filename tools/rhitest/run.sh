@@ -419,6 +419,8 @@ linux() {
    python3 $T/make_pak.py "$WORK/h2out" h2out && python3 $T/make_pak.py "$WORK/soflamp" soflamp || fails=$((fails + 1))
    check "core on OpenGL: Heretic II's level" env RHITEST_RENDERER=opengl "$WORK/host_gl" "$WORK/h2out_gl.rgba" 120 "$CORE" "$WORK/h2out/base/Htic2-0.pak"
    check "core on OpenGL: ...its walls are as light as it has them" colour "$WORK/h2out_gl.rgba" 960 544 40 0 40 20000
+   # (the wall of water is as light as the floor under it, and no more)
+   check "core on OpenGL: ...and so is their water" colour "$WORK/sof_gl.rgba" 960 544 174 3 86 18000
    check "core on OpenGL: a figure with no lamp by it" colour "$WORK/sof_gl.rgba" 960 544 214 45 218 28000 33000
    check "core on OpenGL: lamps by a figure" env RHITEST_RENDERER=opengl "$WORK/host_gl" "$WORK/lamp_gl.rgba" 120 "$CORE" "$WORK/soflamp/base/pak0.pak"
    check "core on OpenGL: ...shine on it" colour "$WORK/lamp_gl.rgba" 960 544 128 27 218 28000 33000
@@ -807,6 +809,7 @@ linux() {
       colour "$WORK/walls.rgba" 960 544 $2 $3 $4 20000
    }
    check "core in software: Soldier of Fortune's walls are as light as it has them" sof_walls sof/base/pak0.pak 55 0 55
+   check "core in software: ...and so is their water" sof_walls sof/base/pak0.pak 0 48 49
    check "core in software: ...and Heretic II's" sof_walls h2out/base/Htic2-0.pak 40 0 40
    python3 $T/make_pak.py "$WORK/sofequip" sofequip || fails=$((fails + 1))
    sof_throw() {
@@ -839,6 +842,18 @@ linux() {
    dog_lives() { ! sof_says sofdog 1:7:1 400 "The dog is dead"; }
    check "core in software: ...lives if nobody shoots it" dog_lives
    check "core in software: ...and dies if somebody does" sof_says sofdog 60:13:330 400 "The dog is dead"
+   # (a gun that nobody holds turns to the player and shoots, in its second
+   # skin, until it is shot to pieces; and Dekker sets one on him once he has
+   # had enough, not before)
+   python3 $T/make_pak.py "$WORK/sofgun" sofgun || fails=$((fails + 1))
+   check "core's sound: Soldier of Fortune's automatic gun shoots at the player" env RHITEST_AUDIO=1500 RHITEST_TONES=230:800 "$WORK/host_soft" "$CORE" "$WORK/sofgun/base/pak0.pak" 400 320x240 320 240
+   check "core in software: ...its skin is the one it was given" sof_seen sofgun 1:7:1 90 49 255 255 4000 6000 255 0 0 0 0
+   check "core in software: ...and it is shot to pieces" sof_says sofgun 60:13:330 400 "The gun is gone"
+   python3 $T/make_pak.py "$WORK/sofdekker" sofdekker || fails=$((fails + 1))
+   dekker() { rm -rf "$WORK/sofdekker/base/save"; RHITEST_PAD=$1 RHITEST_AUDIO=1500 RHITEST_TONES=230:250 "$WORK/host_soft" "$CORE" "$WORK/sofdekker/base/pak0.pak" 400 320x240 320 240; }
+   dekker_waits() { ! dekker 1:7:1; }
+   check "core's sound: Dekker sets a gun on the player when he is hurt enough" dekker 60:13:330
+   check "core's sound: ...and not before" dekker_waits
    python3 $T/make_pak.py "$WORK/sofmission" sofmission || fails=$((fails + 1))
    check "core in software: Soldier of Fortune's missions: a helicopter, a tank and a countdown" sof_says sofmission 1:7:1 400 "It is up there" "The tank is gone" "Time is up"
    check "core in software: ...and what there is to do" env RHITEST_PAD=60:2:4 RHITEST_PICTURE="$WORK/brief.rgba" "$WORK/host_soft" "$CORE" "$WORK/sofmission/base/pak0.pak" 90 960x544 960 544

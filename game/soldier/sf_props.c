@@ -198,11 +198,6 @@ static const sf_prop_t sf_props[] = {
 	{ "misc_generic_flag_pole", "ghoul/objects/generic/flag_pole/flag_pole.ghb" },
 	{ "misc_generic_forklift", "ghoul/objects/generic/forklift/forklift.ghb" },
 	{ "misc_generic_garbage_bag", "ghoul/objects/generic/garbage_bag/bag.ghb" },
-	{ "misc_generic_gun_auto", "ghoul/:gun_auto" },
-	{ "misc_generic_gun_auto2", "ghoul/:gun_auto" },
-	{ "misc_generic_gun_auto3", "ghoul/:gun_auto" },
-	{ "misc_generic_gun_big", "ghoul/:gun_big" },
-	{ "misc_generic_gun_castle", "ghoul/:gun_auto" },
 	{ "misc_generic_heap", "ghoul/objects/generic/heap_generic/heap.ghb" },
 	{ "misc_generic_light_beam", "ghoul/objects/generic/beam/beam.ghb" },
 	{ "misc_generic_light_flare", "ghoul/objects/light/flare/flare.ghb" },
@@ -495,6 +490,18 @@ SF_SpawnProp(edict_t *ent)
 		VectorScale(ent->mins, size, ent->mins);
 		VectorScale(ent->maxs, size, ent->maxs);
 		SF_Resize(ent, size);
+	}
+
+	/* (it is that picture of its list, but for a few) */
+	ent->s.skinnum = st.skin;
+
+	if (!strcmp(ent->classname, "misc_generic_barrel_chemical"))
+	{
+		ent->s.skinnum = (ent->spawnflags & 4) ? 1 : (st.skin == 1) ? 2 : 0;
+	}
+	else if (!strcmp(ent->classname, "misc_generic_sink"))
+	{
+		ent->s.skinnum = (st.skin == 2) ? 0 : 2;
 	}
 
 	SF_SetModel(ent, p->model);

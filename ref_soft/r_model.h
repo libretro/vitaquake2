@@ -118,6 +118,8 @@ typedef struct msurface_s
 
 	struct msurface_s *nextalphasurface;
 	struct entity_s	*alphaentity;	/* whose it is, in that chain */
+	struct msurface_s *under;		/* (Soldier of Fortune's water: what it is lit as, */
+	int			undersample;		/* and which of its samples) */
 } msurface_t;
 
 

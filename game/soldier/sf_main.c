@@ -98,6 +98,6 @@ SF_Spawn(edict_t *ent)
 		return false;
 	}
 
-	return SF_SpawnTrigger(ent) || SF_SpawnVehicle(ent) || SF_SpawnScript(ent) || SF_SpawnSound(ent) || SF_SpawnEffect(ent) || SF_SpawnProp(ent) || SF_SpawnPerson(ent) || SF_SpawnItem(ent) || SF_SpawnWorld(ent);
+	return SF_SpawnTrigger(ent) || SF_SpawnVehicle(ent) || SF_SpawnScript(ent) || SF_SpawnSound(ent) || SF_SpawnEffect(ent) || SF_SpawnGun(ent) || SF_SpawnProp(ent) || SF_SpawnPerson(ent) || SF_SpawnItem(ent) || SF_SpawnWorld(ent);
 }
 

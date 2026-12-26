@@ -72,7 +72,7 @@ SF_Vehicle(const edict_t *ent)
 }
 
 /* (0 to 4: how much they are up to) */
-static int
+int
 SF_Tough(void)
 {
 	int s = (int)skill->value;
@@ -96,7 +96,7 @@ SF_IsVehicle(const edict_t *ent)
 }
 
 /* a point of a model's, where that is */
-static void
+void
 SF_PointOf(const vec3_t origin, vec3_t angles, const vec3_t point, vec3_t at)
 {
 	vec3_t forward, right, up;
@@ -110,7 +110,7 @@ SF_PointOf(const vec3_t origin, vec3_t angles, const vec3_t point, vec3_t at)
 	}
 }
 
-static float
+float
 SF_YawOff(float want, float is)
 {
 	float d = anglemod(want - is);
@@ -119,7 +119,7 @@ SF_YawOff(float want, float is)
 }
 
 /* so far at once, and no further; true: it is there */
-static qboolean
+qboolean
 SF_Toward(float *is, float want, float step)
 {
 	float d = want - *is;

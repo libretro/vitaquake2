@@ -441,7 +441,7 @@ static void R_RenderBrushPoly (msurface_t *fa)
 			        gl_state.inverse_intensity,
 					gl_state.inverse_intensity,
 					1.0f );
-		EmitWaterPolys (fa);
+		EmitWaterPolys (fa, 1);
 		GL_TexEnv( GL_REPLACE );
 
 		return;
@@ -622,7 +622,7 @@ void R_DrawAlphaSurfaces (void)
 			s->alphaentity->angles[2] = -s->alphaentity->angles[2];
 		}
 		if (s->flags & SURF_DRAWTURB)
-			EmitWaterPolys (s);
+			EmitWaterPolys (s, (s->texinfo->flags & SURF_TRANS33) ? 0.33f : (s->texinfo->flags & SURF_TRANS66) ? 0.66f : 1);
 		else if ((s->texinfo->flags & SURF_CUTOUT) && !(s->texinfo->flags & (SURF_TRANS33|SURF_TRANS66)))
 			DrawGLCutout (s);
 		else

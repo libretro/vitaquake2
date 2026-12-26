@@ -1130,7 +1130,8 @@ void R_BuildPolygonFromSurface(msurface_t *fa)
 
 	if ( fa->texinfo->flags & SURF_WARP )
 	{
-		r_polydesc.pixels       = fa->texinfo->image->pixels[0];
+		r_polydesc.pixels       = SWR_LitWater (fa, fa->texinfo->image->pixels[0],
+			fa->texinfo->image->width*fa->texinfo->image->height);
 		r_polydesc.pixel_width  = fa->texinfo->image->width;
 		r_polydesc.pixel_height = fa->texinfo->image->height;
 	}

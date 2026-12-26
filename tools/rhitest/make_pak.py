@@ -26,7 +26,7 @@ import struct
 import sys
 
 # (Soldier of Fortune's layout)
-SOF_MODES = ('sof', 'sofbare', 'sofman', 'sofpast', 'soffoe', 'sofscene', 'sofsound', 'sofeffect', 'sofequip', 'sofmission', 'sofdog', 'sofmenu', 'sofpage', 'sofhead', 'sofarm', 'sofblown', 'sofgren', 'sofbreak', 'soflamp')
+SOF_MODES = ('sof', 'sofbare', 'sofman', 'sofpast', 'soffoe', 'sofscene', 'sofsound', 'sofeffect', 'sofequip', 'sofmission', 'sofdog', 'sofmenu', 'sofpage', 'sofhead', 'sofarm', 'sofblown', 'sofgren', 'sofbreak', 'soflamp', 'sofgun', 'sofdekker')
 
 
 def pcx(width, height, pixels, palette):
@@ -735,6 +735,22 @@ def box_map(mode=''):
                                         b'"classname" "m_x_rottweiler"\n"origin" "10 0 -40"\n"angle" "180"\n"killtarget" "said"\n}\n'
                                         b'{\n"classname" "trigger_relay"\n"origin" "0 0 0"\n"targetname" "said"\n"message" "The dog is dead."')
             assert b'm_x_rottweiler' in entities
+        if mode == 'sofgun':
+            # (a gun nobody holds: it looks aside, and has its second skin)
+            entities = entities.replace(b'"classname" "misc_iraq_pottery"\n"origin" "40 30 -40"',
+                                        b'"classname" "misc_generic_gun_auto"\n"origin" "64 0 -20"\n"angle" "90"\n"spawnflags" "13"\n"minpitch" "45"\n"skin" "1"\n"target" "said"\n}\n'
+                                        b'{\n"classname" "trigger_relay"\n"origin" "0 0 0"\n"targetname" "said"\n"message" "The gun is gone."')
+            assert b'gun_auto' in entities
+        if mode == 'sofdekker':
+            # (the last of them, who sets guns on the player when he has had
+            # enough; and is torn apart when a scene has it so)
+            entities = entities.replace(b'"classname" "misc_iraq_pottery"\n"origin" "40 30 -40"',
+                                        b'"classname" "m_x_mraiderboss2"\n"origin" "40 0 -30"\n"angle" "180"\n"killtarget" "split"\n}\n'
+                                        b'{\n"classname" "func_Dekker_console"\n"origin" "60 0 -30"\n}\n'
+                                        b'{\n"classname" "func_Dekker_diehere"\n"origin" "40 20 -30"\n}\n'
+                                        b'{\n"classname" "func_Dekker_split"\n"origin" "0 0 0"\n"targetname" "split"\n}\n'
+                                        b'{\n"classname" "misc_generic_gun_castle"\n"origin" "60 90 -30"\n"angle" "180"\n"targetname" "dekkergun2"\n"spawnflags" "52"\n"wait" "5"')
+            assert b'Dekker_split' in entities
         if mode == 'sofmission':
             # (two seconds, and what comes of them; a tank and a helicopter
             # that a script has something for; and something new to do)
@@ -1373,6 +1389,18 @@ def main():
                     ('STD_IPANT_N', ()), ('STD_W_N', ()), ('STD_R_N', ()), ('STD_JATTACK_N', ((50.0, 'fire', ''),)), ('STD_STOSIDE_RT', ())))
                 files['ghoul/enemy/rottweiler/rottweiler.tga'] = tga(32, 32, lambda x, y: (60, 40, 20))
                 files['sound/enemy/dog/bite1.wav'] = files['sound/enemy/dog/bite2.wav'] = wav(22050, 0.4, 230)
+            if mode == 'sofgun':
+                auto = 'ghoul/objects/generic/gun_auto/'
+                files[auto + 'base.ghb'], files[auto + 'gun.ghb'] = ghb('GUN', 12.0), ghb('GUN', 20.0)
+                files[auto + 'gun.ifl'] = b'gun.tga gun2.tga\r\n'
+                files[auto + 'gun.tga'] = tga(32, 32, lambda x, y: (255, 0, 0))
+                files[auto + 'gun2.tga'] = tga(32, 32, lambda x, y: (40, 230, 230))
+                files['sound/weapons/autoshot/fire.wav'] = wav(22050, 0.4, 230)
+            if mode == 'sofdekker':
+                for name in ('base', 'shield', 'gunright', 'gunleft'):
+                    files['ghoul/objects/generic/gun_big/%s.ghb' % name] = ghb('GUN', 20.0)
+                files['ghoul/objects/generic/gun_big/gun.tga'] = tga(32, 32, lambda x, y: (40, 230, 230))
+                files['sound/enemy/mgun/wake2.wav'] = wav(22050, 0.4, 230)
             if mode == 'sofmission':
                 for name in ('chopper/cobrass', 'tank/tank', 'tank/turret'):
                     files['ghoul/enemy/%s.ghb' % name] = ghb('BOX', 30.0, [('BOLT_CANON', (20.0, 0.0, 0.0)), ('ROTOR_MAIN', (0.0, 0.0, 20.0))])
@@ -1406,6 +1434,7 @@ def main():
                 + ((('STD_TGRENADE_N_A_N', ((50.0, 'throw', ''),)),) if mode == 'sofgren' else ()))
             files[man + 'b.tga'] = tga(32, 32, lambda x, y: (120, 160, 90))
             files[man + ('irqrepgdb' if mode == 'sofgren' else 'irqsoldier2b') + '_poff.gsq'] = b'#everyone_poff\r\n'
+            files[man + 'dekker2_poff.gsq'] = b'#everyone_poff\r\n'
             files[man + 'everyone_poff.gsq'] = b'box\r\n' if mode == 'sofpast' else b'_crewhead\r\n'
             files['ghoul/enemy/bolt/w_machinegun.ghb'] = ghb('B', 8.0, [('TO_WBOLT_HAND_R', (0.0, 0.0, 0.0))])
             files['ghoul/enemy/bolt/b.tga'] = tga(32, 32, lambda x, y: (40, 40, 40))

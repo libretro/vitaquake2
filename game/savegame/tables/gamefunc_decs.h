@@ -1193,6 +1193,12 @@ extern void SF_KnifeTouch ( edict_t * self , edict_t * other , cplane_t * plane 
 extern void SF_LimbTouch ( edict_t * self , edict_t * other , cplane_t * plane , csurface_t * surf ) ;
 extern void SF_BreakPain ( edict_t * self , edict_t * other , float kick , int damage ) ;
 extern void SF_PropDie ( edict_t * self , edict_t * inflictor , edict_t * attacker , int damage , vec3_t point ) ;
+extern void SF_GunThink ( edict_t * self ) ;
+extern void SF_GunWakes ( edict_t * self ) ;
+extern void SF_GunUse ( edict_t * self , edict_t * other , edict_t * activator ) ;
+extern void SF_GunPain ( edict_t * self , edict_t * other , float kick , int damage ) ;
+extern void SF_GunDie ( edict_t * self , edict_t * inflictor , edict_t * attacker , int damage , vec3_t point ) ;
+extern void SF_SplitUse ( edict_t * self , edict_t * other , edict_t * activator ) ;
 extern void SF_ThrownDie ( edict_t * self , edict_t * inflictor , edict_t * attacker , int damage , vec3_t point ) ;
 extern void SF_HealthUse ( edict_t * self , edict_t * other , edict_t * activator ) ;
 extern void SF_SpawnerUse ( edict_t * self , edict_t * other , edict_t * activator ) ;

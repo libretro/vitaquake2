@@ -90,6 +90,7 @@
 {"currentmove", FOFS(monsterinfo.currentmove), F_MMOVE, FFL_NOSPAWN},
 {"endfunc", FOFS(moveinfo.endfunc), F_FUNCTION, FFL_NOSPAWN},
 {"lip", STOFS(lip), F_INT, FFL_SPAWNTEMP},
+{"skin", STOFS(skin), F_INT, FFL_SPAWNTEMP},
 {"skinnum", STOFS(skinnum), F_INT, FFL_SPAWNTEMP},
 {"materialtype", STOFS(materialtype), F_LSTRING, FFL_SPAWNTEMP},
 {"zangle", STOFS(zangle), F_FLOAT, FFL_SPAWNTEMP},

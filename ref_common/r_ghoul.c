@@ -97,6 +97,7 @@ qboolean R_GhoulOpen (rghoul_t *r, const char *name)
 	memset (r, 0, sizeof(*r));
 	if (!GhoulKit_Open (&r->kit, name))
 		return false;
+	r->police = strstr (name, "/car_american/") != NULL;
 	VectorSet (r->mins, 99999, 99999, 99999);
 	VectorSet (r->maxs, -99999, -99999, -99999);
 	for (i=0 ; i<r->kit.numpieces ; i++)
@@ -157,7 +158,7 @@ struct image_s *R_GhoulImage (const rghoul_t *r, int piece, int mesh, int materi
 		skin = i ? (i - 1)*3 + mesh % 3 : piece || Q_stricmp ((char *)m->name, "F") ? 0 : (skin >> 1) & 3;
 	}
 	else
-		skin &= 255;
+		skin = Q_stricmp ((char *)m->name, "WINDOWS") ? skin & 255 : 0;
 	material += r->firstmat[piece];
 	if (material >= RGHOUL_MATERIALS || !r->count[material])
 		return NULL;
@@ -200,6 +201,15 @@ qboolean R_GhoulSeen (const rghoul_t *r, int piece, int mesh, int frame, int ski
 		return !piece && mesh == (skin >> 8) - 1;
 	if (!r->kit.person && !piece && mesh < (int)sizeof(r->kit.off)*8 && (r->kit.off[mesh >> 3] & (1 << (mesh & 7))))
 		return false;
+	/* (an American car is the police's, or a taxi, or neither) */
+	if (r->police && !piece)
+	{
+		skin &= 255;
+		if (!Q_strncasecmp (g->meshes[mesh].name, "_TAXI", 5) ? skin != 1 : (skin == 1 || skin == 2)
+			&& (!Q_strncasecmp (g->meshes[mesh].name, "RED", 3) || !Q_strncasecmp (g->meshes[mesh].name, "BLUE", 4)
+			|| !Q_stricmp ((char *)g->meshes[mesh].name, "MIDDLE_SECTION")))
+			return false;
+	}
 	if (r->kit.person && (skin & PERSON_NOWEAPON) && !Q_strncasecmp (strrchr (g->name, '/'), "/w_", 3))
 		return false;
 	return Ghoul_Seen (g, &g->meshes[mesh], frame);

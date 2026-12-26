@@ -45,7 +45,7 @@ typedef struct
 	const char *held; /* ghoul/enemy/bolt */
 } sf_arm_t;
 
-enum { W_NONE, W_PISTOL1, W_PISTOL2, W_MPISTOL, W_ASSAULT, W_SNIPER, W_SLUGGER, W_SHOTGUN, W_MGUN, W_ROCKET, W_MPG, W_FLAME, W_JAWS, W_HORNS };
+enum { W_NONE, W_PISTOL1, W_PISTOL2, W_MPISTOL, W_ASSAULT, W_SNIPER, W_SLUGGER, W_SHOTGUN, W_MGUN, W_ROCKET, W_MPG, W_FLAME, W_JAWS, W_HORNS, W_PULSE };
 
 static const sf_arm_t sf_arms[] = {
 	{ NULL, ARMS_NONE, 0, 0, 0, 0, 0, 0, NULL, NULL, NULL },
@@ -71,7 +71,9 @@ static const sf_arm_t sf_arms[] = {
 		"weapons/othermz/mpgbeam1", "ghoul/enemy/bolt/w_mpg.ghb" },
 	{ NULL, ARMS_RIFLE, 100, 15, 0.1f, 0.2f, 260, 4, "weapons/flamegun/fire.wav", NULL, NULL },
 	{ NULL, ARMS_JAWS, 100, 30, 0, 0, 100, 1, NULL, NULL, NULL },
-	{ NULL, ARMS_HORNS, 100, 0, 0, 0, 0, 1, NULL, NULL, NULL }
+	{ NULL, ARMS_HORNS, 100, 0, 0, 0, 0, 1, NULL, NULL, NULL },
+	{ NULL, ARMS_SHOTGUN, 100, 240, 0.02f, 2.5f, 1024, 1, "enemy/dekker/fire.wav",
+		"weapons/othermz/gb_dekmz", "ghoul/enemy/bolt/w_mpg.ghb" }
 };
 
 /* what they do with each kind, the first there is */
@@ -201,7 +203,7 @@ static const sf_person_t sf_people[] = {
 	{ "m_nyc_mpunk", 'm', "nypunk", W_SHOTGUN, SIDE_GANG, 0, "sk" },
 	{ "m_x_miraqboss", 'm', "amu", W_NONE, SIDE_THEIRS, 0, NULL },
 	{ "m_x_mraiderboss1", 'm', "dekker1", W_PISTOL2, SIDE_THEIRS, 2, NULL },
-	{ "m_x_mraiderboss2", 'm', "dekker2", W_MPG, SIDE_THEIRS, 10, NULL },
+	{ "m_x_mraiderboss2", 'm', "dekker2", W_PULSE, SIDE_THEIRS, 10, NULL },
 	{ "m_irq_msoldier1", 'm', "irqsoldier1", W_SNIPER, SIDE_THEIRS, 0, "so" },
 	{ "m_irq_msoldier2a", 'm', "irqsoldier2", W_ASSAULT, SIDE_THEIRS, 0, "so" },
 	{ "m_irq_msoldier2b", 'm', "irqsoldier2b", W_MGUN, SIDE_THEIRS, 0, "so" },
@@ -354,6 +356,8 @@ enum
 #define P_SITS(ent) ((ent)->count)			/* (a dog: it does) */
 #define P_SPOKE(ent) ((ent)->fly_sound_debounce_time)
 #define P_THREW(ent) ((ent)->touch_debounce_time)	/* not before that again */
+#define P_PHASE(ent) ((ent)->monsterinfo.power_armor_power)	/* (Dekker's, DEKKER_...) */
+#define P_THERE(ent) ((ent)->monsterinfo.trail_time)	/* he is where he goes by then */
 
 enum { PART_NONE, PART_HEAD, PART_BODY, PART_ARM, PART_LEG };
 
@@ -1043,6 +1047,17 @@ SF_PersonCheck(edict_t *self)
 	return true;
 }
 
+/* What the player has of somebody else's shot: a tenth of what his own does,
+ * or more. (The base game has it halved again where it is easy.) */
+int
+SF_ToPlayer(int damage)
+{
+	static const float worse[4] = { 0.1f, 0.1f, 0.15f, 0.25f };
+	int take = (int)(damage * worse[(int)skill->value & 3]);
+
+	return take < 1 ? 1 : take;
+}
+
 /*
  * A shot that finds what of somebody it goes into: past his ear is past him.
  */
@@ -1127,14 +1142,9 @@ SF_Bullet(edict_t *self, vec3_t start, vec3_t aim, int damage, int kick,
 	{
 		take = SF_VehicleTakes(tr.ent, damage);
 
-		/* (a shot of theirs is a tenth as bad as one's own, or more; the
-		 * base game has it halved again where it is easy) */
-		if (tr.ent->client && (SF_Person(self) || SF_IsVehicle(self)))
+		if (tr.ent->client && !self->client)
 		{
-			static const float worse[4] = { 0.1f, 0.1f, 0.15f, 0.25f };
-
-			take = (int)(damage * worse[(int)skill->value & 3]);
-			take = take < 1 ? 1 : take;
+			take = SF_ToPlayer(damage);
 		}
 
 		if (!tr.ent->client && !(tr.ent->svflags & SVF_MONSTER))
@@ -1301,6 +1311,11 @@ SF_ShootAt(edict_t *self, vec3_t start, vec3_t dir)
 	if (arm->kind == ARMS_LAUNCHER)
 	{
 		SF_FireRocket(self, start, dir, arm->damage);
+	}
+	else if (who->weapon == W_PULSE)
+	{
+		gi.sound(self, CHAN_WEAPON, gi.soundindex((char *)arm->noise), 1, ATTN_NONE, 0);
+		SF_FireBeam(self, start, dir, true);
 	}
 	else if (who->weapon == W_SHOTGUN)
 	{
@@ -1801,7 +1816,8 @@ SF_DoOrder(edict_t *self, sf_order_t *order, const float *step, qboolean over)
 		}
 	}
 
-	if (act->kind == ACT_GO)
+	/* (for so long and to nowhere: as his movement takes him) */
+	if ((act->kind == ACT_GO) && (order->goes || (order->seconds < 0)))
 	{
 		if (!order->goes)
 		{
@@ -1978,6 +1994,141 @@ SF_BeastIdle(edict_t *self, qboolean over)
 	}
 }
 
+/* ---------------------------------------------------------------- Dekker */
+
+enum { DEKKER_FIGHTS, DEKKER_TO_CONSOLE, DEKKER_TO_LAST, DEKKER_LAST };
+
+static void
+SF_DekkerGoes(edict_t *self, const char *where, int phase)
+{
+	edict_t *place = G_Find(NULL, FOFS(classname), (char *)where);
+
+	P_PHASE(self) = phase;
+	P_THERE(self) = level.time;
+
+	if (place)
+	{
+		P_THERE(self) += 20;
+		self->goalentity = place;
+		self->monsterinfo.aiflags |= AI_COMBAT_POINT;
+		SF_PersonRun(self);
+	}
+}
+
+/* (or it took him too long) */
+static qboolean
+SF_DekkerIsThere(const edict_t *self, float near_enough)
+{
+	const edict_t *place = self->goalentity;
+	float x, y;
+
+	if ((level.time >= P_THERE(self)) || !place || !place->inuse)
+	{
+		return true;
+	}
+
+	x = place->s.origin[0] - self->s.origin[0];
+	y = place->s.origin[1] - self->s.origin[1];
+	return x * x + y * y < near_enough * near_enough;
+}
+
+/* The last of them: what he wears shocks who comes near; hurt enough he goes
+ * and sets the hall's guns on the player, and then makes his stand. */
+static void
+SF_Dekker(edict_t *self)
+{
+	static const char *guns[] = { "dekkergun1", "dekkergun2", "dekkergun3" };
+	edict_t *player = &g_edicts[1], *gun;
+	vec3_t v, up = { 0, 0, 1 };
+	int i;
+
+	if ((P_DOES(self) >= DO_DIE) || (SF_Arm(self)->kind == ARMS_NONE) || !SF_IsFoe(self, player) || SF_Held(player))
+	{
+		return;
+	}
+
+	/* (he always knows where the player is) */
+	if (self->enemy != player)
+	{
+		self->enemy = player;
+		FoundTarget(self);
+	}
+
+	VectorSubtract(player->s.origin, self->s.origin, v);
+
+	if ((VectorLength(v) < 70) && !(level.framenum % 5))
+	{
+		SF_Effect(SF_EffectIndex("environ/dekarmor1"), self->s.origin, up, NULL);
+		T_Damage(player, self, self, v, player->s.origin, vec3_origin, SF_ToPlayer(5), 0, DAMAGE_NO_KNOCKBACK, MOD_HIT);
+	}
+
+	switch (P_PHASE(self))
+	{
+		case DEKKER_FIGHTS:
+
+			if (self->health * 4 < self->max_health * 3)
+			{
+				SF_DekkerGoes(self, "func_Dekker_console", DEKKER_TO_CONSOLE);
+			}
+
+			break;
+
+		case DEKKER_TO_CONSOLE:
+
+			if (SF_DekkerIsThere(self, 90))
+			{
+				for (i = 0; i < 3; i++)
+				{
+					gun = G_Find(NULL, FOFS(targetname), (char *)guns[i]);
+
+					if (gun && gun->use)
+					{
+						gun->use(gun, self, self);
+					}
+				}
+
+				SF_DekkerGoes(self, "func_Dekker_diehere", DEKKER_TO_LAST);
+			}
+
+			break;
+
+		case DEKKER_TO_LAST:
+
+			if (SF_DekkerIsThere(self, 70))
+			{
+				P_PHASE(self) = DEKKER_LAST;
+				self->goalentity = NULL;
+				self->monsterinfo.aiflags &= ~AI_COMBAT_POINT;
+				self->monsterinfo.aiflags |= AI_STAND_GROUND;
+				SF_Decide(self);
+			}
+
+			break;
+
+		default:
+			break;
+	}
+}
+
+/* func_Dekker_split */
+void
+SF_SplitUse(edict_t *self, edict_t *other, edict_t *activator)
+{
+	edict_t *who = NULL;
+	vec3_t from;
+
+	while ((who = G_Find(who, FOFS(classname), "m_x_mraiderboss2")) != NULL)
+	{
+		if (!(who->svflags & SVF_NOCLIENT))
+		{
+			VectorCopy(who->s.origin, from);
+			from[2] += 40;
+			SF_TearApart(who, from);
+			return;
+		}
+	}
+}
+
 void
 SF_PersonThink(edict_t *self)
 {
@@ -1997,6 +2148,11 @@ SF_PersonThink(edict_t *self)
 		M_CheckGround(self);
 		M_CatagorizePosition(self);
 		return;
+	}
+
+	if (SF_Person(self)->weapon == W_PULSE)
+	{
+		SF_Dekker(self);
 	}
 
 	over = SF_Advance(self, step);
@@ -2649,6 +2805,12 @@ SF_PrecachePerson(const sf_person_t *who, const char *model)
 	if (arm->kind == ARMS_LAUNCHER)
 	{
 		SV_GhoulIndex("ghoul/weapon/projectiles/rocket/rocket.ghb");
+	}
+
+	if (who->weapon == W_PULSE)
+	{
+		SF_EffectIndex("weapons/world/gb_dek2");
+		SF_EffectIndex("environ/dekarmor1");
 	}
 
 	if (who->armor & 3)

@@ -533,7 +533,7 @@ SF_misc_siberia_roadflare(edict_t *ent)
 }
 
 /* what is nothing here, and what is only where somebody looks for it */
-static const char *sf_marks[] = { "func_Dekker_", "_point_", NULL };
+static const char *sf_marks[] = { "func_Dekker_console", "func_Dekker_diehere", "_point_", NULL };
 
 typedef struct
 {
@@ -552,6 +552,7 @@ static const sf_trigger_t sf_triggers[] = {
 	{ "trigger_keep_using", SF_WheelUse, SF_WheelTouch, SF_WheelThink },
 	{ "func_ignite", SF_IgniteUse, NULL, NULL },
 	{ "func_player_item", SF_GiveUse, NULL, NULL },
+	{ "func_Dekker_split", SF_SplitUse, NULL, NULL },
 	{ "func_snipercam_zoom", SF_ZoomUse, NULL, NULL },
 	{ "environ_chunk_spewer", SF_SpewUse, NULL, NULL },
 	{ NULL, NULL, NULL, NULL }

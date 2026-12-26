@@ -1383,6 +1383,7 @@ void SWR_BeginRegistration (char *model)
 	if ( strcmp(mod_known[0].name, fullname) || flushmap->value)
 		SWR_Mod_Free(&mod_known[0]);
 	r_refsoft_worldmodel = SWR_RegisterModel (fullname);
+	SWR_FindWaterLight ();
 	R_NewMap ();
 }
 

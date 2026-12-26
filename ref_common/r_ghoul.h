@@ -14,6 +14,7 @@ typedef struct
 {
 	ghoulkit_t		kit;
 	float			mins[3], maxs[3];
+	qboolean		police;	/* (a car that has a skin's parts) */
 	int				firstmat[GHOUL_PIECES], numimages;
 	short			first[RGHOUL_MATERIALS], count[RGHOUL_MATERIALS];	/* a material's */
 	struct image_s	*images[RGHOUL_IMAGES];

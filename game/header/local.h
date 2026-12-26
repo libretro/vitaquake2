@@ -363,6 +363,7 @@ typedef struct
 	char *parm[SF_PARMS];
 	vec3_t color; /* (Soldier of Fortune: of a fade) */
 	char *spawns[3]; /* (...and who comes of a spawner) */
+	int skin; /* (...of its props) */
 	int material, surfacetype; /* (Soldier of Fortune: what breaks, and as what) */
 	int distance;
 	int height;
@@ -1159,6 +1160,7 @@ void SF_UseWeapon(edict_t *ent, gitem_t *item);
 void SF_SetStats(edict_t *ent);
 qboolean SF_TakeRounds(gclient_t *client, const gitem_t *item);
 qboolean SF_SpawnPerson(edict_t *ent);
+qboolean SF_SpawnGun(edict_t *ent);
 qboolean SF_CanBeTold(const edict_t *ent);
 void SF_Told(edict_t *ent);
 void SF_Released(edict_t *ent);
@@ -1222,7 +1224,9 @@ void SF_RestoreScripts(const void *state);
 qboolean SF_SameSide(const edict_t *a, const edict_t *b);
 void SF_Bullet(edict_t *self, vec3_t start, vec3_t aim, int damage, int kick,
 		float spread, float range, int mod);
+int SF_ToPlayer(int damage);
 void SF_Wound(edict_t *who, const char *part, int damage, vec3_t dir, vec3_t point, qboolean heavy);
+void SF_SplitUse(edict_t *self, edict_t *other, edict_t *activator);
 void SF_TearApart(edict_t *who, vec3_t from);
 void SF_PrecacheGore(void);
 void SF_Chunks(vec3_t at, vec3_t dir, int count, int size, int kind, int surface, const vec3_t room);

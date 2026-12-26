@@ -81,6 +81,13 @@ surfcache_t *D_CacheSurface(msurface_t *surface, int miplevel)
    return NULL;
 }
 
+byte *SWR_LitWater(const msurface_t *surf, byte *pixels, int count)
+{
+   (void)surf;
+   (void)count;
+   return pixels;
+}
+
 static unsigned seed = 2463534242u;
 static float chance(void)
 {

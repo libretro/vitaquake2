@@ -814,6 +814,11 @@ SF_FireBeam(edict_t *self, vec3_t start, vec3_t dir, qboolean burst)
 			SF_EffectOn(SF_EffectIndex("weapons/world/mpgzap"), tr.ent);
 		}
 
+		if (tr.ent->client && !self->client)
+		{
+			damage = SF_ToPlayer(damage);
+		}
+
 		T_Damage(tr.ent, self, self, dir, tr.endpos, tr.plane.normal, damage, burst ? 100 : 0,
 				burst ? 0 : DAMAGE_NO_KNOCKBACK, MOD_RAILGUN);
 		skip = tr.ent;
@@ -822,7 +827,7 @@ SF_FireBeam(edict_t *self, vec3_t start, vec3_t dir, qboolean burst)
 
 	if (burst)
 	{
-		SF_EffectTo(SF_EffectIndex("weapons/world/mpgburst"), start, tr.endpos);
+		SF_EffectTo(SF_EffectIndex(self->client ? "weapons/world/mpgburst" : "weapons/world/gb_dek2"), start, tr.endpos);
 	}
 }
 

@@ -118,6 +118,11 @@ static vec3_t	pointcolor;
 static mplane_t		*lightplane;		/* used as shadow plane */
 static vec3_t			lightspot;
 
+extern unsigned	d_refsoft_8to24table[256];
+
+static msurface_t	*lightunder;	/* the face it found, */
+static int			lightsample;	/* and which of its samples */
+
 int RecursiveLightPoint (mnode_t *node, vec3_t start, vec3_t end)
 {
 	float		front, back, frac;
@@ -194,8 +199,11 @@ int RecursiveLightPoint (mnode_t *node, vec3_t start, vec3_t end)
 		dt >>= 4;
 
 		lightmap = surf->samples;
+		lightunder = surf;
+		lightsample = dt * ((surf->extents[0]>>4)+1) + ds;
 		VectorCopy (vec3_origin, pointcolor);
-		if (lightmap)
+		/* (as a level is loaded there are no styles yet) */
+		if (lightmap && r_refsoft_newrefdef.lightstyles)
 		{
 			lightmap += dt * ((surf->extents[0]>>4)+1) + ds;
 
@@ -215,6 +223,77 @@ int RecursiveLightPoint (mnode_t *node, vec3_t start, vec3_t end)
 
    /* go down back side */
 	return RecursiveLightPoint (node->children[!side], mid, end);
+}
+
+/*
+===============
+SWR_FindWaterLight
+
+Soldier of Fortune's water has no light samples: it is as light as what is
+under the middle of it.
+===============
+*/
+void SWR_FindWaterLight (void)
+{
+	model_t		*world = r_refsoft_worldmodel;
+	msurface_t	*surf;
+	vec3_t		mid, end;
+	int			i, j, e;
+
+	if (r_look != LOOK_SOF || !world || !world->lightdata)
+		return;
+	for (i=0, surf=world->surfaces ; i<world->numsurfaces ; i++, surf++)
+	{
+		surf->under = NULL;
+		if (!(surf->flags & SURF_DRAWTURB) || surf->numedges < 1)
+			continue;
+		VectorClear (mid);
+		for (j=0 ; j<surf->numedges ; j++)
+		{
+			e = world->surfedges[surf->firstedge + j];
+			VectorAdd (mid, world->vertexes[e > 0 ? world->edges[e].v[0] : world->edges[-e].v[1]].position, mid);
+		}
+		VectorScale (mid, 1.0f/surf->numedges, mid);
+		VectorCopy (mid, end);
+		end[2] -= 2048;
+		if (RecursiveLightPoint (world->nodes, mid, end) != 1)
+			continue;
+		surf->under = lightunder;
+		surf->undersample = lightsample;
+	}
+}
+
+byte *SWR_LitWater (const msurface_t *surf, byte *pixels, int count)
+{
+	static byte			lit[256*256];
+	const msurface_t	*under = surf->under;
+	const byte			*c;
+	byte				to[256];
+	float				light[3] = { 0.1f, 0.1f, 0.1f };
+	int					i, k, m, size, scale[3];
+
+	if (r_look != LOOK_SOF || !r_refsoft_worldmodel->lightdata || r_fullbright->value || count > (int)sizeof(lit))
+		return pixels;
+	if (under)
+	{
+		size = ((under->extents[0]>>4)+1) * ((under->extents[1]>>4)+1);
+		VectorClear (light);
+		for (m=0 ; m<MAXLIGHTMAPS && under->styles[m] != 255 ; m++)
+			for (k=0 ; k<3 ; k++)
+				light[k] += under->samples_rgb[(m*size + surf->undersample)*3 + k] *
+					r_refsoft_newrefdef.lightstyles[under->styles[m]].rgb[k] / 255;
+	}
+	for (k=0 ; k<3 ; k++)
+		scale[k] = light[k] > 1 ? 256 : (int)(light[k]*256);
+	for (i=0 ; i<255 ; i++)
+	{
+		c = (const byte *)&d_refsoft_8to24table[i];
+		to[i] = palmap2[c[0]*scale[0] >> 10][c[1]*scale[1] >> 10][c[2]*scale[2] >> 10];
+	}
+	to[255] = 255;
+	for (i=0 ; i<count ; i++)
+		lit[i] = to[pixels[i]];
+	return lit;
 }
 
 /*
@@ -281,7 +360,6 @@ unsigned		blocklights[MAX_BLOCKLIGHTS*3];	/* RGB-wide: mono path uses the first 
  * (d_refsoft_8to24table). Index 255 is excluded so colored light never snaps
  * onto the sky-overlay sentinel. */
 byte	palmap2[64][64][64];
-extern unsigned	d_refsoft_8to24table[256];
 
 /* The palette's colour nearest each of 64 x 64 x 64: the lowest index of
  * the nearest, 255 left out. The cube is taken a block of 8 x 8 x 8 at a

@@ -541,6 +541,11 @@ void D_DrawSkyOverlaySpans (espan_t *pspan);
 /* Colored lighting (software renderer): palmap2 snaps a 6-6-6 lit colour to
  * the nearest palette index; gated by sw_colored_lighting_enabled. */
 extern byte palmap2[64][64][64];
+
+/* a level is there: what its water is lit by; and a water's picture of so many
+ * texels as it is lit now (it is there until the next is asked for) */
+void SWR_FindWaterLight (void);
+byte *SWR_LitWater (const msurface_t *surf, byte *pixels, int count);
 extern int  sw_colored_lighting_enabled;
 void SWR_BuildPalmap (void);
 void SWR_BuildLightMapRGB (void);

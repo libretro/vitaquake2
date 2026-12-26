@@ -280,7 +280,9 @@ void R_RotateForEntity (entity_t *e);
 void R_MarkLeaves (void);
 
 glpoly_t *WaterWarpPolyVerts (glpoly_t *p);
-void EmitWaterPolys (msurface_t *fa);
+void EmitWaterPolys (msurface_t *fa, float alpha);
+void R_FindWaterLight (void);
+void R_WaterLight (const float *v, vec3_t color);
 void R_AddSkySurface (msurface_t *fa);
 void R_ClearSkyBox (void);
 void R_DrawSkyBox (void);
