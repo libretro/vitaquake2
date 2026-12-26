@@ -1,0 +1,2227 @@
+/*
+ * This file is part of vitaQuakeII and is distributed under the terms of
+ * the GNU General Public License, version 2 or later (see LICENSE).
+ */
+
+/* The image of a game's CD, or an archive, as a directory of files.
+ *
+ * Three layers. A source is a run of bytes that can be read from anywhere
+ * in it: a file, the data of a raw image's sectors, what a member of a ZIP
+ * unpacks to, the volumes of a split RAR as one, or memory. A file is a part
+ * of a source - or, out of InstallShield's cabinet, a row of blocks that are
+ * deflated each by itself. And the core's own files are put in front of the
+ * frontend's, so that all of the core sees "disc:/base/pak0.pak".
+ *
+ * All that takes long is done as the game is loaded. What a ZIP or a cabinet
+ * has packed is never unpacked whole: it is gone through once, noting where
+ * it can be gone on from. A RAR's or a 7z's is in memory, as those can only
+ * be unpacked from their beginning.
+ *
+ * Every number here is from a file that may be damaged or made to harm, and
+ * is held against the size of what it points into. */
+
+#include <retro_posix_source.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include <compat/posix_string.h>
+#include <compat/strl.h>
+#include <encodings/crc32.h>
+#include <encodings/deflate.h>
+#include <file/file_path.h>
+#include <retro_dirent.h>
+#include <streams/file_stream.h>
+#include <vfs/vfs_implementation.h>
+#ifdef HAVE_RAR
+#include <rar/rrar_archive.h>
+#endif
+#ifdef HAVE_7ZIP
+#include <7z/r7z_archive.h>
+#endif
+
+#include "disc.h"
+
+typedef struct retro_vfs_file_handle vfile_t;
+
+#define SECTOR		2048
+#define RAW_SECTOR	2352
+#define RAW_AT_ONCE	32
+#define MAX_FILES	32768
+#define MAX_SOURCES	8192
+#define MAX_TRACKS	99
+#define MAX_VOLUMES	100
+#define NAME_ROOM	256
+#define WINDOW		32768
+#define INPUT		65536
+#define POINT_EVERY	(512 * 1024)
+#define WAV_HEAD	44
+#define BLOCK_MOST	65536	/* (a cabinet's: before and after) */
+
+/* ------------------------------------------------------------- sources */
+
+typedef enum { FROM_FILE, FROM_MEMORY, FROM_SECTORS, FROM_DEFLATE, FROM_PARTS } from_t;
+
+typedef struct
+{
+	int64_t at, size, begin;	/* here; and in the source, or in memory */
+	int source;
+	const uint8_t *memory;
+} part_t;
+
+typedef struct { int64_t out, bits; } point_t;
+
+typedef struct
+{
+	from_t from;
+	int64_t size;
+	vfile_t *file;
+	uint8_t *memory;
+	int parent;
+	int64_t begin, stored;		/* in the parent */
+	int sector, skip;		/* bytes of one, and what is before its data */
+	part_t *parts;
+	int numparts;
+
+	point_t *points;		/* where the unpacking can go on from */
+	uint8_t *windows;		/* and what is before each */
+	int numpoints, room;
+	void *inflate;
+	uint8_t *input;
+	int64_t in, out, given;
+	bool ended;
+} source_t;
+
+/* A file: the part of a source, or not taken out of its archive yet */
+typedef struct
+{
+	char *name;			/* small letters, '/' */
+	unsigned hash;
+	int source;			/* -1: with the archive still */
+	int64_t begin, size, stored;
+	uint32_t *blocks;		/* where each begins, from begin on */
+	int block;			/* what one is unpacked, 0: not packed */
+	bool track;			/* a WAV file, whose head is made up */
+	uint32_t crc;
+	int method;
+	uint32_t index;			/* in a RAR or 7z */
+} dfile_t;
+
+typedef enum { ARCHIVE_NONE, ARCHIVE_ZIP, ARCHIVE_RAR, ARCHIVE_7Z } archive_t;
+
+static struct retro_vfs_interface inner, outer;
+static struct retro_vfs_interface_info frontends, outer_info;
+static bool mounted;
+static retro_log_printf_t disc_log;
+
+static source_t *sources;
+static int numsources;
+static dfile_t *files;
+static int numfiles, roomfiles;
+static uint8_t *raw;			/* RAW_AT_ONCE sectors */
+
+static archive_t archive;
+static void *archive_reader;
+static int archive_source;
+
+static char pack[NAME_ROOM + 8];	/* "disc:/base/pak0.pak" */
+static char beside[1024];		/* the directory of the image */
+static bool beside_game, beside_quake;	/* it has a directory of the game's */
+static char home[1024];			/* where what is written goes */
+
+static int64_t Source_Read(int n, void *out, int64_t at, int64_t size);
+
+static uint32_t Le16(const uint8_t *p) { return (uint32_t)p[0] | ((uint32_t)p[1] << 8); }
+static uint32_t Le32(const uint8_t *p) { return Le16(p) | (Le16(p + 2) << 16); }
+
+static void Put32(uint8_t *p, uint32_t v)
+{
+	p[0] = (uint8_t)v;
+	p[1] = (uint8_t)(v >> 8);
+	p[2] = (uint8_t)(v >> 16);
+	p[3] = (uint8_t)(v >> 24);
+}
+
+static void Disc_Say(const char *what, const char *name)
+{
+	if (disc_log)
+		disc_log(RETRO_LOG_WARN, "vitaQuakeII: %s: %s\n", name, what);
+}
+
+/* A new one, or -1. (The others may be somewhere else then.) */
+static int Source_New(from_t from, int parent, int64_t begin, int64_t size)
+{
+	source_t *s;
+
+	if (numsources == MAX_SOURCES || size < 0)
+		return -1;
+	if (!(numsources & 63))
+	{
+		s = (source_t *)realloc(sources, (size_t)(numsources + 64) * sizeof(*s));
+		if (!s)
+			return -1;
+		sources = s;
+	}
+	s = &sources[numsources];
+	memset(s, 0, sizeof(*s));
+	s->from = from;
+	s->parent = parent;
+	s->begin = begin;
+	s->size = size;
+	return numsources++;
+}
+
+static int Source_Open(const char *path)
+{
+	vfile_t *f = inner.open(path, RETRO_VFS_FILE_ACCESS_READ, RETRO_VFS_FILE_ACCESS_HINT_NONE);
+	int n;
+
+	if (!f)
+		return -1;
+	n = Source_New(FROM_FILE, -1, 0, inner.size(f));
+	if (n < 0)
+		inner.close(f);
+	else
+		sources[n].file = f;
+	return n;
+}
+
+#if defined(HAVE_RAR) || defined(HAVE_7ZIP)
+static int Source_Memory(uint8_t *memory, int64_t size)
+{
+	int n = memory ? Source_New(FROM_MEMORY, -1, 0, size) : -1;
+
+	if (n < 0)
+		free(memory);
+	else
+		sources[n].memory = memory;
+	return n;
+}
+#endif
+
+static int64_t Sectors_Read(const source_t *s, uint8_t *out, int64_t at, int64_t size)
+{
+	int64_t got = 0, n, bytes;
+	int skip, i;
+
+	while (got < size)
+	{
+		skip = (int)((at + got) % SECTOR);
+		bytes = SECTOR - skip;
+		if (bytes > size - got)
+			bytes = size - got;
+		n = (at + got) / SECTOR;
+		/* (what is in one of them is read as it is) */
+		if (size - got <= SECTOR && bytes == size - got)
+			return got + Source_Read(s->parent, out + got, s->begin + n * s->sector + s->skip + skip, bytes);
+		i = (int)((skip + size - got + SECTOR - 1) / SECTOR < RAW_AT_ONCE
+			? (skip + size - got + SECTOR - 1) / SECTOR : RAW_AT_ONCE);
+		n = Source_Read(s->parent, raw, s->begin + n * s->sector, (int64_t)i * s->sector) / s->sector;
+		if (n <= 0)
+			break;
+		for (i = 0 ; i < n && got < size ; i++, skip = 0)
+		{
+			bytes = SECTOR - skip;
+			if (bytes > size - got)
+				bytes = size - got;
+			memcpy(out + got, raw + i * s->sector + s->skip + skip, (size_t)bytes);
+			got += bytes;
+		}
+	}
+	return got;
+}
+
+static bool Deflate_Begin(source_t *s, int point)
+{
+	const int64_t bits = point >= 0 ? s->points[point].bits : 0;
+
+	if (!s->inflate)
+		s->inflate = rinflate_new(-15);
+	else
+		rinflate_reset(s->inflate, -15);
+	if (!s->input)
+		s->input = (uint8_t *)malloc(INPUT);
+	if (!s->inflate || !s->input)
+		return false;
+	if (point >= 0)
+		rinflate_set_dictionary(s->inflate, s->windows + (size_t)point * WINDOW, WINDOW);
+	if (bits & 7)
+		rinflate_set_start_bit(s->inflate, (int)(bits & 7));
+	rinflate_set_in(s->inflate, s->input, 0);
+	s->in = bits >> 3;
+	s->out = point >= 0 ? s->points[point].out : 0;
+	s->given = 0;
+	s->ended = false;
+	return true;
+}
+
+/* Unpacks up to size bytes from where it is */
+static int64_t Deflate_Next(source_t *s, uint8_t *out, int64_t size, int *how)
+{
+	int64_t got = 0, n;
+	size_t used, wrote;
+
+	*how = RDEFLATE_PROCESS_NEXT;
+	rinflate_set_out(s->inflate, out, (size_t)size);
+	while (got < size && !s->ended)
+	{
+		used = wrote = 0;
+		*how = rinflate_process(s->inflate, &used, &wrote);
+		got += (int64_t)wrote;
+		if (*how == RDEFLATE_PROCESS_END)
+			s->ended = true;
+		else if (*how != RDEFLATE_PROCESS_NEXT)
+			break;
+		else if (got < size)
+		{
+			n = s->stored - s->in < INPUT ? s->stored - s->in : INPUT;
+			n = n > 0 ? Source_Read(s->parent, s->input, s->begin + s->in, n) : 0;
+			if (n <= 0)
+			{
+				*how = RDEFLATE_PROCESS_ERROR;
+				break;
+			}
+			rinflate_set_in(s->inflate, s->input, (size_t)n);
+			s->in += n;
+			s->given = n;
+		}
+	}
+	s->out += got;
+	return got;
+}
+
+/* Goes through it once, and notes the places to go on from; its sum is
+ * checked on the way. */
+static bool Deflate_Index(source_t *s, uint32_t crc)
+{
+	const size_t room = WINDOW + 262144;
+	uint8_t *buf = (uint8_t *)malloc(room);
+	uint32_t sum = 0;
+	size_t have = 0;
+	int64_t n;
+	int how;
+	bool ok = buf && Deflate_Begin(s, -1);
+
+	s->room = (int)(s->size / POINT_EVERY) + 1;
+	s->points = (point_t *)malloc((size_t)s->room * sizeof(*s->points));
+	s->windows = (uint8_t *)malloc((size_t)s->room * WINDOW);
+	ok = ok && s->points && s->windows;
+	if (ok)
+		rinflate_set_stop_at_block(s->inflate, 1);
+	while (ok && !s->ended)
+	{
+		if (room - have < 65536)
+		{
+			memmove(buf, buf + have - WINDOW, WINDOW);
+			have = WINDOW;
+		}
+		n = Deflate_Next(s, buf + have, (int64_t)(room - have), &how);
+		if (how == RDEFLATE_PROCESS_ERROR || s->out > s->size)
+			ok = false;
+		sum = encoding_crc32(sum, buf + have, (size_t)n);
+		have += (size_t)n;
+		if (ok && how == RDEFLATE_PROCESS_BLOCK && have >= WINDOW && s->numpoints < s->room
+			&& s->out >= (s->numpoints ? s->points[s->numpoints - 1].out : 0) + POINT_EVERY)
+		{
+			s->points[s->numpoints].out = s->out;
+			s->points[s->numpoints].bits = (s->in - s->given) * 8 + (int64_t)rinflate_tell_bits(s->inflate);
+			memcpy(s->windows + (size_t)s->numpoints * WINDOW, buf + have - WINDOW, WINDOW);
+			s->numpoints++;
+		}
+	}
+	free(buf);
+	if (s->inflate)
+		rinflate_set_stop_at_block(s->inflate, 0);
+	return ok && s->out == s->size && sum == crc;
+}
+
+static int64_t Deflate_Read(source_t *s, uint8_t *out, int64_t at, int64_t size)
+{
+	int low = -1, high = s->numpoints - 1, mid, how;
+	uint8_t skipped[4096];
+	int64_t n;
+
+	while (low < high)	/* the last place not behind it */
+	{
+		mid = (low + high + 1) / 2;
+		if (s->points[mid].out <= at)
+			low = mid;
+		else
+			high = mid - 1;
+	}
+	if ((!s->inflate || s->out > at || (low >= 0 && s->points[low].out > s->out)) && !Deflate_Begin(s, low))
+		return 0;
+	while (s->out < at)
+	{
+		n = at - s->out < (int64_t)sizeof(skipped) ? at - s->out : (int64_t)sizeof(skipped);
+		if (Deflate_Next(s, skipped, n, &how) != n)
+			return 0;
+	}
+	return Deflate_Next(s, out, size, &how);
+}
+
+static int64_t Source_Read(int n, void *out, int64_t at, int64_t size)
+{
+	source_t *s = n >= 0 && n < numsources ? &sources[n] : NULL;
+	int64_t got = 0, some;
+	int i;
+
+	if (!s || at < 0 || at >= s->size)
+		return 0;
+	if (size > s->size - at)
+		size = s->size - at;
+	switch (s->from)
+	{
+		case FROM_MEMORY:
+			memmove(out, s->memory + at, (size_t)size);	/* (Memory_Pack's) */
+			return size;
+		case FROM_SECTORS:
+			return Sectors_Read(s, (uint8_t *)out, at, size);
+		case FROM_DEFLATE:
+			return Deflate_Read(s, (uint8_t *)out, at, size);
+		case FROM_PARTS:
+			for (i = 0 ; i < s->numparts && got < size ; i++)
+			{
+				const part_t *p = &s->parts[i];
+
+				if (at + got < p->at || at + got >= p->at + p->size)
+					continue;
+				some = p->at + p->size - at - got;
+				if (some > size - got)
+					some = size - got;
+				if (p->memory)
+					memcpy((uint8_t *)out + got, p->memory + (at + got - p->at), (size_t)some);
+				else if (Source_Read(p->source, (uint8_t *)out + got, p->begin + at + got - p->at, some) != some)
+					break;
+				got += some;
+			}
+			return got;
+		default:
+			if (inner.seek(s->file, at, RETRO_VFS_SEEK_POSITION_START) < 0)
+				return 0;
+			while (got < size)
+			{
+				some = inner.read(s->file, (uint8_t *)out + got, (uint64_t)(size - got));
+				if (some <= 0)
+					break;
+				got += some;
+			}
+			return got;
+	}
+}
+
+static bool Source_All(int n, void *out, int64_t at, int64_t size)
+{
+	return Source_Read(n, out, at, size) == size;
+}
+
+/* A small file whole, with a 0 behind it */
+static char *Source_Text(int n, int64_t begin, int64_t size)
+{
+	char *text = size > 0 && size < 256 * 1024 ? (char *)malloc((size_t)size + 1) : NULL;
+
+	if (text && !Source_All(n, text, begin, size))
+	{
+		free(text);
+		text = NULL;
+	}
+	if (text)
+		text[size] = 0;
+	return text;
+}
+
+/* --------------------------------------------------------------- names */
+
+static unsigned Name_Clean(const char *in, char *out, size_t size)
+{
+	unsigned hash = 5381;
+	size_t n = 0;
+	char c;
+
+	while (*in && n + 1 < size)
+	{
+		c = *in++;
+		if (c == '\\')
+			c = '/';
+		if (c >= 'A' && c <= 'Z')
+			c += 'a' - 'A';
+		if (c == '/' && (!n || out[n - 1] == '/'))
+			continue;
+		out[n++] = c;
+	}
+	while (n && out[n - 1] == '/')
+		n--;
+	out[n] = 0;
+	for (n = 0 ; out[n] ; n++)
+		hash = hash * 33u + (uint8_t)out[n];
+	return hash;
+}
+
+static dfile_t *File_Find(const char *path)
+{
+	char name[NAME_ROOM];
+	const unsigned hash = Name_Clean(path, name, sizeof(name));
+	int i;
+
+	for (i = 0 ; i < numfiles ; i++)
+		if (files[i].hash == hash && !strcmp(files[i].name, name))
+			return &files[i];
+	return NULL;
+}
+
+/* (the others may be somewhere else then) */
+static dfile_t *File_Add(const char *path, int source, int64_t begin, int64_t size)
+{
+	char name[NAME_ROOM];
+	const unsigned hash = Name_Clean(path, name, sizeof(name));
+	dfile_t *f;
+
+	if (numfiles == MAX_FILES || !name[0] || size < 0 || begin < 0
+		|| (source >= 0 && (begin > sources[source].size || size > sources[source].size - begin)))
+		return NULL;
+	if (numfiles == roomfiles)
+	{
+		f = (dfile_t *)realloc(files, (size_t)(roomfiles + 512) * sizeof(*f));
+		if (!f)
+			return NULL;
+		files = f;
+		roomfiles += 512;
+	}
+	f = &files[numfiles];
+	memset(f, 0, sizeof(*f));
+	f->name = strdup(name);
+	if (!f->name)
+		return NULL;
+	f->hash = hash;
+	f->source = source;
+	f->begin = begin;
+	f->size = f->stored = size;
+	numfiles++;
+	return f;
+}
+
+static const char *Name_Base(const char *name)
+{
+	const char *slash = strrchr(name, '/');
+
+	return slash ? slash + 1 : name;
+}
+
+static bool Name_Ends(const char *name, const char *end)
+{
+	const size_t n = strlen(name), m = strlen(end);
+
+	return n >= m && !strcasecmp(name + n - m, end);
+}
+
+/* ------------------------------------------- InstallShield's cabinet */
+
+/* Where a file's blocks are: each has its length before it (16 bits), and
+ * all but the last are as long unpacked as the first. */
+static bool Cab_Blocks(dfile_t *f)
+{
+	uint8_t head[2], *in = (uint8_t *)malloc(BLOCK_MOST * 2);
+	uint32_t count = 0, all = 0;
+	void *z = rinflate_new(-15);
+	size_t used, wrote = 0;
+	int64_t at = 0;
+	uint32_t n = 0;
+	bool ok = false;
+
+	if (in && z && Source_All(f->source, head, f->begin, 2) && (n = Le16(head)) != 0
+		&& Source_All(f->source, in, f->begin + 2, n))
+	{
+		rinflate_set_in(z, in, n);
+		rinflate_set_out(z, in + BLOCK_MOST, BLOCK_MOST);
+		if (rinflate_process(z, &used, &wrote) == RDEFLATE_PROCESS_ERROR)
+			wrote = 0;
+	}
+	if (z)
+		rinflate_free(z);
+	free(in);
+	if (!wrote || f->size > (int64_t)wrote * 0x1000000 || f->stored > 0xffffffffu)
+		return false;
+	f->block = (int)wrote;
+	all = (uint32_t)((f->size + f->block - 1) / f->block);
+	f->blocks = (uint32_t *)malloc(((size_t)all + 1) * sizeof(*f->blocks));
+	while (f->blocks && count < all && at < f->stored && Source_All(f->source, head, f->begin + at, 2))
+	{
+		f->blocks[count++] = (uint32_t)at;
+		at += 2 + Le16(head);
+	}
+	ok = f->blocks && count == all && at == f->stored;
+	if (ok)
+		f->blocks[all] = (uint32_t)at;
+	return ok;
+}
+
+#define CAB_ENTRY 0x3a
+
+/* The cabinet that has a file: data1.cab, or one of those after it */
+typedef struct { int file; uint32_t first, last; } volume_t;
+
+static void Cab_List(int header)
+{
+	const dfile_t h = files[header];
+	const uint8_t *cd, *table, *f;
+	uint8_t *text = (uint8_t *)Source_Text(h.source, h.begin, h.size), v[64];
+	uint32_t cdo, table_at, dirs, num, room, i, k, flags;
+	volume_t volumes[9];
+	char path[NAME_ROOM * 3];
+	const size_t dirlen = (size_t)(Name_Base(h.name) - h.name);
+	int count = 0, n;
+	dfile_t *d;
+
+	if (!text || h.size < 128 || Le32(text) != 0x28635349u)
+		goto done;
+	cdo = Le32(text + 12);
+	if (cdo > (uint32_t)h.size - 64)
+		goto done;
+	/* (5, and what came before it and is like it) */
+	if (text[7] != 1 || ((Le32(text + 4) >> 12) & 15) > 5)
+	{
+		Disc_Say("a cabinet of a version that is not read", h.name);
+		goto done;
+	}
+	cd = text + cdo;
+	table_at = Le32(cd + 12);
+	dirs = Le32(cd + 28);
+	num = Le32(cd + 40);
+	if (table_at > (uint32_t)h.size - cdo)
+		goto done;
+	table = cd + table_at;
+	room = (uint32_t)h.size - cdo - table_at;
+	if (dirs > 65536 || num > 65536 || (dirs + num) * 4 > room)
+		goto done;
+
+	for (n = 1 ; n <= 9 ; n++)
+	{
+		snprintf(path, sizeof(path), "%.*sdata%d.cab", (int)dirlen, h.name, n);
+		d = File_Find(path);
+		if (!d || !Source_All(d->source, v, d->begin, sizeof(v)) || Le32(v) != 0x28635349u)
+			break;
+		volumes[count].file = (int)(d - files);
+		volumes[count].first = Le32(v + 28);
+		volumes[count++].last = Le32(v + 32);
+	}
+	for (i = 0 ; i < num ; i++)
+	{
+		const uint32_t at = Le32(table + (dirs + i) * 4);
+		const char *name, *dir;
+
+		if (room < CAB_ENTRY || at > room - CAB_ENTRY)
+			continue;
+		f = table + at;
+		k = Le32(f);
+		n = (int)Le32(f + 4);
+		if (k >= room || n < 0 || (uint32_t)n >= dirs || Le32(table + n * 4) >= room)
+			continue;
+		name = (const char *)table + k;
+		dir = (const char *)table + Le32(table + n * 4);
+		flags = Le16(f + 8);
+		/* (not there; in a cipher; in two cabinets) */
+		if ((flags & (8 | 2 | 1)) || !strlen(name) || strlen(name) + strlen(dir) >= NAME_ROOM)
+			continue;
+		for (k = 0 ; k < (uint32_t)count && (i < volumes[k].first || i > volumes[k].last) ; k++)
+			;
+		if (k == (uint32_t)count)
+			continue;
+		snprintf(path, sizeof(path), "%.*scab/%s/%s", (int)dirlen, h.name, dir, name);
+		n = volumes[k].file;
+		if (File_Find(path) || Le32(f + 38) > files[n].size
+			|| Le32(f + 14) > files[n].size - Le32(f + 38))
+			continue;
+		d = File_Add(path, files[n].source, files[n].begin + Le32(f + 38), Le32(f + 14));
+		if (!d)
+			break;
+		d->size = Le32(f + 10);
+		if (flags & 4)
+			d->block = 1;		/* (which it turns out to be: Cab_Blocks) */
+		else if (d->size != d->stored)
+			d->size = d->stored;
+	}
+done:
+	free(text);
+}
+
+/* --------------------------------------------------------- the discs */
+
+static void Iso_Directory(int source, const char *path, uint32_t sector, uint32_t size, int depth)
+{
+	uint8_t *dir;
+	uint32_t at = 0, len, n;
+	char name[NAME_ROOM];
+	size_t k;
+
+	if (depth > 8 || !size || size > 4 * 1024 * 1024 || !(dir = (uint8_t *)malloc(size)))
+		return;
+	if (Source_All(source, dir, (int64_t)sector * SECTOR, size))
+		while (at + 34 < size)
+		{
+			len = dir[at];
+			n = dir[at + 32];
+			if (!len)	/* the rest of a sector is left empty */
+			{
+				at = (at + SECTOR) & ~(uint32_t)(SECTOR - 1);
+				continue;
+			}
+			if (len < 34 || at + len > size || n > len - 33)
+				break;
+			k = strlcpy(name, path, sizeof(name));
+			if ((n > 1 || dir[at + 33] > 1) && k + n + 2 < sizeof(name))
+			{
+				name[k++] = '/';
+				memcpy(name + k, dir + at + 33, n);
+				name[k + n] = 0;
+				if (strchr(name + k, ';'))
+					*strchr(name + k, ';') = 0;
+				k = strlen(name);
+				if (name[k - 1] == '.')
+					name[k - 1] = 0;
+				if (dir[at + 25] & 2)
+					Iso_Directory(source, name, Le32(dir + at + 2), Le32(dir + at + 10), depth + 1);
+				else if (!File_Find(name))
+					File_Add(name, source, (int64_t)Le32(dir + at + 2) * SECTOR, Le32(dir + at + 10));
+			}
+			at += len;
+		}
+	free(dir);
+}
+
+/* The data of a track, whose sectors say themselves what they are like;
+ * -1: that is no file system. */
+static int Iso_Source(int image, int64_t begin, int sector)
+{
+	static const uint8_t sync[12] = { 0, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 0 };
+	uint8_t head[16];
+	int n, skip = 0;
+
+	if (!Source_All(image, head, begin, sizeof(head)))
+		return -1;
+	if (!memcmp(head, sync, sizeof(sync)))
+	{
+		sector = RAW_SECTOR;
+		skip = head[15] == 2 ? 24 : 16;
+	}
+	else if (sector == 2336)
+		skip = 8;
+	else
+		sector = SECTOR;
+	n = Source_New(FROM_SECTORS, image, begin, (sources[image].size - begin) / sector * SECTOR);
+	if (n < 0)
+		return -1;
+	sources[n].sector = sector;
+	sources[n].skip = skip;
+	if (!Source_All(n, head, 16 * SECTOR, 6) || head[0] != 1 || memcmp(head + 1, "CD001", 5))
+		return -1;
+	return n;
+}
+
+static bool Iso_List(int image, int64_t begin, int sector)
+{
+	const int n = Iso_Source(image, begin, sector);
+	uint8_t root[34];
+
+	if (n < 0 || !Source_All(n, root, 16 * SECTOR + 156, sizeof(root)))
+		return false;
+	Iso_Directory(n, "cd", Le32(root + 2), Le32(root + 10), 0);
+	return true;
+}
+
+typedef struct
+{
+	int number, image, sector;
+	bool audio;
+	int64_t begin, end;
+} track_t;
+
+/* A word of a line, or what is between its quotes */
+static const char *Cue_Word(const char *s, char *word, size_t size)
+{
+	size_t n = 0;
+	const char *end;
+
+	while (*s == ' ' || *s == '\t')
+		s++;
+	end = *s == '"' ? strchr(++s, '"') : NULL;
+	while (*s && (end ? s < end : *s != ' ' && *s != '\t'))
+	{
+		if (n + 1 < size)
+			word[n++] = *s;
+		s++;
+	}
+	word[n] = 0;
+	return end ? end + 1 : s;
+}
+
+static int File_Source(dfile_t *f);
+
+/* A file beside the sheet: on the disk, or in the archive that has both */
+static int Cue_Open(const char *sheet, const char *name)
+{
+	char path[2048];
+	const char *a = strrchr(name, '/'), *b = strrchr(name, '\\');
+	dfile_t *f;
+
+	name = a > b ? a + 1 : b ? b + 1 : name;
+	if (archive != ARCHIVE_NONE)
+	{
+		snprintf(path, sizeof(path), "%.*s%s", (int)(Name_Base(sheet) - sheet), sheet, name);
+		f = File_Find(path);
+		return f ? File_Source(f) : -1;
+	}
+	fill_pathname_basedir(path, sheet, sizeof(path));
+	strlcat(path, name, sizeof(path));
+	return Source_Open(path);
+}
+
+/* The image called as the sheet is: CloneCD's names none, and one may have
+ * been renamed since */
+static int Cue_Namesake(const char *sheet)
+{
+	static const char *ends[] = { "bin", "img", "iso", "BIN", "IMG", "ISO" };
+	char name[1024];
+	size_t n;
+	int i, source;
+
+	strlcpy(name, path_basename(sheet), sizeof(name) - 4);
+	n = strlen(name) - strlen(path_get_extension(name));
+	for (i = 0 ; i < 6 ; i++)
+	{
+		strcpy(name + n, ends[i]);
+		source = Cue_Open(sheet, name);
+		if (source >= 0)
+			return source;
+	}
+	return -1;
+}
+
+static int Cue_Read(const char *path, char *text, track_t *tracks)
+{
+	char word[64], name[1024], *line, *next;
+	const char *rest, *slash;
+	int count = 0, image = -1, index, m, s, fr, i;
+	int64_t at = 0, from = 0, frame;
+	track_t *t = NULL;
+	bool same;
+
+	for (line = text ; line && *line ; line = next)
+	{
+		next = line + strcspn(line, "\r\n");
+		while (*next == '\r' || *next == '\n')
+			*next++ = 0;
+		if (!strncmp(line, "\357\273\277", 3))	/* (a mark some editors make) */
+			line += 3;
+		rest = Cue_Word(line, word, sizeof(word));
+		if (!strcasecmp(word, "FILE"))
+		{
+			rest = Cue_Word(rest, name, sizeof(name));
+			Cue_Word(rest, word, sizeof(word));
+			image = strcasecmp(word, "BINARY") ? -1 : Cue_Open(path, name);
+			if (image < 0 && !count && !strcasecmp(word, "BINARY"))
+				image = Cue_Namesake(path);
+			if (image < 0)
+				Disc_Say("not found, or not to be played", name);
+			t = NULL;
+			at = from = 0;
+		}
+		else if (!strcasecmp(word, "TRACK") && image >= 0 && count < MAX_TRACKS)
+		{
+			t = &tracks[count++];
+			memset(t, 0, sizeof(*t));
+			rest = Cue_Word(rest, word, sizeof(word));
+			t->number = atoi(word);
+			Cue_Word(rest, word, sizeof(word));
+			t->audio = !strcasecmp(word, "AUDIO");
+			slash = strchr(word, '/');
+			t->sector = !t->audio && slash ? atoi(slash + 1) : RAW_SECTOR;
+			if (t->sector < SECTOR || t->sector > RAW_SECTOR)
+				t->sector = RAW_SECTOR;
+			t->image = image;
+			t->begin = -1;
+		}
+		else if (!strcasecmp(word, "INDEX") && t && t->begin < 0
+			&& sscanf(rest, "%d %d:%d:%d", &index, &m, &s, &fr) == 4
+			&& m >= 0 && m < 1000 && s >= 0 && s < 60 && fr >= 0 && fr < 75)
+		{
+			frame = (m * 60 + s) * 75 + fr;
+			if (frame < from)
+				continue;
+			/* (up to here the sectors are as long as the last track's) */
+			same = t > tracks && t[-1].image == t->image;
+			at += (frame - from) * (same && !t[-1].end ? t[-1].sector : t->sector);
+			from = frame;
+			if (same && !t[-1].end)
+				t[-1].end = at;
+			if (index == 1)
+				t->begin = at;
+		}
+	}
+	for (i = 0 ; i < count ; i++)
+	{
+		if (!tracks[i].end || tracks[i].end > sources[tracks[i].image].size)
+			tracks[i].end = sources[tracks[i].image].size;
+		if (tracks[i].begin < 0 || tracks[i].begin >= tracks[i].end)
+			tracks[i].number = 0;
+	}
+	return count;
+}
+
+/* The file system of a sheet's disc, and its music */
+static bool Cue_List(const char *path, char *text)
+{
+	track_t *tracks = (track_t *)calloc(MAX_TRACKS, sizeof(*tracks));
+	int count = tracks ? Cue_Read(path, text, tracks) : 0, i;
+	char name[32];
+	dfile_t *f;
+	bool ok = false;
+
+	for (i = 0 ; i < count && !ok ; i++)
+		if (!tracks[i].audio && tracks[i].number)
+			ok = Iso_List(tracks[i].image, tracks[i].begin, tracks[i].sector);
+	for (i = 0 ; i < count && ok ; i++)
+	{
+		if (!tracks[i].audio || tracks[i].number < 1 || tracks[i].number > 99)
+			continue;
+		snprintf(name, sizeof(name), "music/track%02d.wav", tracks[i].number);
+		f = File_Add(name, tracks[i].image, tracks[i].begin, (tracks[i].end - tracks[i].begin) & ~(int64_t)3);
+		if (f)
+		{
+			f->track = true;
+			f->size += WAV_HEAD;
+		}
+	}
+	free(tracks);
+	return ok;
+}
+
+/* ------------------------------------------------------- the archives */
+
+static bool Zip_List(int source)
+{
+	const int64_t size = sources[source].size;
+	int64_t room = size < 22 + 65535 ? size : 22 + 65535, i;
+	uint8_t *tail, *dir = NULL;
+	uint32_t length = 0, at = 0, all, len;
+	char name[NAME_ROOM];
+	dfile_t *f;
+
+	if (room < 22 || !(tail = (uint8_t *)malloc((size_t)room)))
+		return false;
+	if (Source_All(source, tail, size - room, room))
+		for (i = room - 22 ; i >= 0 && !dir ; i--)
+			if (Le32(tail + i) == 0x06054b50u)
+			{
+				length = Le32(tail + i + 12);
+				if (length && (int64_t)Le32(tail + i + 16) + length <= size
+					&& (dir = (uint8_t *)malloc(length)) != NULL
+					&& !Source_All(source, dir, Le32(tail + i + 16), length))
+					length = 0;
+				break;
+			}
+	free(tail);
+	if (!dir)
+		return false;
+	while (length - at >= 46 && Le32(dir + at) == 0x02014b50u)
+	{
+		const uint8_t *e = dir + at;
+
+		len = Le16(e + 28);
+		all = 46 + len + Le16(e + 30) + Le16(e + 32);
+		if (all > length - at)
+			break;
+		at += all;
+		/* neither one with a password, nor one packed some other way */
+		if ((Le16(e + 8) & 1) || (Le16(e + 10) && Le16(e + 10) != 8) || !len || len >= sizeof(name) - 8
+			|| e[46 + len - 1] == '/' || e[46 + len - 1] == '\\')
+			continue;
+		strcpy(name, "in/");
+		memcpy(name + 3, e + 46, len);
+		name[3 + len] = 0;
+		f = File_Add(name, -1, Le32(e + 42), Le32(e + 24));
+		if (!f)
+			break;
+		f->stored = Le32(e + 20);
+		f->crc = Le32(e + 16);
+		f->method = (int)Le16(e + 10);
+	}
+	free(dir);
+	return true;
+}
+
+#if defined(HAVE_RAR) || defined(HAVE_7ZIP)
+static int64_t Archive_Read(void *of, uint64_t at, void *out, size_t size)
+{
+	(void)of;
+	return at > INT64_C(0x7fffffffffffffff) ? 0 : Source_Read(archive_source, out, (int64_t)at, (int64_t)size);
+}
+#endif
+
+#ifdef HAVE_RAR
+static const uint8_t rar5[8] = { 'R', 'a', 'r', '!', 0x1a, 7, 1, 0 };
+
+/* RAR 5 has its numbers seven bits a byte */
+static uint64_t Rar_Number(const uint8_t **p, const uint8_t *end)
+{
+	uint64_t v = 0;
+	int shift = 0;
+	uint8_t c = 0x80;
+
+	while ((c & 0x80) && *p < end && shift < 63)
+	{
+		c = *(*p)++;
+		v |= (uint64_t)(c & 0x7f) << shift;
+		shift += 7;
+	}
+	if (c & 0x80)
+		*p = end + 1;		/* (it does not end) */
+	return v;
+}
+
+static size_t Rar_Put(uint8_t *p, uint64_t v)
+{
+	size_t n = 0;
+
+	do
+	{
+		p[n++] = (uint8_t)((v & 0x7f) | (v > 0x7f ? 0x80 : 0));
+		v >>= 7;
+	} while (v);
+	return n;
+}
+
+/* What is behind a header's length: its sum and length are put before it */
+static size_t Rar_Header(uint8_t *out, const uint8_t *body, size_t size)
+{
+	const size_t n = Rar_Put(out + 4, size);
+
+	memcpy(out + 4 + n, body, size);
+	Put32(out, encoding_crc32(0, out + 4, n + size));
+	return 4 + n + size;
+}
+
+static bool Rar_AddPart(source_t *s, int64_t size, int source, int64_t begin, const uint8_t *memory)
+{
+	part_t *p;
+
+	if (!(s->numparts & 63))
+	{
+		p = (part_t *)realloc(s->parts, (size_t)(s->numparts + 64) * sizeof(*p));
+		if (!p)
+			return false;
+		s->parts = p;
+	}
+	p = &s->parts[s->numparts++];
+	p->at = s->size;
+	p->size = size;
+	p->source = source;
+	p->begin = begin;
+	p->memory = memory;
+	s->size += size;
+	return true;
+}
+
+/* The volumes of a split RAR 5 ("x.part1.rar" and so on) as the one archive
+ * that they were cut from: its headers are made anew, what they are of is
+ * read where it lies. -1: it is none, or one is missing. */
+static int Rar_Volumes(const char *path)
+{
+	char name[2048], format[16];
+	const char *part = NULL, *p;
+	uint8_t head[4096], body[4096], *made = NULL;
+	size_t used = 0, n, k;
+	int digits = 0, volume, whole = -1, source;
+	int64_t at, gone = 0;
+	bool more = true, ok = true;
+	/* what a file has had of itself so far */
+	struct { int source; int64_t begin, size; } pieces[MAX_VOLUMES];
+	int count = 0;
+
+	for (p = path ; *p ; p++)
+	{
+		if (strncasecmp(p, "part", 4))
+			continue;
+		n = strspn(p + 4, "0123456789");
+		if (n && n < 5 && !strcasecmp(p + 4 + n, ".rar"))
+		{
+			part = p + 4;
+			digits = (int)n;
+		}
+	}
+	if (!part || strlen(path) >= sizeof(name) - 8)
+		return -1;
+	made = (uint8_t *)malloc(1024 * 1024);
+	whole = Source_New(FROM_PARTS, -1, 0, 0);
+	if (!made || whole < 0)
+	{
+		free(made);
+		return -1;
+	}
+	sources[whole].memory = made;
+	memcpy(made, rar5, 8);
+	n = 0;
+	body[n++] = 1;				/* the archive's own */
+	body[n++] = 0;
+	body[n++] = 0;
+	used = 8 + Rar_Header(made + 8, body, n);
+	ok = Rar_AddPart(&sources[whole], (int64_t)used, -1, 0, made);
+	snprintf(format, sizeof(format), "%%.*s%%0%dd%%s", digits);
+
+	for (volume = 1 ; ok && more && volume <= MAX_VOLUMES ; volume++)
+	{
+		snprintf(name, sizeof(name), format, (int)(part - path), path, volume, part + digits);
+		source = Source_Open(name);
+		if (source < 0 || !Source_All(source, head, 0, 8) || memcmp(head, rar5, 8))
+		{
+			Disc_Say("this volume is missing, or no RAR 5", name);
+			ok = false;
+			break;
+		}
+		more = false;
+		for (at = 8 ; ok ; )
+		{
+			const int64_t got = Source_Read(source, head, at, sizeof(head));
+			const uint8_t *h = head + 4, *end = head + (got > 0 ? got : 0), *fields;
+			uint64_t length, type, flags, extra = 0, data = 0, size, attributes, packing, system, letters, fileflags;
+			uint32_t crc = 0;
+
+			if (got < 8)
+				break;
+			length = Rar_Number(&h, end);
+			if (h > end || length > (uint64_t)(end - h) || length < 2)
+			{
+				ok = false;
+				break;
+			}
+			end = h + length;
+			at += end - head;
+			type = Rar_Number(&h, end);
+			flags = Rar_Number(&h, end);
+			if (flags & 1)
+				extra = Rar_Number(&h, end);
+			if (flags & 2)
+				data = Rar_Number(&h, end);
+			if (h > end || extra > (uint64_t)(end - h) || type == 4 || data > (uint64_t)sources[source].size)
+			{
+				ok = false;		/* (4: it is in a cipher) */
+				break;
+			}
+			if (type == 5)
+			{
+				more = (Rar_Number(&h, end) & 1) != 0;
+				break;
+			}
+			if (type == 1 && (Rar_Number(&h, end) & 4))
+			{
+				Disc_Say("a solid RAR is not read", name);
+				ok = false;
+			}
+			if (type == 2)
+			{
+				fields = h;
+				fileflags = Rar_Number(&h, end);
+				size = Rar_Number(&h, end);
+				attributes = Rar_Number(&h, end);
+				if ((fileflags & 2) && end - h >= 4)
+					h += 4;
+				if ((fileflags & 4) && end - h >= 4)
+				{
+					crc = Le32(h);
+					h += 4;
+				}
+				packing = Rar_Number(&h, end);
+				system = Rar_Number(&h, end);
+				letters = Rar_Number(&h, end);
+				if (h > end || letters > (uint64_t)(end - h) || letters > 1024 || fields == h)
+				{
+					ok = false;
+					break;
+				}
+				if (!(flags & 8))
+					count = 0;
+				if (count == MAX_VOLUMES)
+				{
+					ok = false;
+					break;
+				}
+				if (!count)
+					gone = 0;
+				pieces[count].source = source;
+				pieces[count].begin = at;
+				pieces[count++].size = (int64_t)data;
+				gone += (int64_t)data;
+				if (!(flags & 16) && used + 2048 < 1024 * 1024)
+				{
+					n = 0;
+					body[n++] = 2;
+					body[n++] = 2;
+					n += Rar_Put(body + n, (uint64_t)gone);
+					n += Rar_Put(body + n, fileflags & (1 | 4 | 8));
+					n += Rar_Put(body + n, size);
+					n += Rar_Put(body + n, attributes);
+					if (fileflags & 4)
+					{
+						Put32(body + n, crc);
+						n += 4;
+					}
+					n += Rar_Put(body + n, packing);
+					n += Rar_Put(body + n, system);
+					n += Rar_Put(body + n, letters);
+					memcpy(body + n, h, (size_t)letters);
+					n = Rar_Header(made + used, body, n + (size_t)letters);
+					ok = Rar_AddPart(&sources[whole], (int64_t)n, -1, 0, made + used);
+					used += n;
+					for (k = 0 ; ok && k < (size_t)count ; k++)
+						ok = Rar_AddPart(&sources[whole], pieces[k].size, pieces[k].source, pieces[k].begin, NULL);
+				}
+			}
+			at += (int64_t)data;
+		}
+	}
+	if (!ok || more)
+		return -1;
+	body[0] = 5;
+	body[1] = body[2] = 0;
+	n = Rar_Header(made + used, body, 3);
+	return Rar_AddPart(&sources[whole], (int64_t)n, -1, 0, made + used) ? whole : -1;
+}
+
+static bool Rar_List(void)
+{
+	rrar_archive_t *a = NULL;
+	const rrar_entry_t *e;
+	char name[NAME_ROOM];
+	uint32_t i;
+	dfile_t *f;
+
+	if (rrar_archive_open_read(&a, (uint64_t)sources[archive_source].size, Archive_Read, NULL) != RRAR_OK)
+		return false;
+	archive_reader = a;
+	for (i = 0 ; i < rrar_archive_num_entries(a) ; i++)
+	{
+		e = rrar_archive_entry(a, i);
+		if (e->is_dir || !e->supported || e->size > 0x7fffffff || e->name_len >= sizeof(name) - 4)
+			continue;
+		snprintf(name, sizeof(name), "in/%s", e->name);
+		f = File_Add(name, -1, 0, (int64_t)e->size);
+		if (!f)
+			break;
+		f->index = i;
+	}
+	return true;
+}
+#endif
+
+#ifdef HAVE_7ZIP
+static bool Seven_List(void)
+{
+	r7z_archive_t *a = NULL;
+	const r7z_entry_t *e;
+	char name[NAME_ROOM];
+	uint32_t i, k;
+	dfile_t *f;
+
+	if (r7z_archive_open_read(&a, (uint64_t)sources[archive_source].size, Archive_Read, NULL) != R7Z_OK)
+		return false;
+	archive_reader = a;
+	for (i = 0 ; i < r7z_archive_num_entries(a) ; i++)
+	{
+		e = r7z_archive_entry(a, i);
+		if (e->is_dir || !e->name || e->size > 0x7fffffff)
+			continue;
+		strcpy(name, "in/");
+		for (k = 0 ; e->name[k] && k + 4 < sizeof(name) ; k++)
+			name[3 + k] = e->name[k] < 128 ? (char)e->name[k] : '_';
+		name[3 + k] = 0;
+		if (e->name[k])
+			continue;
+		f = File_Add(name, -1, 0, (int64_t)e->size);
+		if (!f)
+			break;
+		f->index = i;
+	}
+	return true;
+}
+#endif
+
+/* The source of a file that is with the archive still; -1: it is damaged.
+ * (Of all but a ZIP it is then in memory.) */
+static int File_Source(dfile_t *f)
+{
+	int n = -1;
+	uint8_t head[30], *memory = NULL;
+	int64_t begin;
+
+	if (f->source >= 0)
+		return f->source;
+	switch (archive)
+	{
+		case ARCHIVE_ZIP:
+			if (!Source_All(archive_source, head, f->begin, sizeof(head)) || Le32(head) != 0x04034b50u)
+				break;
+			begin = f->begin + 30 + Le16(head + 26) + Le16(head + 28);
+			if (begin > sources[archive_source].size || f->stored > sources[archive_source].size - begin
+				|| (!f->method && f->stored != f->size))
+				break;
+			/* (one that is only stored is a sectors' source of nothing but data) */
+			n = Source_New(f->method ? FROM_DEFLATE : FROM_SECTORS, archive_source, begin, f->size);
+			if (n < 0)
+				break;
+			sources[n].sector = SECTOR;
+			sources[n].stored = f->stored;
+			if (f->method && !Deflate_Index(&sources[n], f->crc))
+				n = -1;
+			break;
+#ifdef HAVE_RAR
+		case ARCHIVE_RAR:
+			memory = (uint8_t *)malloc((size_t)f->size + 1);
+			if (memory && rrar_archive_extract_to((rrar_archive_t *)archive_reader, f->index, memory,
+				(size_t)f->size, NULL) != RRAR_OK)
+			{
+				free(memory);
+				memory = NULL;
+			}
+			n = Source_Memory(memory, f->size);
+			break;
+#endif
+#ifdef HAVE_7ZIP
+		case ARCHIVE_7Z:
+			{
+				size_t size = 0;
+
+				if (r7z_archive_extract_detach((r7z_archive_t *)archive_reader, f->index, &memory, &size) != R7Z_OK)
+					memory = NULL;
+				else if (size != (size_t)f->size)
+				{
+					free(memory);
+					memory = NULL;
+				}
+				n = Source_Memory(memory, f->size);
+			}
+			break;
+#endif
+		default:
+			(void)memory;
+			break;
+	}
+	if (n < 0)
+	{
+		Disc_Say("damaged, or too large for the memory", f->name);
+		return -1;
+	}
+	f->source = n;
+	f->begin = 0;
+	f->stored = f->size;
+	return n;
+}
+
+/* ------------------------------------------------ which game is in it */
+
+static const struct { const char *ask, *dir, *pack; } games[] =
+{
+	{ "baseq2", "baseq2", "pak0.pak" },
+	{ "heretic2", "base", "htic2-0.pak" },
+	{ "sof", "base", "pak0.pak" },
+	{ "xatrix", "xatrix", "pak0.pak" },
+	{ "rogue", "rogue", "pak0.pak" },
+	{ "zaero", "zaero", "pak0.pak" },
+	{ "ctf", "ctf", "pak0.pak" }
+};
+
+#define NUM_GAMES ((int)(sizeof(games) / sizeof(games[0])))
+
+/* The file that is this game's pack, -1: it has none */
+static int Game_Find(int game)
+{
+	const char *base;
+	size_t n = strlen(games[game].dir);
+	int i;
+
+	for (i = 0 ; i < numfiles ; i++)
+	{
+		base = Name_Base(files[i].name);
+		if (strcmp(base, games[game].pack))
+			continue;
+		/* (Heretic II's is known by its name) */
+		if (game == 1 || (base - files[i].name > (int)n && base[-1] == '/' && !strncmp(base - 1 - n, games[game].dir, n)
+			&& (base - 1 - n == files[i].name || base[-2 - (int)n] == '/')))
+			return i;
+	}
+	return -1;
+}
+
+/* All that is in a pack's directory, in the game's own now */
+static bool Game_Take(int found, const char *dir)
+{
+	const size_t n = (size_t)(Name_Base(files[found].name) - files[found].name);
+	char path[NAME_ROOM * 2], from[NAME_ROOM];
+	int i, last = numfiles;
+	dfile_t *f;
+
+	memcpy(from, files[found].name, n);
+	for (i = 0 ; i < last ; i++)
+	{
+		if (strncmp(files[i].name, from, n))
+			continue;
+		if (files[i].source < 0 && File_Source(&files[i]) < 0)
+		{
+			if (i == found)
+				return false;
+			continue;
+		}
+		if (files[i].block && !files[i].blocks && !Cab_Blocks(&files[i]))
+		{
+			Disc_Say("damaged on the disc", files[i].name);
+			if (i == found)
+				return false;
+			continue;
+		}
+		snprintf(path, sizeof(path), "%s/%s", dir, files[i].name + n);
+		if (strlen(path) >= NAME_ROOM || File_Find(path))
+			continue;
+		f = File_Add(path, files[i].source, files[i].begin, files[i].stored);
+		if (!f)
+			return false;
+		f->size = files[i].size;
+		f->block = files[i].block;
+		f->blocks = files[i].blocks;
+		files[i].blocks = NULL;
+		files[i].block = 0;
+	}
+	return true;
+}
+
+/* A disc that is in memory: what is not the game's is let go. The files are
+ * moved to its beginning, one after the other as they lie. */
+static int File_ByPlace(const void *a, const void *b)
+{
+	const dfile_t *x = *(dfile_t *const *)a, *y = *(dfile_t *const *)b;
+
+	return x->begin < y->begin ? -1 : x->begin > y->begin;
+}
+
+static void Memory_Pack(int disc)
+{
+	const int image = sources[disc].parent;
+	dfile_t **order;
+	uint8_t *memory;
+	int64_t at = 0, end = 0, begin = 0;
+	int i, n = 0;
+
+	if (image < 0 || sources[image].from != FROM_MEMORY)
+		return;
+	for (i = 0 ; i < numfiles ; i++)
+		if (files[i].source == image)	/* (its music is there, as it is) */
+			return;
+	order = (dfile_t **)malloc((size_t)numfiles * sizeof(*order) + 1);
+	if (!order)
+		return;
+	for (i = 0 ; i < numfiles ; i++)
+		if (files[i].source == disc)
+			order[n++] = &files[i];
+	qsort(order, (size_t)n, sizeof(*order), File_ByPlace);
+	memory = sources[image].memory;
+	for (i = 0 ; i < n ; i++)
+	{
+		dfile_t *f = order[i];
+
+		if (!i || f->begin >= end)
+		{
+			begin = f->begin;
+			end = begin + f->stored;
+			Source_Read(disc, memory + at, begin, f->stored);
+			f->begin = at;
+			at += f->stored;
+		}
+		else				/* (two names of one) */
+			f->begin = at - (end - f->begin);
+	}
+	free(order);
+	sources[disc].from = FROM_SECTORS;
+	sources[disc].begin = 0;
+	sources[disc].sector = SECTOR;
+	sources[disc].skip = 0;
+	sources[disc].size = sources[image].size = at;
+	memory = (uint8_t *)realloc(memory, (size_t)at + 1);
+	if (memory)
+		sources[image].memory = memory;
+}
+
+/* ------------------------------------------------------ as the core's files */
+
+/* Every handle given out is one of these: of a disc's file, or around one
+ * of the frontend's. */
+typedef struct
+{
+	vfile_t *theirs;
+	const dfile_t *file;
+	int64_t pos;
+	void *inflate;			/* of one in blocks, and the last that a part of was asked for */
+	uint8_t *packed, *block;
+	int64_t number;
+} handle_t;
+
+static handle_t *Handle_Of(vfile_t *f) { return (handle_t *)(void *)f; }
+
+static bool Is_Disc(const char *path)
+{
+	return path && !strncmp(path, DISC_ROOT, sizeof(DISC_ROOT) - 1);
+}
+
+/* The path beside the image that goes before the disc's, or the one that is
+ * written to; NULL: there is none */
+static const char *Real_Path(const char *path, bool write, char *out, size_t size)
+{
+	char game[32];
+	size_t n;
+
+	path += sizeof(DISC_ROOT) - 1;
+	while (*path == '/')
+		path++;
+	n = strcspn(path, "/");
+	if (n >= sizeof(game) || strstr(path, ".."))
+		return NULL;
+	memcpy(game, path, n);
+	game[n] = 0;
+	if (write)
+	{
+		if (!home[0] || !path[n])
+			return NULL;
+		strlcpy(out, home, size);
+		return strlcat(out, path + n, size) < size ? out : NULL;
+	}
+	if (!strcmp(game, "baseq2") ? !beside_quake : !beside_game)
+		return NULL;
+	strlcpy(out, beside, size);
+	strlcat(out, "/", size);
+	return strlcat(out, path, size) < size ? out : NULL;
+}
+
+/* A block into out, which is as long as it is */
+static bool Block_Read(handle_t *h, int64_t number, uint8_t *out)
+{
+	const dfile_t *f = h->file;
+	const uint32_t at = f->blocks[number], size = f->blocks[number + 1] - at - 2;
+	const int64_t left = f->size - number * f->block;
+	size_t used, wrote = 0;
+
+	if (!h->inflate)
+		h->inflate = rinflate_new(-15);
+	else
+		rinflate_reset(h->inflate, -15);
+	if (!h->packed)
+		h->packed = (uint8_t *)malloc(BLOCK_MOST);
+	if (!h->inflate || !h->packed || !Source_All(f->source, h->packed, f->begin + at + 2, size))
+		return false;
+	rinflate_set_in(h->inflate, h->packed, size);
+	rinflate_set_out(h->inflate, out, (size_t)(left < f->block ? left : f->block));
+	return rinflate_process(h->inflate, &used, &wrote) != RDEFLATE_PROCESS_ERROR
+		&& (int64_t)wrote == (left < f->block ? left : f->block);
+}
+
+static int64_t Blocks_Read(handle_t *h, uint8_t *out, int64_t at, int64_t size)
+{
+	const dfile_t *f = h->file;
+	int64_t got = 0, number, n;
+	int skip;
+
+	while (got < size)
+	{
+		number = (at + got) / f->block;
+		skip = (int)((at + got) % f->block);
+		n = f->size - number * f->block;
+		if (n > f->block)
+			n = f->block;
+		n -= skip;
+		if (!skip && size - got >= n && number != h->number)
+		{
+			if (!Block_Read(h, number, out + got))
+				break;
+		}
+		else
+		{
+			if (n > size - got)
+				n = size - got;
+			if (!h->block)
+				h->block = (uint8_t *)malloc((size_t)f->block);
+			if (!h->block)
+				break;
+			if (number != h->number)
+			{
+				h->number = -1;
+				if (!Block_Read(h, number, h->block))
+					break;
+				h->number = number;
+			}
+			memcpy(out + got, h->block + skip, (size_t)n);
+		}
+		got += n;
+	}
+	return got;
+}
+
+/* An audio track: what a WAV file begins with, and then the disc's bytes */
+static int64_t Track_Read(const dfile_t *f, uint8_t *out, int64_t at, int64_t size)
+{
+	uint8_t head[WAV_HEAD];
+	int64_t n = 0;
+
+	if (at < WAV_HEAD)
+	{
+		memcpy(head, "RIFF....WAVEfmt \20\0\0\0\1\0\2\0", 24);
+		Put32(head + 4, (uint32_t)(f->size - 8));
+		Put32(head + 24, 44100);
+		Put32(head + 28, 44100 * 4);
+		Put32(head + 32, 4 | 16 << 16);
+		memcpy(head + 36, "data", 4);
+		Put32(head + 40, (uint32_t)(f->size - WAV_HEAD));
+		n = WAV_HEAD - at < size ? WAV_HEAD - at : size;
+		memcpy(out, head + at, (size_t)n);
+	}
+	if (n < size)
+		n += Source_Read(f->source, out + n, f->begin + at + n - WAV_HEAD, size - n);
+	return n;
+}
+
+static int RETRO_CALLCONV Disc_Close(vfile_t *stream)
+{
+	handle_t *h = Handle_Of(stream);
+	int r = 0;
+
+	if (!h)
+		return -1;
+	if (h->theirs)
+		r = inner.close(h->theirs);
+	if (h->inflate)
+		rinflate_free(h->inflate);
+	free(h->packed);
+	free(h->block);
+	free(h);
+	return r;
+}
+
+static vfile_t * RETRO_CALLCONV Disc_Open(const char *path, unsigned mode, unsigned hints)
+{
+	const bool write = (mode & RETRO_VFS_FILE_ACCESS_WRITE) != 0;
+	char real[2048];
+	const char *p = path;
+	handle_t *h;
+
+	if (!path || !(h = (handle_t *)calloc(1, sizeof(*h))))
+		return NULL;
+	h->number = -1;
+	if (Is_Disc(path))
+		p = Real_Path(path, write, real, sizeof(real));
+	if (p)
+		h->theirs = inner.open(p, mode, hints);
+	if (!h->theirs && Is_Disc(path) && !write)
+		h->file = File_Find(path + sizeof(DISC_ROOT) - 1);
+	if (!h->theirs && !h->file)
+	{
+		free(h);
+		return NULL;
+	}
+	return (vfile_t *)(void *)h;
+}
+
+static const char * RETRO_CALLCONV Disc_GetPath(vfile_t *stream)
+{
+	handle_t *h = Handle_Of(stream);
+
+	return h->theirs ? inner.get_path(h->theirs) : h->file->name;
+}
+
+static int64_t RETRO_CALLCONV Disc_Size(vfile_t *stream)
+{
+	handle_t *h = Handle_Of(stream);
+
+	return h->theirs ? inner.size(h->theirs) : h->file->size;
+}
+
+static int64_t RETRO_CALLCONV Disc_Tell(vfile_t *stream)
+{
+	handle_t *h = Handle_Of(stream);
+
+	return h->theirs ? inner.tell(h->theirs) : h->pos;
+}
+
+static int64_t RETRO_CALLCONV Disc_Seek(vfile_t *stream, int64_t offset, int from)
+{
+	handle_t *h = Handle_Of(stream);
+	int64_t to;
+
+	if (h->theirs)
+		return inner.seek(h->theirs, offset, from);
+	to = offset + (from == RETRO_VFS_SEEK_POSITION_CURRENT ? h->pos
+		: from == RETRO_VFS_SEEK_POSITION_END ? h->file->size : 0);
+	if (to < 0)
+		return -1;
+	h->pos = to;
+	return to;
+}
+
+static int64_t RETRO_CALLCONV Disc_Read(vfile_t *stream, void *out, uint64_t len)
+{
+	handle_t *h = Handle_Of(stream);
+	const dfile_t *f = h->file;
+	int64_t n;
+
+	if (h->theirs)
+		return inner.read(h->theirs, out, len);
+	n = f->size - h->pos;
+	if (n <= 0)
+		return 0;
+	if ((uint64_t)n > len)
+		n = (int64_t)len;
+	if (f->track)
+		n = Track_Read(f, (uint8_t *)out, h->pos, n);
+	else if (f->block)
+		n = Blocks_Read(h, (uint8_t *)out, h->pos, n);
+	else
+		n = Source_Read(f->source, out, f->begin + h->pos, n);
+	h->pos += n;
+	return n;
+}
+
+static int64_t RETRO_CALLCONV Disc_Write(vfile_t *stream, const void *s, uint64_t len)
+{
+	handle_t *h = Handle_Of(stream);
+
+	return h->theirs ? inner.write(h->theirs, s, len) : -1;
+}
+
+static int RETRO_CALLCONV Disc_Flush(vfile_t *stream)
+{
+	handle_t *h = Handle_Of(stream);
+
+	return h->theirs ? inner.flush(h->theirs) : 0;
+}
+
+static int64_t RETRO_CALLCONV Disc_Truncate(vfile_t *stream, int64_t length)
+{
+	handle_t *h = Handle_Of(stream);
+
+	return h->theirs ? inner.truncate(h->theirs, length) : -1;
+}
+
+/* (what is written, by the name it has there) */
+static const char *Written(const char *path, char *real, size_t size)
+{
+	return Is_Disc(path) ? Real_Path(path, true, real, size) : path;
+}
+
+static int RETRO_CALLCONV Disc_Remove(const char *path)
+{
+	char real[2048];
+
+	path = Written(path, real, sizeof(real));
+	return path ? inner.remove(path) : -1;
+}
+
+static int RETRO_CALLCONV Disc_Rename(const char *from, const char *to)
+{
+	char real[2048], other[2048];
+
+	from = Written(from, real, sizeof(real));
+	to = Written(to, other, sizeof(other));
+	return from && to ? inner.rename(from, to) : -1;
+}
+
+static int RETRO_CALLCONV Disc_Mkdir(const char *path)
+{
+	char real[2048];
+
+	path = Written(path, real, sizeof(real));
+	if (!path)
+		return -1;
+	/* (it may be there from the last time: that is not seen on the disc) */
+	if (path == real && (inner.stat(path, NULL) & RETRO_VFS_STAT_IS_DIRECTORY))
+		return 0;
+	return inner.mkdir(path);
+}
+
+/* (is there a file in it) */
+static bool Disc_IsDir(const char *path)
+{
+	char name[NAME_ROOM];
+	size_t n;
+	int i;
+
+	Name_Clean(path, name, sizeof(name));
+	n = strlen(name);
+	for (i = 0 ; i < numfiles ; i++)
+		if (!n || (!strncmp(files[i].name, name, n) && files[i].name[n] == '/'))
+			return true;
+	return false;
+}
+
+static int RETRO_CALLCONV Disc_Stat(const char *path, int32_t *size)
+{
+	char real[2048];
+	const dfile_t *f;
+	int found;
+
+	if (!Is_Disc(path))
+		return inner.stat(path, size);
+	if (Real_Path(path, false, real, sizeof(real)))
+	{
+		found = inner.stat(real, size);
+		if (found & RETRO_VFS_STAT_IS_VALID)
+			return found;
+	}
+	path += sizeof(DISC_ROOT) - 1;
+	f = File_Find(path);
+	if (size)
+		*size = f ? (int32_t)f->size : 0;
+	return f ? RETRO_VFS_STAT_IS_VALID : Disc_IsDir(path)
+		? RETRO_VFS_STAT_IS_VALID | RETRO_VFS_STAT_IS_DIRECTORY : 0;
+}
+
+/* A directory: what is beside the image in it, and then what is on it */
+typedef struct
+{
+	struct retro_vfs_dir_handle *theirs;
+	bool disc, told, isdir;		/* told: the entry it is at is theirs */
+	char dir[NAME_ROOM], name[NAME_ROOM];
+	int next;
+} dir_t;
+
+static dir_t *Dir_Of(struct retro_vfs_dir_handle *d) { return (dir_t *)(void *)d; }
+
+static struct retro_vfs_dir_handle * RETRO_CALLCONV Disc_Opendir(const char *path, bool hidden)
+{
+	dir_t *d = (dir_t *)calloc(1, sizeof(*d));
+	char real[2048];
+	const char *p = path;
+
+	if (!d)
+		return NULL;
+	if (Is_Disc(path))
+	{
+		p = Real_Path(path, false, real, sizeof(real));
+		path += sizeof(DISC_ROOT) - 1;
+		Name_Clean(path, d->dir, sizeof(d->dir));
+		d->disc = Disc_IsDir(path);
+	}
+	if (p)
+		d->theirs = inner.opendir(p, hidden);
+	if (!d->theirs && !d->disc)
+	{
+		free(d);
+		return NULL;
+	}
+	return (struct retro_vfs_dir_handle *)(void *)d;
+}
+
+/* (a directory in one on the disc is told of once for each file it has:
+ * nobody here minds) */
+static bool RETRO_CALLCONV Disc_Readdir(struct retro_vfs_dir_handle *stream)
+{
+	dir_t *d = Dir_Of(stream);
+	const size_t len = strlen(d->dir);
+	const char *n, *slash;
+
+	d->told = d->theirs && inner.readdir(d->theirs);
+	if (d->told)
+		return true;
+	while (d->disc && d->next < numfiles)
+	{
+		n = files[d->next++].name;
+		if (len && (strncmp(n, d->dir, len) || n[len] != '/'))
+			continue;
+		n += len ? len + 1 : 0;
+		slash = strchr(n, '/');
+		d->isdir = slash != NULL;
+		strlcpy(d->name, n, slash ? (size_t)(slash - n) + 1 : sizeof(d->name));
+		return true;
+	}
+	return false;
+}
+
+static const char * RETRO_CALLCONV Disc_DirentName(struct retro_vfs_dir_handle *stream)
+{
+	dir_t *d = Dir_Of(stream);
+
+	return d->told ? inner.dirent_get_name(d->theirs) : d->name;
+}
+
+static bool RETRO_CALLCONV Disc_DirentIsDir(struct retro_vfs_dir_handle *stream)
+{
+	dir_t *d = Dir_Of(stream);
+
+	return d->told ? inner.dirent_is_dir(d->theirs) : d->isdir;
+}
+
+static int RETRO_CALLCONV Disc_Closedir(struct retro_vfs_dir_handle *stream)
+{
+	dir_t *d = Dir_Of(stream);
+	const int r = d->theirs ? inner.closedir(d->theirs) : 0;
+
+	free(d);
+	return r;
+}
+
+/* ----------------------------------------------------------- the disc */
+
+bool Disc_IsImage(const char *path)
+{
+	static const char *ends[] = { "iso", "img", "bin", "cue", "ccd", "zip", "rar", "7z" };
+	const char *end = strrchr(path, '#');
+	size_t n;
+	int i;
+
+	/* (or a game in one) */
+	n = end && !strpbrk(end, "./\\") ? (size_t)(end - path) : strlen(path);
+	for (i = 0 ; i < (int)(sizeof(ends) / sizeof(ends[0])) ; i++)
+	{
+		const size_t m = strlen(ends[i]);
+
+		if (n > m && path[n - m - 1] == '.' && !strncasecmp(path + n - m, ends[i], m))
+			return true;
+	}
+	return false;
+}
+
+const char *Disc_Pack(void) { return pack; }
+const char *Disc_Beside(void) { return beside; }
+
+void Disc_SetHome(const char *path)
+{
+	strlcpy(home, path, sizeof(home));
+}
+
+static void Disc_Inner(const struct retro_vfs_interface_info *frontend)
+{
+	memset(&frontends, 0, sizeof(frontends));
+	if (frontend && frontend->iface && frontend->required_interface_version >= 3)
+	{
+		frontends = *frontend;
+		inner = *frontend->iface;
+		return;
+	}
+	memset(&inner, 0, sizeof(inner));
+	inner.get_path = (retro_vfs_get_path_t)retro_vfs_file_get_path_impl;
+	inner.open = (retro_vfs_open_t)retro_vfs_file_open_impl;
+	inner.close = (retro_vfs_close_t)retro_vfs_file_close_impl;
+	inner.size = (retro_vfs_size_t)retro_vfs_file_size_impl;
+	inner.tell = (retro_vfs_tell_t)retro_vfs_file_tell_impl;
+	inner.seek = (retro_vfs_seek_t)retro_vfs_file_seek_impl;
+	inner.read = (retro_vfs_read_t)retro_vfs_file_read_impl;
+	inner.write = (retro_vfs_write_t)retro_vfs_file_write_impl;
+	inner.flush = (retro_vfs_flush_t)retro_vfs_file_flush_impl;
+	inner.truncate = (retro_vfs_truncate_t)retro_vfs_file_truncate_impl;
+	inner.remove = retro_vfs_file_remove_impl;
+	inner.rename = retro_vfs_file_rename_impl;
+	inner.stat = retro_vfs_stat_impl;
+	inner.mkdir = retro_vfs_mkdir_impl;
+	inner.opendir = (retro_vfs_opendir_t)retro_vfs_opendir_impl;
+	inner.readdir = (retro_vfs_readdir_t)retro_vfs_readdir_impl;
+	inner.dirent_get_name = (retro_vfs_dirent_get_name_t)retro_vfs_dirent_get_name_impl;
+	inner.dirent_is_dir = (retro_vfs_dirent_is_dir_t)retro_vfs_dirent_is_dir_impl;
+	inner.closedir = (retro_vfs_closedir_t)retro_vfs_closedir_impl;
+}
+
+/* In front of the frontend's files, or away from there */
+static void Disc_Install(const struct retro_vfs_interface_info *info)
+{
+	filestream_vfs_init(info);
+	dirent_vfs_init(info);
+	path_vfs_init(info);
+}
+
+static void Disc_Outer(void)
+{
+	memset(&outer, 0, sizeof(outer));
+	outer.get_path = Disc_GetPath;
+	outer.open = Disc_Open;
+	outer.close = Disc_Close;
+	outer.size = Disc_Size;
+	outer.tell = Disc_Tell;
+	outer.seek = Disc_Seek;
+	outer.read = Disc_Read;
+	outer.write = Disc_Write;
+	outer.flush = Disc_Flush;
+	outer.truncate = Disc_Truncate;
+	outer.remove = Disc_Remove;
+	outer.rename = Disc_Rename;
+	outer.stat = Disc_Stat;
+	outer.mkdir = Disc_Mkdir;
+	outer.opendir = Disc_Opendir;
+	outer.readdir = Disc_Readdir;
+	outer.dirent_get_name = Disc_DirentName;
+	outer.dirent_is_dir = Disc_DirentIsDir;
+	outer.closedir = Disc_Closedir;
+	outer_info.required_interface_version = 3;
+	outer_info.iface = &outer;
+	Disc_Install(&outer_info);
+	mounted = true;
+}
+
+static void Archive_Close(void)
+{
+#ifdef HAVE_RAR
+	if (archive == ARCHIVE_RAR)
+		rrar_archive_close((rrar_archive_t *)archive_reader);
+#endif
+#ifdef HAVE_7ZIP
+	if (archive == ARCHIVE_7Z)
+		r7z_archive_close((r7z_archive_t *)archive_reader);
+#endif
+	archive_reader = NULL;
+	archive = ARCHIVE_NONE;
+}
+
+static void Disc_Free(void)
+{
+	int i;
+
+	Archive_Close();
+	for (i = 0 ; i < numfiles ; i++)
+	{
+		free(files[i].name);
+		free(files[i].blocks);
+	}
+	free(files);
+	files = NULL;
+	numfiles = roomfiles = 0;
+	for (i = 0 ; i < numsources ; i++)
+	{
+		if (sources[i].file)
+			inner.close(sources[i].file);
+		if (sources[i].inflate)
+			rinflate_free(sources[i].inflate);
+		free(sources[i].memory);
+		free(sources[i].parts);
+		free(sources[i].points);
+		free(sources[i].windows);
+		free(sources[i].input);
+	}
+	free(sources);
+	sources = NULL;
+	numsources = 0;
+	free(raw);
+	raw = NULL;
+	pack[0] = beside[0] = home[0] = 0;
+	beside_game = beside_quake = false;
+}
+
+void Disc_Unmount(void)
+{
+	if (!mounted)
+		return;
+	mounted = false;
+	Disc_Free();
+	Disc_Install(&frontends);
+}
+
+/* The cabinets among what is there now */
+static void Cabs_List(void)
+{
+	const int last = numfiles;
+	int i;
+
+	for (i = 0 ; i < last ; i++)
+		if (!strcmp(Name_Base(files[i].name), "data1.hdr") && files[i].source >= 0)
+			Cab_List(i);
+}
+
+static bool Disc_AnyGame(void)
+{
+	int i;
+
+	for (i = 0 ; i < NUM_GAMES ; i++)
+		if (Game_Find(i) >= 0)
+			return true;
+	return false;
+}
+
+/* An archive that has the disc in it, and not the game's directory */
+static void Archive_Disc(void)
+{
+	const int last = numfiles;
+	int i, n, best = -1;
+	char *text;
+	bool ok = false;
+
+	for (i = 0 ; i < last && !ok ; i++)
+		if (Name_Ends(files[i].name, ".cue") && File_Source(&files[i]) >= 0
+			&& (text = Source_Text(files[i].source, 0, files[i].size)) != NULL)
+		{
+			char name[NAME_ROOM];
+
+			strcpy(name, files[i].name);
+			ok = Cue_List(name, text);
+			free(text);
+		}
+	for (i = 0 ; i < last && !ok ; i++)
+		if ((Name_Ends(files[i].name, ".iso") || Name_Ends(files[i].name, ".img") || Name_Ends(files[i].name, ".bin"))
+			&& files[i].size > 64 * SECTOR && (best < 0 || files[i].size > files[best].size))
+			best = i;
+	if (best >= 0)
+	{
+		n = File_Source(&files[best]);
+		if (n >= 0)
+			Iso_List(n, 0, SECTOR);
+	}
+}
+
+/* Its files are there: all of them, by any name */
+static bool Disc_List(const char *path)
+{
+	uint8_t head[8];
+	int n = -1;
+	char *text;
+	bool ok;
+
+	if (Name_Ends(path, ".ccd"))
+	{
+		n = Cue_Namesake(path);
+		return n >= 0 && Iso_List(n, 0, SECTOR);
+	}
+#ifdef HAVE_RAR
+	if (Name_Ends(path, ".rar"))
+		n = Rar_Volumes(path);
+#endif
+	if (n < 0)
+		n = Source_Open(path);
+	if (n < 0 || !Source_All(n, head, 0, sizeof(head)))
+		return false;
+	if (Name_Ends(path, ".cue"))
+	{
+		text = Source_Text(n, 0, sources[n].size);
+		ok = text && Cue_List(path, text);
+		free(text);
+		return ok;
+	}
+	archive_source = n;
+	if (!memcmp(head, "PK\3\4", 4))
+	{
+		archive = ARCHIVE_ZIP;
+		ok = Zip_List(n);
+	}
+#ifdef HAVE_RAR
+	else if (!memcmp(head, "Rar!", 4))
+	{
+		archive = ARCHIVE_RAR;
+		ok = Rar_List();
+	}
+#endif
+#ifdef HAVE_7ZIP
+	else if (!memcmp(head, "7z\274\257", 4))
+	{
+		archive = ARCHIVE_7Z;
+		ok = Seven_List();
+	}
+#endif
+	else
+		return Iso_List(n, 0, SECTOR);
+	if (ok && !Disc_AnyGame())
+		Archive_Disc();
+	return ok;
+}
+
+/* The music of the disc, where a game's is looked for */
+static void Music_Take(const char *dir)
+{
+	const int last = numfiles;
+	char path[NAME_ROOM];
+	dfile_t *f;
+	int i;
+
+	for (i = 0 ; i < last ; i++)
+	{
+		if (!files[i].track)
+			continue;
+		snprintf(path, sizeof(path), "%s/%s", dir, files[i].name);
+		if (File_Find(path))
+			continue;
+		f = File_Add(path, files[i].source, files[i].begin, files[i].stored);
+		if (f)
+		{
+			f->track = true;
+			f->size = files[i].size;
+		}
+	}
+}
+
+static bool Beside_Has(const char *dir, const char *file)
+{
+	char path[2048];
+	int32_t size = 0;
+	int found;
+
+	snprintf(path, sizeof(path), "%s/%s%s%s", beside, dir, file ? "/" : "", file ? file : "");
+	found = inner.stat(path, &size);
+	return (found & RETRO_VFS_STAT_IS_VALID) && !file == ((found & RETRO_VFS_STAT_IS_DIRECTORY) != 0);
+}
+
+bool Disc_Mount(const char *path, const struct retro_vfs_interface_info *frontend, retro_log_printf_t log)
+{
+	char image[2048], ask[64];
+	char *mark;
+	int game = -1, found = -1, quake, first, i, n;
+
+	Disc_Unmount();
+	disc_log = log;
+	Disc_Inner(frontend);
+	raw = (uint8_t *)malloc(RAW_AT_ONCE * RAW_SECTOR);
+	strlcpy(image, path, sizeof(image));
+	ask[0] = 0;
+	mark = strrchr(image, '#');
+	if (mark && !strpbrk(mark, "./\\"))
+	{
+		strlcpy(ask, mark + 1, sizeof(ask));
+		*mark = 0;
+	}
+	if (!raw || !Disc_List(image))
+	{
+		Disc_Say("not a disc or an archive that can be read", image);
+		Disc_Free();
+		return false;
+	}
+	Cabs_List();
+	for (i = 0 ; i < NUM_GAMES && found < 0 ; i++)
+		if (!ask[0] || !strcasecmp(ask, games[i].ask))
+		{
+			game = i;
+			found = Game_Find(i);
+		}
+	first = numfiles;
+	quake = Game_Find(0);
+	if (found < 0 || !Game_Take(found, games[game].dir) || (game > 1 && quake >= 0 && strcmp(games[game].dir, "base")
+		&& !Game_Take(quake, "baseq2")))
+	{
+		Disc_Say("there is no game of these in it", image);
+		Disc_Free();
+		return false;
+	}
+	Music_Take(games[game].dir);
+
+	/* What is not the game's is forgotten, and the archive with it */
+	Archive_Close();
+	for (i = 0 ; i < first ; i++)
+	{
+		free(files[i].name);
+		free(files[i].blocks);
+	}
+	numfiles -= first;
+	memmove(files, files + first, (size_t)numfiles * sizeof(*files));
+	n = numsources;
+	for (i = 0 ; i < n ; i++)
+		if (sources[i].from == FROM_SECTORS)
+			Memory_Pack(i);
+
+	strlcpy(beside, image, sizeof(beside));
+	path_basedir(beside);
+	n = (int)strlen(beside);
+	while (n > 1 && (beside[n - 1] == '/' || beside[n - 1] == '\\'))
+		beside[--n] = 0;
+	beside_quake = Beside_Has("baseq2", NULL);
+	/* (another game's directory of that name is not this one's) */
+	beside_game = !strcmp(games[game].dir, "baseq2") ? beside_quake : Beside_Has(games[game].dir, NULL)
+		&& (strcmp(games[game].dir, "base") || (game == 1 ? !Beside_Has("base", "pak0.pak")
+			: !Beside_Has("base", "Htic2-0.pak") && !Beside_Has("base", "htic2-0.pak")));
+	snprintf(pack, sizeof(pack), "%s/%s/%s", DISC_ROOT, games[game].dir, games[game].pack);
+	Disc_Outer();
+	return true;
+}

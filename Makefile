@@ -331,7 +331,7 @@ OBJECTS := $(SOURCES_C:.c=.o)
 CFLAGS   += -Wall -D__LIBRETRO__ $(fpic) -DOSTYPE=\"$(OSTYPE)\" -DARCH=\"$(ARCH)\" -fsigned-char
 CXXFLAGS += -Wall -D__LIBRETRO__ $(fpic) -fpermissive
 
-CFLAGS   += $(RENDERER_FLAGS)
+CFLAGS   += $(RENDERER_FLAGS) $(ARCHIVE_FLAGS)
 
 ifneq (,$(findstring unix,$(platform)))
 CFLAGS += -std=gnu99

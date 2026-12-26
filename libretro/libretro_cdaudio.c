@@ -27,6 +27,11 @@ extern int audio_sample_rate;
 
 static rvorbis       *cd_vf      = NULL;
 static void          *cd_file    = NULL;   /* owned ogg bytes */
+/* a WAV file's samples, instead: where they lie, how many pairs, and the
+ * next */
+static const uint8_t *cd_pcm     = NULL;
+static int            cd_pairs   = 0;
+static int            cd_at      = 0;
 static bool           cd_playing = false;
 static bool           cd_loop    = false;
 static bool           cd_mono    = false;
@@ -40,11 +45,48 @@ static void cd_close(void)
    if (cd_vf)
       rvorbis_close(cd_vf);
    cd_vf      = NULL;
+   cd_pcm     = NULL;
    cd_playing = false;
    cd_ended   = false;
    if (cd_file)
       free(cd_file);
    cd_file    = NULL;
+}
+
+static unsigned wav_16(const uint8_t *p) { return p[0] | ((unsigned)p[1] << 8); }
+static unsigned wav_32(const uint8_t *p) { return wav_16(p) | (wav_16(p + 2) << 16); }
+
+/* Finds the samples of a WAV file of 16 bits; returns its rate, 0: it is
+ * none that is played */
+static long cd_wav(const uint8_t *p, int64_t len)
+{
+   int64_t at = 12;
+   long rate  = 0;
+
+   if (len < 12 || memcmp(p, "RIFF", 4) || memcmp(p + 8, "WAVE", 4))
+      return 0;
+   while (at + 8 <= len)
+   {
+      int64_t size = wav_32(p + at + 4);
+
+      if (size > len - at - 8)
+         size = len - at - 8;
+      if (!memcmp(p + at, "fmt ", 4) && size >= 16 && wav_16(p + at + 8) == 1
+            && wav_16(p + at + 22) == 16 && wav_16(p + at + 10) - 1u < 2)
+      {
+         rate    = (long)(wav_32(p + at + 12) & 0xfffff);
+         cd_mono = wav_16(p + at + 10) == 1;
+      }
+      else if (!memcmp(p + at, "data", 4))
+      {
+         cd_pcm   = p + at + 8;
+         cd_pairs = (int)(size / (cd_mono ? 2 : 4));
+         cd_at    = 0;
+         return cd_pairs ? rate : 0;
+      }
+      at += 8 + size + (size & 1);
+   }
+   return 0;
 }
 
 /* Decodes up to @pairs into @dst as stereo; returns how many.  The
@@ -55,6 +97,19 @@ static int cd_decode(int16_t *dst, int pairs)
 {
    int frames, k;
 
+   if (cd_pcm)
+   {
+      const uint8_t *in = cd_pcm + (size_t)cd_at * (cd_mono ? 2 : 4);
+
+      frames = pairs < cd_pairs - cd_at ? pairs : cd_pairs - cd_at;
+      for (k = 0; k < frames; k++, in += cd_mono ? 2 : 4)
+      {
+         dst[k * 2]     = (int16_t)wav_16(in);
+         dst[k * 2 + 1] = (int16_t)wav_16(in + (cd_mono ? 0 : 2));
+      }
+      cd_at += frames;
+      return frames;
+   }
    if (cd_mono)
    {
       frames = rvorbis_get_samples_s16_interleaved(cd_vf, 1, dst, pairs);
@@ -79,6 +134,8 @@ void CDAudio_Shutdown(void)
 
 void CDAudio_Play(int track, qboolean looping)
 {
+   static const char *const names[] = { "%02i.ogg", "track%02i.ogg", "%02i.wav", "track%02i.wav" };
+   size_t       k;
    char         file_name[32];
    char         file_path[1024];
    void        *file_contents = NULL;
@@ -92,16 +149,15 @@ void CDAudio_Play(int track, qboolean looping)
    if (!cdaudio_enabled || string_is_empty(g_music_dir))
       return;
 
-   file_name[0] = file_path[0] = '\0';
-   snprintf(file_name, sizeof(file_name), "%02i.ogg", track);
-   fill_pathname_join(file_path, g_music_dir, file_name, sizeof(file_path));
-   if (!path_is_valid(file_path))
+   for (k = 0; k < sizeof(names) / sizeof(names[0]); k++)
    {
-      snprintf(file_name, sizeof(file_name), "track%02i.ogg", track);
+      snprintf(file_name, sizeof(file_name), names[k], track);
       fill_pathname_join(file_path, g_music_dir, file_name, sizeof(file_path));
-      if (!path_is_valid(file_path))
-         return;
+      if (path_is_valid(file_path))
+         break;
    }
+   if (k == sizeof(names) / sizeof(names[0]))
+      return;
 
    if (!filestream_read_file(file_path, &file_contents, &file_len) ||
        file_len < 1)
@@ -119,18 +175,24 @@ void CDAudio_Play(int track, qboolean looping)
 
    /* The decoder reads the file where it lies, so it is kept. */
    cd_file = file_contents;
-   cd_vf   = rvorbis_open_memory((const unsigned char *)file_contents,
-         (int)file_len, &err, NULL);
-   if (!cd_vf)
+   cd_mono = false;
+   rate    = k < 2 ? 0 : cd_wav((const uint8_t *)file_contents, file_len);
+   if (k < 2)
    {
-      free(cd_file);
-      cd_file = NULL;
+      cd_vf = rvorbis_open_memory((const unsigned char *)file_contents,
+            (int)file_len, &err, NULL);
+      if (cd_vf)
+      {
+         vi      = rvorbis_get_info(cd_vf);
+         cd_mono = (vi.channels == 1);
+         rate    = (vi.sample_rate > 0) ? (long)vi.sample_rate : audio_sample_rate;
+      }
+   }
+   if (!rate)
+   {
+      cd_close();
       return;
    }
-
-   vi      = rvorbis_get_info(cd_vf);
-   cd_mono = (vi.channels == 1);
-   rate = (vi.sample_rate > 0) ? (long)vi.sample_rate : audio_sample_rate;
    /* (more than four times the output's rate is not music) */
    if (rate > (long)audio_sample_rate * 4)
    {
@@ -174,7 +236,9 @@ int CDAudio_Paint(int *acc, int frames, int gain)
       got = cd_decode(dst, need);
       if (got <= 0 && cd_loop)
       {
-         rvorbis_seek_start(cd_vf);
+         cd_at = 0;
+         if (cd_vf)
+            rvorbis_seek_start(cd_vf);
          got = cd_decode(dst, need);
       }
       if (got <= 0)

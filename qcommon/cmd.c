@@ -770,6 +770,21 @@ void	Cmd_RemoveCommand (char *cmd_name)
 
 /*
 ============
+Cmd_IsAlias
+============
+*/
+qboolean Cmd_IsAlias (char *name)
+{
+	cmdalias_t	*a;
+
+	for (a=cmd_alias ; a ; a=a->next)
+		if (!strcmp (name, a->name))
+			return true;
+	return false;
+}
+
+/*
+============
 Cmd_Exists
 ============
 */

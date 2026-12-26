@@ -31,6 +31,7 @@
 #include "../client/client.h"
 #include "../client/qmenu.h"
 #include "../client/cdaudio.h"
+#include "disc.h"
 #include "libretro_link.h"
 
 #ifdef HAVE_REF_GL
@@ -2654,6 +2655,7 @@ void retro_deinit(void)
     * otherwise stay false after the first session, causing a subsequent
     * retro_load_game() to skip Qcommon_Init() and run on torn-down state. */
    first_boot = true;
+   Disc_Unmount();
 
    /* Reset the deterministic frame clock so the next load starts curtime from
     * zero instead of carrying the previous session's elapsed time. */
@@ -2678,7 +2680,16 @@ void retro_get_system_info(struct retro_system_info *info)
    info->library_name     = "vitaQuakeII";
    info->library_version  = "v2.3" ;
    info->need_fullpath    = true;
-   info->valid_extensions = "pak";
+   info->valid_extensions = "pak|iso|img|bin|cue|ccd|zip"
+#ifdef HAVE_RAR
+      "|rar"
+#endif
+#ifdef HAVE_7ZIP
+      "|7z"
+#endif
+      ;
+   /* (an archive is the game's directory, or its disc: disc.c) */
+   info->block_extract    = true;
 }
 
 void retro_get_system_av_info(struct retro_system_av_info *info)
@@ -2693,11 +2704,12 @@ void retro_get_system_av_info(struct retro_system_av_info *info)
    info->geometry.aspect_ratio = scr_aspect;
 }
 
+static struct retro_vfs_interface_info vfs_iface_info;
+
 void retro_set_environment(retro_environment_t cb)
 {
    bool option_categories_supported;
    struct retro_log_callback log;
-   struct retro_vfs_interface_info vfs_iface_info;
 
    static const struct retro_controller_description port_1[] = {
       { "Analog Gamepad",   RETRO_DEVICE_JOYPAD },
@@ -2727,7 +2739,9 @@ void retro_set_environment(retro_environment_t cb)
    vfs_iface_info.required_interface_version = 3;
    vfs_iface_info.iface                      = NULL;
 
-   if (environ_cb(RETRO_ENVIRONMENT_GET_VFS_INTERFACE, &vfs_iface_info))
+   if (!environ_cb(RETRO_ENVIRONMENT_GET_VFS_INTERFACE, &vfs_iface_info))
+      vfs_iface_info.iface                   = NULL;
+   else
    {
       filestream_vfs_init(&vfs_iface_info);
       dirent_vfs_init(&vfs_iface_info);
@@ -2785,6 +2799,38 @@ void retro_set_video_refresh(retro_video_refresh_t cb)
 
 static enum retro_pixel_format fmt;
 
+/* (what is not to be played is told of on the screen) */
+static bool load_failed(const char *why)
+{
+   unsigned msg_interface_version = 0;
+   environ_cb(RETRO_ENVIRONMENT_GET_MESSAGE_INTERFACE_VERSION, &msg_interface_version);
+
+   if (msg_interface_version >= 1)
+   {
+      struct retro_message_ext msg;
+
+      msg.msg      = why;
+      msg.duration = 3000;
+      msg.priority = 3;
+      msg.level    = RETRO_LOG_ERROR;
+      msg.target   = RETRO_MESSAGE_TARGET_ALL;
+      msg.type     = RETRO_MESSAGE_TYPE_NOTIFICATION;
+      msg.progress = -1;
+
+      environ_cb(RETRO_ENVIRONMENT_SET_MESSAGE_EXT, &msg);
+   }
+   else
+   {
+      struct retro_message msg;
+
+      msg.msg    = why;
+      msg.frames = 180;
+
+      environ_cb(RETRO_ENVIRONMENT_SET_MESSAGE, &msg);
+   }
+   return false;
+}
+
 bool retro_load_game(const struct retro_game_info *info)
 {
    int i;
@@ -2793,6 +2839,7 @@ bool retro_load_game(const struct retro_game_info *info)
    Link_Init(environ_cb);
    char parent_dir[1024];
    bool use_external_savedir = false;
+   bool on_disc;
    const char *base_save_dir = NULL;
 
    fmt = RETRO_PIXEL_FORMAT_XRGB8888;
@@ -2872,6 +2919,18 @@ bool retro_load_game(const struct retro_game_info *info)
    extract_directory(g_rom_dir, info->path, sizeof(g_rom_dir));
    boot_game_module = game_module_for_content(info->path, g_rom_dir);
 
+   /* (all that is written by a game on a disc is written to the disk) */
+   on_disc = Disc_IsImage(info->path);
+   if (on_disc)
+   {
+      if (!Disc_Mount(info->path, &vfs_iface_info, log_cb))
+         return load_failed("Error: no Quake II, Heretic II or Soldier of Fortune"
+               " in this disc image or archive (the log has more)");
+      strlcpy(path_lower, Disc_Pack(), sizeof(path_lower));
+      extract_directory(g_rom_dir, Disc_Pack(), sizeof(g_rom_dir));
+      boot_game_module = game_module_for_content(Disc_Pack(), g_rom_dir);
+   }
+
    /* Get CD audio directory */
    fill_pathname_join(g_music_dir, g_rom_dir, "music", sizeof(g_music_dir));
 
@@ -2906,6 +2965,17 @@ bool retro_load_game(const struct retro_game_info *info)
     * will be used by default) */
    if (!use_external_savedir)
       g_save_dir[0] = '\0';
+   if (on_disc)
+   {
+      if (!use_external_savedir)
+      {
+         fill_pathname_join(g_save_dir, Disc_Beside(), boot_game_module == GAME_MODULE_SOF ? "sof"
+               : path_basename(g_rom_dir), sizeof(g_save_dir));
+         if (!path_is_directory(g_save_dir) && !path_mkdir(g_save_dir))
+            g_save_dir[0] = '\0';
+      }
+      Disc_SetHome(g_save_dir);
+   }
 
    /* The content's directory names the game: a mission pack's
     * directory takes that pack's module, and anything else has to be
@@ -2922,38 +2992,9 @@ bool retro_load_game(const struct retro_game_info *info)
    environ_cb(RETRO_ENVIRONMENT_SET_INPUT_DESCRIPTORS, input_desc);
    if (game_module == 0 && !strstr(path_lower, game_modules[0].dir))
    {
-      static const char core_game_error_msg[] =
-         "Error: Quake II game files required"
-         " (baseq2, rogue, xatrix, zaero, ctf, or the base of Heretic II or Soldier of Fortune)";
-      unsigned msg_interface_version = 0;
-      environ_cb(RETRO_ENVIRONMENT_GET_MESSAGE_INTERFACE_VERSION,
-            &msg_interface_version);
-
-      if (msg_interface_version >= 1)
-      {
-         struct retro_message_ext msg;
-
-         msg.msg      = core_game_error_msg;
-         msg.duration = 3000;
-         msg.priority = 3;
-         msg.level    = RETRO_LOG_ERROR;
-         msg.target   = RETRO_MESSAGE_TARGET_ALL;
-         msg.type     = RETRO_MESSAGE_TYPE_NOTIFICATION;
-         msg.progress = -1;
-
-         environ_cb(RETRO_ENVIRONMENT_SET_MESSAGE_EXT, &msg);
-      }
-      else
-      {
-         struct retro_message msg;
-
-         msg.msg      = core_game_error_msg;
-         msg.frames   = 180;
-
-         environ_cb(RETRO_ENVIRONMENT_SET_MESSAGE, &msg);
-      }
-
-      return false;
+      Disc_Unmount();
+      return load_failed("Error: Quake II game files required"
+            " (baseq2, rogue, xatrix, zaero, ctf, or the base of Heretic II or Soldier of Fortune)");
    }
 
    /* Quake II base directory is the *parent*

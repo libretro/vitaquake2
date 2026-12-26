@@ -35,6 +35,26 @@ and that expansion's game logic; the base game's `baseq2` directory has to
 be beside it. Shareware and registered data are both supported, and the
 original `.cin` full-motion cinematics play back with audio.
 
+### From the disc, or out of an archive
+
+The games' CDs can be loaded as they are, and nothing is installed or
+unpacked to the disk:
+
+- **CD images**: `.cue` or `.ccd` with its image, or an `.iso`, `.img` or
+  `.bin`. The game may lie on the disc in the open, as Quake II's does, or be
+  in its setup program's cabinet, as Soldier of Fortune's is (InstallShield 5).
+  With a `.cue` the disc's audio tracks are the music.
+- **Archives**: a `.zip`, `.7z` or `.rar` of the game's directory or of such
+  an image. A RAR 5 may be in volumes (`part1.rar` is loaded). What is in a
+  7z or a RAR has to fit into memory, and takes a while to unpack; a disc
+  image or a `.zip` is read where it lies.
+
+A directory of the game's name beside the image (`base`, `baseq2`) goes before
+what is on it: patches go there, and Quake II's `baseq2` for a disc that has
+only a mission pack. Where there are several games in one, `x.iso#xatrix`
+asks for one of them (`baseq2`, `heretic2`, `sof`, `xatrix`, `rogue`, `zaero`,
+`ctf`).
+
 
 ## Renderer backends
 
@@ -183,6 +203,7 @@ headers are in `deps/`).
 
 `sh tools/rhitest/run.sh` tests the hardware renderers against OpenGL's
 picture, off screen: see the top of that file for what it needs.
+`sh tools/disctest/run.sh` tests the disc images and archives, and
 `sh tools/codectest/run.sh` tests the JPEG texture loader and the music
 player.
 

@@ -86,6 +86,8 @@ static void M_Banner( char *name )
 	float scale = SCR_GetMenuScale();
 	
 	re.DrawGetPicSize (&w, &h, name );
+	if (w <= 0)
+		return;
 	re.DrawPic( viddef.width / 2 - (w * scale) / 2, viddef.height / 2 - 110 * scale, name, scale );
 }
 
@@ -416,6 +418,18 @@ void M_Main_Draw (void)
 		"m_main_quit",
 		0
 	};
+
+	re.DrawGetPicSize( &w, &h, names[0] );
+	if ( w <= 0 )
+	{
+		/* (Heretic II has no pictures of these) */
+		static char *words[MAIN_ITEMS] = { "GAME", "MULTIPLAYER", "OPTIONS", "VIDEO", "QUIT" };
+
+		for ( i = 0; i < MAIN_ITEMS; i++ )
+			M_PrintWhite( 116, 80 + i * 16, words[i] );
+		M_DrawCharacter( 100 * scale, (80 + m_main_cursor * 16) * scale, 12 + ( ( int ) ( cls.realtime/250 ) & 1 ) );
+		return;
+	}
 
 	for ( i = 0; names[i] != 0; i++ )
 	{

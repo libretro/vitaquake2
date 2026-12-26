@@ -1,0 +1,391 @@
+#!/usr/bin/env python3
+"""The images disctest reads: games' directories as a CD has them, in the ways
+a CD is kept, and archives of the directory and of the CD.
+
+    make_discs.py <directory>              made-up games, and all of the ways
+    make_discs.py <directory> <game dir> <cue|iso|cab|zip|rar|7z>
+                                           a game's own directory, one way
+
+<directory>/list.txt says what is to be found in each: the image, a tab, the
+directory with the same files, a tab, the pack it is known by ("-": it is to
+be refused).
+"""
+import lzma
+import os
+import random
+import struct
+import sys
+import zipfile
+import zlib
+
+SECTOR = 2048
+
+
+def both32(n):
+    return struct.pack('<I', n) + struct.pack('>I', n)
+
+
+def both16(n):
+    return struct.pack('<H', n) + struct.pack('>H', n)
+
+
+def record(name, at, size, directory):
+    n = 33 + len(name)
+    r = both32(at) + both32(size) + bytes(7) + bytes([2 if directory else 0, 0, 0])
+    r = bytes([n + n % 2, 0]) + r + both16(1) + bytes([len(name)]) + name
+    return r + bytes(n % 2)
+
+
+def iso(files):
+    """ISO 9660. files: {'DIR/NAME.EXT': bytes}"""
+    dirs = {'': []}
+    for path in files:
+        parts = path.split('/')
+        for i in range(1, len(parts)):
+            d = '/'.join(parts[:i])
+            if d not in dirs:
+                dirs[d] = []
+                dirs['/'.join(parts[:i - 1])].append((parts[i - 1], d, True))
+        dirs['/'.join(parts[:-1])].append((parts[-1], path, False))
+    at, where = 20, {}
+    for d in dirs:
+        where[d] = at
+        at += 4
+    for path, data in files.items():
+        where[path] = at
+        at += (len(data) + SECTOR - 1) // SECTOR
+    out = bytearray(at * SECTOR)
+    for path, data in files.items():
+        out[where[path] * SECTOR:where[path] * SECTOR + len(data)] = data
+    for d, entries in dirs.items():
+        up = where['/'.join(d.split('/')[:-1])]
+        b = record(b'\0', where[d], 4 * SECTOR, True) + record(b'\1', up, 4 * SECTOR, True)
+        for name, path, is_dir in sorted(entries):
+            r = record((name if is_dir else name + ';1').encode(), where[path],
+                       4 * SECTOR if is_dir else len(files[path]), is_dir)
+            if len(b) // SECTOR != (len(b) + len(r) - 1) // SECTOR:
+                b += bytes(SECTOR - len(b) % SECTOR)
+            b += r
+        assert len(b) <= 4 * SECTOR
+        out[where[d] * SECTOR:where[d] * SECTOR + len(b)] = b
+    pvd = bytearray(SECTOR)
+    pvd[0:7] = b'\1CD001\1'
+    pvd[80:88] = both32(at)
+    pvd[128:132] = both16(SECTOR)
+    pvd[156:190] = record(b'\0', where[''], 4 * SECTOR, True)
+    out[16 * SECTOR:17 * SECTOR] = pvd
+    out[17 * SECTOR:17 * SECTOR + 7] = b'\xffCD001\1'
+    return bytes(out)
+
+
+def raw(image, mode):
+    """All 2352 bytes of each sector (2336: but for its first 16)"""
+    out = []
+    for i in range(0, len(image), SECTOR):
+        if mode != 2336:
+            out.append(b'\0' + b'\xff' * 10 + b'\0' + bytes([0, 2, 0, mode]))
+        if mode == 1:
+            out.append(image[i:i + SECTOR] + bytes(288))
+        else:
+            out.append(bytes(8) + image[i:i + SECTOR] + bytes(280))
+    return b''.join(out)
+
+
+def deflated(data):
+    z = zlib.compressobj(6, zlib.DEFLATED, -15)
+    return z.compress(data) + z.flush()
+
+
+def cabinet(files, block=10240):
+    """InstallShield 5's: data1.hdr and data1.cab. files: {'dir/name': bytes};
+    each is in blocks that are deflated by themselves."""
+    dirs = sorted({os.path.dirname(n) for n in files})
+    cab, about = bytearray(512), []
+    for name, data in files.items():
+        packed = b''
+        for i in range(0, len(data), block):
+            b = deflated(data[i:i + block])
+            packed += struct.pack('<H', len(b)) + b
+        about.append((name, len(data), len(packed), len(cab)))
+        cab += packed
+    count = len(dirs) + len(about)
+    table, strings = [0] * count, b''
+    base = count * 4
+    room = len(about) * 0x3a
+    text = base + room
+    for i, d in enumerate(dirs):
+        table[i] = text + len(strings)
+        strings += d.replace('/', '\\').encode() + b'\0'
+    entries = b''
+    for i, (name, size, stored, at) in enumerate(about):
+        table[len(dirs) + i] = base + len(entries)
+        e = struct.pack('<IIHII', text + len(strings), dirs.index(os.path.dirname(name)), 4, size, stored)
+        e = e.ljust(38, b'\0') + struct.pack('<I', at)
+        entries += e.ljust(0x3a, b'\0')
+        strings += os.path.basename(name).encode() + b'\0'
+    body = struct.pack('<%dI' % count, *table) + entries + strings
+    start = struct.pack('<IIII', 0x28635349, 0x1005201, 0, 512)
+    about_it = bytearray(256)
+    struct.pack_into('<I', about_it, 12, 256)
+    struct.pack_into('<III', about_it, 20, len(body), len(body), len(dirs))
+    struct.pack_into('<I', about_it, 40, len(about))
+    hdr = start.ljust(512, b'\0') + bytes(about_it) + body
+    cab[0:len(start)] = start
+    struct.pack_into('<IIII', cab, 20, 512, 0, 0, len(about) - 1)
+    return {'DATA1.HDR': hdr, 'DATA1.CAB': bytes(cab)}
+
+
+def rar(files, parts=None):
+    """RAR 5, its files stored; or its volumes, of so many bytes of data each"""
+    def vint(n):
+        out = b''
+        while n > 127:
+            out += bytes([n & 127 | 128])
+            n >>= 7
+        return out + bytes([n])
+
+    def block(body):
+        body = vint(len(body)) + body
+        return struct.pack('<I', zlib.crc32(body)) + body
+
+    def start(n):
+        return b'Rar!\x1a\7\1\0' + (block(vint(1) + vint(0) + (vint(0) if parts is None else vint(1) if not n
+                                                              else vint(3) + vint(n))))
+
+    out, now, room = [], start(0), parts
+    for name, data in files.items():
+        name, at, first = name.encode(), 0, True
+        while first or at < len(data):
+            if parts is not None and not room:
+                out.append(now + block(vint(5) + vint(0) + vint(1)))
+                now, room = start(len(out)), parts
+            piece = data[at:] if parts is None else data[at:at + room]
+            at += len(piece)
+            if parts is not None:
+                room -= len(piece)
+            flags = 2 | (0 if first else 8) | (16 if at < len(data) else 0)
+            now += block(vint(2) + vint(flags) + vint(len(piece)) + vint(4) + vint(len(data)) + vint(0)
+                         + struct.pack('<I', zlib.crc32(data if at == len(data) else piece))
+                         + vint(0) + vint(0) + vint(len(name)) + name) + piece
+            first = False
+    out.append(now + block(vint(5) + vint(0) + vint(0)))
+    return out[0] if parts is None else out
+
+
+def sevenzip(files):
+    """7z, its files one after another in one LZMA stream"""
+    def num(n):
+        return bytes([n]) if n < 128 else b'\xff' + struct.pack('<Q', n)
+
+    names = b''.join(n.encode('utf-16-le') + b'\0\0' for n in files)
+    whole = b''.join(files.values())
+    how = {'id': lzma.FILTER_LZMA1, 'preset': 0, 'dict_size': 1 << 20, 'lc': 3, 'lp': 0, 'pb': 2}
+    packed = lzma.compress(whole, lzma.FORMAT_RAW, filters=[how])
+    header = (b'\1\4' + b'\6\0\1\x09' + num(len(packed)) + b'\0'
+              + b'\7\x0b\1\0\1\x23\3\1\1\5\x5d' + struct.pack('<I', 1 << 20)
+              + b'\x0c' + num(len(whole)) + b'\0'
+              + b'\x08\x0d' + num(len(files)) + b'\x09'
+              + b''.join(num(len(d)) for d in list(files.values())[:-1])
+              + b'\x0a\1' + b''.join(struct.pack('<I', zlib.crc32(d)) for d in files.values()) + b'\0\0'
+              + b'\5' + num(len(files)) + b'\x11' + num(len(names) + 1) + b'\0' + names + b'\0\0')
+    start = struct.pack('<QQI', len(packed), len(header), zlib.crc32(header))
+    return (b'7z\xbc\xaf\x27\x1c\0\4' + struct.pack('<I', zlib.crc32(start)) + start + packed + header)
+
+
+def cue(name, tracks):
+    """tracks: (kind, minute's 75ths it begins at)"""
+    return ('FILE "%s" BINARY\r\n' % name + ''.join(
+        '  TRACK %02d %s\r\n    INDEX 01 %02d:%02d:%02d\r\n' % (n + 1, kind, at // 4500, at // 75 % 60, at % 75)
+        for n, (kind, at) in enumerate(tracks))).encode()
+
+
+def tone(seconds, step):
+    """What an audio track has: sixteen bits, two channels"""
+    return b''.join(struct.pack('<hh', (i * step) % 20000 - 10000, 10000 - (i * step) % 20000)
+                    for i in range(588 * 75 * seconds))
+
+
+def wav(data):
+    return (b'RIFF' + struct.pack('<I', 36 + len(data)) + b'WAVEfmt ' + struct.pack('<IHHIIHH', 16, 1, 2, 44100, 176400, 4, 16)
+            + b'data' + struct.pack('<I', len(data)) + data)
+
+
+class Out:
+    def __init__(self, path):
+        self.path, self.list = path, []
+        os.makedirs(path, exist_ok=True)
+
+    def put(self, name, data):
+        path = os.path.join(self.path, name)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, 'wb') as f:
+            f.write(data)
+
+    def game(self, name, files):
+        """the same files as they are: what an image is held against"""
+        for path, data in files.items():
+            self.put('as/%s/%s' % (name, path.lower()), data)
+
+    def image(self, name, game, pack):
+        self.list.append('%s\t%s\t%s' % (name, game, pack))
+
+    def end(self):
+        self.put('list.txt', ('\n'.join(self.list) + '\n').encode())
+
+
+def zipped(files, how, method=zipfile.ZIP_DEFLATED):
+    with zipfile.ZipFile(how, 'w', method) as z:
+        z.writestr('readme.txt', b'')
+        for path, data in files.items():
+            z.writestr(path, data)
+        z.comment = b'PK\5\6 is not it'
+
+
+def made_up(out):
+    rnd = random.Random(3)
+
+    def stuff(size):    # (it packs, and not to nothing)
+        return b''.join(bytes([rnd.randrange(256)] * rnd.randrange(1, 9)) for _ in range(size // 5))
+
+    quake = {'baseq2/pak0.pak': stuff(60000), 'baseq2/pak1.pak': stuff(1900000),
+             'baseq2/players/male/grunt.txt': b'a file of its own\n', 'baseq2/empty.txt': b''}
+    pack = {'xatrix/pak0.pak': stuff(30000)}
+    sof = {'base/pak0.pak': stuff(900000), 'base/pak1.pak': stuff(10240 * 3), 'base/x.txt': b'x'}
+    heretic = {'base/Htic2-0.pak': stuff(200000), 'base/Htic2-1.pak': stuff(5000), 'base/Default.cfg': b'exec x\n'}
+    out.game('quake', quake)
+    out.game('pack', {**pack, **quake})
+    out.game('sof', sof)
+    out.game('heretic', heretic)
+
+    # Quake II, in the open on its disc, with more in its directory than a
+    # sector has room for
+    def on_disc(files, top):
+        return {top + n.upper(): d for n, d in files.items()}
+
+    more = {'INSTALL/DATA/BASEQ2/F%d.TXT' % n: b'%d' % n for n in range(90)}
+    out.game('quakecd', {**quake, **{'baseq2/f%d.txt' % n: b'%d' % n for n in range(90)}})
+    disc = {'AUTORUN.INF': b'[autorun]', **on_disc(quake, 'INSTALL/DATA/'), **more, 'DOCS/README.TXT': b'text' * 900}
+    plain = iso(disc)
+    out.put('plain.iso', plain)
+    out.image('plain.iso', 'quakecd', 'baseq2/pak0.pak')
+    out.put('mode1.bin', raw(plain, 1))
+    out.image('mode1.bin', 'quakecd', 'baseq2/pak0.pak')
+    # (its own name for the file is one it had elsewhere)
+    out.put('mode1.cue', cue('D:\\Discs\\Some Name.bin', [('MODE1/2352', 0)]))
+    out.image('mode1.cue', 'quakecd', 'baseq2/pak0.pak')
+    out.put('mode 2 (data).bin', raw(plain, 2))
+    out.put('mode2.cue', b'\xef\xbb\xbfCATALOG 0000000000000\n' + cue('mode 2 (data).bin', [('MODE2/2352', 0)]))
+    out.image('mode2.cue', 'quakecd', 'baseq2/pak0.pak')
+    out.put('cooked.img', plain)
+    out.put('cooked.cue', cue('cooked.img', [('MODE1/2048', 0)]))
+    out.image('cooked.cue', 'quakecd', 'baseq2/pak0.pak')
+    out.put('xa.img', raw(plain, 2336))
+    out.put('xa.cue', cue('xa.img', [('MODE2/2336', 0)]))
+    out.image('xa.cue', 'quakecd', 'baseq2/pak0.pak')
+    out.put('clone.ccd', b'[CloneCD]\nVersion=3\n')
+    out.put('clone.img', raw(plain, 1))
+    out.image('clone.ccd', 'quakecd', 'baseq2/pak0.pak')
+
+    # its music, in the one file and in its own
+    one, two = tone(1, 300), tone(2, 700)
+    first = len(plain) // SECTOR
+    out.game('quakemusic', {**quake, **{'baseq2/f%d.txt' % n: b'%d' % n for n in range(90)},
+                            'baseq2/music/track02.wav': wav(one), 'baseq2/music/track03.wav': wav(two)})
+    out.put('music.bin', raw(plain, 1) + one + two)
+    out.put('music.cue', cue('music.bin', [('MODE1/2352', 0), ('AUDIO', first), ('AUDIO', first + 75)]))
+    out.image('music.cue', 'quakemusic', 'baseq2/pak0.pak')
+    out.put('tracks 1.bin', raw(plain, 1))
+    out.put('tracks 2.bin', one)
+    out.put('tracks 3.bin', two)
+    out.put('tracks.cue', cue('tracks 1.bin', [('MODE1/2352', 0)])
+            + b''.join(cue('tracks %d.bin' % n, [('AUDIO', 0)]).replace(b'TRACK 01', b'TRACK %02d' % n) for n in (2, 3)))
+    out.image('tracks.cue', 'quakemusic', 'baseq2/pak0.pak')
+
+    # a mission pack, by itself on a disc and beside the game
+    both = iso({**on_disc(pack, ''), **on_disc(quake, 'DATA/')})
+    out.put('two.iso', both)
+    out.image('two.iso', 'quake', 'baseq2/pak0.pak')
+    out.image('two.iso#xatrix', 'pack', 'xatrix/pak0.pak')
+
+    # Soldier of Fortune, in its setup program's cabinet; another by it
+    setup = {'SETUP/' + n: d for n, d in cabinet(sof).items()}
+    setup.update({'EXTRAS/SOFEAX/' + n: d for n, d in cabinet({'lib/eax.dll': b'eax' * 99}).items()})
+    cab = iso(setup)
+    out.put('cab.bin', raw(cab, 1))
+    out.put('cab.cue', cue('cab.bin', [('MODE1/2352', 0)]))
+    out.image('cab.cue', 'sof', 'base/pak0.pak')
+    out.put('cab64.iso', iso({'SETUP/' + n: d for n, d in cabinet(sof, 32768).items()}))
+    out.image('cab64.iso', 'sof', 'base/pak0.pak')
+
+    # Archives: of a game's directory, and of a disc
+    there = {'Some Game/' + n: d for n, d in heretic.items()}
+    zipped(there, os.path.join(out.path, 'dir.zip'))
+    zipped(there, os.path.join(out.path, 'stored.zip'), zipfile.ZIP_STORED)
+    zipped(quake, os.path.join(out.path, 'top.zip'))
+    out.put('dir.rar', rar(there))
+    out.put('dir.7z', sevenzip(there))
+    for name in ('dir.zip', 'stored.zip', 'dir.rar', 'dir.7z'):
+        out.image(name, 'heretic', 'base/htic2-0.pak')
+    out.image('top.zip', 'quake', 'baseq2/pak0.pak')
+    image = {'The Disc.cue': cue('The Disc.bin', [('MODE1/2352', 0)]), 'The Disc.bin': raw(cab, 1)}
+    zipped(image, os.path.join(out.path, 'disc.zip'))
+    out.put('disc.rar', rar(image))
+    out.put('disc.7z', sevenzip({'sub/' + n: d for n, d in image.items()}))
+    zipped({'game.iso': cab}, os.path.join(out.path, 'iso.zip'))
+    for name in ('disc.zip', 'disc.rar', 'disc.7z', 'iso.zip'):
+        out.image(name, 'sof', 'base/pak0.pak')
+    zipped({'m.cue': cue('m.bin', [('MODE1/2352', 0), ('AUDIO', first), ('AUDIO', first + 75)]),
+            'm.bin': raw(plain, 1) + one + two}, os.path.join(out.path, 'music.zip'))
+    out.image('music.zip', 'quakemusic', 'baseq2/pak0.pak')
+    out.put('music.rar', rar({'m.cue': cue('m.bin', [('MODE1/2352', 0), ('AUDIO', first), ('AUDIO', first + 75)]),
+                              'm.bin': raw(plain, 1) + one + two}))
+    out.image('music.rar', 'quakemusic', 'baseq2/pak0.pak')
+    for name, size in (('split.part%d.rar', 400000), ('split__part%02d.rar', 90000)):
+        for n, data in enumerate(rar(image, size)):
+            out.put(name % (n + 1), data)
+        out.image(name % 1, 'sof', 'base/pak0.pak')
+
+    # What there is no game in, or not all of
+    out.put('none.iso', iso({'GAME/PAK0.PAK': b'PACK' * 9}))
+    out.image('none.iso', '-', '-')
+    out.put('none.cue', cue('nowhere.bin', [('MODE1/2352', 0)]))
+    out.image('none.cue', '-', '-')
+    out.put('gone.part1.rar', rar(image, 400000)[0])
+    out.image('gone.part1.rar', '-', '-')
+    out.put('text.zip', b'this is none')
+    out.image('text.zip', '-', '-')
+
+
+def one_way(out, game, how):
+    """A game's own directory (its name says which it is)"""
+    files, name = {}, os.path.basename(game.rstrip('/'))
+    for top, _, names in os.walk(game):
+        for n in names:
+            path = os.path.join(top, n)
+            files[name + '/' + os.path.relpath(path, game).replace(os.sep, '/')] = open(path, 'rb').read()
+    if how == 'cab':
+        files = {'SETUP/' + n: d for n, d in cabinet(files).items()}
+    upper = {n.upper(): d for n, d in files.items()}
+    if how in ('cab', 'cue'):
+        out.put('disc.bin', raw(iso(upper), 1))
+        out.put('disc.cue', cue('disc.bin', [('MODE1/2352', 0)]))
+    elif how == 'iso':
+        out.put('disc.iso', iso(upper))
+    elif how == 'zip':
+        zipped(files, os.path.join(out.path, 'disc.zip'))
+    elif how == 'rar':
+        out.put('disc.rar', rar(files))
+    else:
+        out.put('disc.7z', sevenzip(files))
+
+
+def main():
+    out = Out(sys.argv[1])
+    if len(sys.argv) > 3:
+        one_way(out, sys.argv[2], sys.argv[3])
+    else:
+        made_up(out)
+        out.end()
+
+
+main()

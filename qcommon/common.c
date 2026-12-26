@@ -1565,7 +1565,9 @@ void Qcommon_Init (int argc, char **argv)
 	if (!Cbuf_AddLateCommands ())
 	{	// if the user didn't give any commands, run default action
 		if (!dedicated->value)
-			Cbuf_AddText ("d1\n");
+			/* (Heretic II and Soldier of Fortune have no demos to begin
+			 * with: their menu is up) */
+			Cbuf_AddText (Cmd_IsAlias ("d1") ? "d1\n" : "menu_main\n");
 		else
 			Cbuf_AddText ("dedicated_start\n");
 		Cbuf_Execute ();

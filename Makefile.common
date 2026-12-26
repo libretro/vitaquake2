@@ -13,7 +13,8 @@ INCFLAGS  := \
 SYSTEM = \
 	$(LIBRETRO_DIR)/libretro.c \
 	$(LIBRETRO_DIR)/libretro_cdaudio.c \
-	$(LIBRETRO_DIR)/libretro_link.c
+	$(LIBRETRO_DIR)/libretro_link.c \
+	$(LIBRETRO_DIR)/disc.c
 
 SYSTEM_COMM = \
       $(LIBRETRO_COMM_DIR)/compat/compat_posix_string.c \
@@ -22,6 +23,7 @@ SYSTEM_COMM = \
       $(LIBRETRO_COMM_DIR)/compat/compat_strl.c \
       $(LIBRETRO_COMM_DIR)/compat/fopen_utf8.c \
       $(LIBRETRO_COMM_DIR)/encodings/encoding_crc32.c \
+      $(LIBRETRO_COMM_DIR)/encodings/encoding_deflate.c \
       $(LIBRETRO_COMM_DIR)/encodings/encoding_utf.c \
       $(LIBRETRO_COMM_DIR)/features/features_cpu.c \
       $(LIBRETRO_COMM_DIR)/file/file_path.c \
@@ -37,8 +39,23 @@ SYSTEM_COMM = \
       $(LIBRETRO_COMM_DIR)/time/rtime.c \
       $(LIBRETRO_COMM_DIR)/vfs/vfs_implementation.c
 
+# The game out of a RAR or 7z: that takes the memory to have it all in
+ARCHIVE_COMM = \
+      $(LIBRETRO_COMM_DIR)/formats/rar/rrar_archive.c \
+      $(LIBRETRO_COMM_DIR)/formats/rar/rrar_ppmd7.c \
+      $(LIBRETRO_COMM_DIR)/formats/7z/r7z_archive.c \
+      $(LIBRETRO_COMM_DIR)/formats/7z/r7z_bcj2.c \
+      $(LIBRETRO_COMM_DIR)/formats/7z/r7z_filters.c \
+      $(LIBRETRO_COMM_DIR)/formats/7z/r7z_lzma.c \
+      $(LIBRETRO_COMM_DIR)/formats/7z/r7z_lzma2.c \
+      $(LIBRETRO_COMM_DIR)/formats/7z/r7z_lzma_stream.c
+
 ifneq ($(STATIC_LINKING), 1)
 	SYSTEM += $(SYSTEM_COMM)
+ifneq ($(platform), gcw0)
+	SYSTEM += $(ARCHIVE_COMM)
+	ARCHIVE_FLAGS := -DHAVE_RAR -DHAVE_7ZIP
+endif
 else ifneq ($(filter ctr wiiu,$(platform)),)
 	# CD audio requires the decoder in these static core archives.
 	SYSTEM += $(LIBRETRO_COMM_DIR)/formats/vorbis/rvorbis.c

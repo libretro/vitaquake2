@@ -578,6 +578,18 @@ back in the subsystem's `_Shutdown` or `_Forget`
 another. `RHITEST_BEFORE` has the test hosts play a game before the one
 they look at.
 
+## Discs and archives
+
+`libretro/disc.c` puts itself between the core and the frontend's files when an
+image or an archive is loaded, and only then: everything opens `disc:/base/x`
+as it opens any file. Nothing is unpacked to the disk, and all that takes long
+is done in `retro_load_game`. A cabinet's files are blocks deflated each by
+itself, so a read unpacks the blocks it is of; a ZIP's are gone on with from
+the nearest of the places noted as it was loaded. What is written to `disc:`
+goes to the save directory. The RAR and 7z readers are libretro-common's and
+stay as they are: volumes are joined in `disc.c`. `sh tools/disctest/run.sh`
+must pass.
+
 ## Heretic II's files
 
 The renderers read Heretic II's own formats where a Quake II file is

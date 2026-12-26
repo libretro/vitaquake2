@@ -665,6 +665,7 @@ linux() {
       wheel=$at; at=$((at + 8))
       key 119 30                                              # W, half a second
       key 96; type_keys viewpos; key 13; key 96
+      before=${keys%,}
       key 27                                                  # Escape
       RHITEST_VERBOSE=1 RHITEST_KEYS="${keys%,}" RHITEST_MOUSE="$wheel:5:1" "$WORK/host_soft" "$CORE" "$WORK/keyboard/baseq2/pak0.pak" $((at + 30)) 960x544 960 544 > "$WORK/keyboard.txt" 2>&1 || { tail -3 "$WORK/keyboard.txt"; return 1; }
       grep -a -q "^kbok" "$WORK/keyboard.txt" || { echo "nothing typed in the console was run"; return 1; }
@@ -673,7 +674,11 @@ linux() {
       [ "$(grep -a -c ': rhiw' "$WORK/keyboard.txt")" -eq 1 ] || { echo "a notch of the wheel is not one press of what it is bound to"; return 1; }
       x=$(grep -a -o "(-\?[0-9]* -\?[0-9]* -\?[0-9]*) : " "$WORK/keyboard.txt" | tail -1 | tr -d '():' | cut -d' ' -f1)
       [ -n "$x" ] && [ "$x" -gt -40 ] || { echo "W did not walk: at x $x"; return 1; }
-      grep -a -q "m_main_game" "$WORK/keyboard.txt" || { echo "Escape did not bring the menu up"; return 1; }
+      # (seen: the picture is another one than without it)
+      up=$(grep -a "^picture hash" "$WORK/keyboard.txt")
+      rm -rf "$WORK/keyboard/baseq2/save"
+      down=$(RHITEST_KEYS="$before" RHITEST_MOUSE="$wheel:5:1" "$WORK/host_soft" "$CORE" "$WORK/keyboard/baseq2/pak0.pak" $((at + 30)) 960x544 960 544 2>&1 | grep -a "^picture hash")
+      [ -n "$up" ] && [ -n "$down" ] && [ "$up" != "$down" ] || { echo "Escape did not bring the menu up"; return 1; }
    }
    check "core: keyboard and mouse - console, weapon keys, wheel, walking, menu" keyboard
    soft_in() { dir=$1; shift; "$WORK/host_soft" "$CORE" "$WORK/$dir/baseq2/pak0.pak" "$@"; }
@@ -812,6 +817,46 @@ linux() {
    check "core in software: ...and so is their water" sof_walls sof/base/pak0.pak 0 48 49
    check "core in software: ...and Heretic II's" sof_walls h2out/base/Htic2-0.pak 40 0 40
    python3 $T/make_pak.py "$WORK/sofequip" sofequip || fails=$((fails + 1))
+   # (the same games on a disc and out of archives: disctest has the many
+   # ways of that)
+   same_disc() { # same_disc DATA/GAME PACK HOW IMAGE: plays as the directory does
+      rm -rf "$WORK/disc"
+      python3 tools/disctest/make_discs.py "$WORK/disc" "$WORK/$1" $3 || return 1
+      want=$("$WORK/host_soft" "$CORE" "$WORK/$1/$2" 120 960x544 960 544 2>&1 | grep "^picture hash") || return 1
+      got=$("$WORK/host_soft" "$CORE" "$WORK/disc/$4" 120 960x544 960 544 2>&1 | grep "^picture hash") || return 1
+      [ -n "$want" ] && [ "$want" = "$got" ] || { echo "$4: $got, the directory: $want"; return 1; }
+   }
+   check "core in software: Quake II is played off its disc" same_disc data/baseq2 pak0.pak cue disc.cue
+   check "core in software: ...Soldier of Fortune, out of the setup program's cabinet on it" same_disc sof/base pak0.pak cab disc.cue
+   if [ -z "${LD_PRELOAD:-}" ] && cc -O1 -shared -fPIC $T/alloc_count.c -o "$WORK/alloc_count.so" -ldl; then
+      check "core in software: ...with nothing allocated in a frame of play" env RHITEST_PAD=120:13:150 LD_PRELOAD="$WORK/alloc_count.so" "$WORK/host_soft" "$CORE" "$WORK/disc/disc.cue" 300 960x544 960 544
+   fi
+   check "core in software: ...Heretic II, out of a ZIP" same_disc h2out/base Htic2-0.pak zip disc.zip
+   check "core in software: ...a RAR" same_disc h2out/base Htic2-0.pak rar disc.rar
+   check "core in software: ...and a 7z" same_disc h2out/base Htic2-0.pak 7z disc.7z
+   no_disc() { echo nothing > "$WORK/disc/none.iso"; ! "$WORK/host_soft" "$CORE" "$WORK/disc/none.iso" 10 960x544 960 544; }
+   check "core in software: a disc with no game on it is refused" no_disc
+   # (a game with no demos to begin with has its menu up, in words where it
+   # has no pictures of them; and a film before a level is passed over)
+   rm -rf "$WORK/h2menu" "$WORK/h2film" && cp -r "$WORK/h2out" "$WORK/h2menu" && cp -r "$WORK/h2out" "$WORK/h2film"
+   python3 -c "
+import sys
+p = sys.argv[1] + '/h2menu/base/Htic2-0.pak'
+data = open(p, 'rb').read()
+assert b'alias d1 ' in data
+open(p, 'wb').write(data.replace(b'alias d1 ', b'alias e1 '))
+open(sys.argv[1] + '/h2film/base/autoexec.cfg', 'w').write('alias d1 \"map intro.smk+box\"\n')" "$WORK" || fails=$((fails + 1))
+   h2_menu() {
+      one=$("$WORK/host_soft" "$CORE" "$WORK/h2menu/base/Htic2-0.pak" 60 960x544 960 544 2>&1 | grep "^picture hash") || return 1
+      two=$(RHITEST_PAD=30:5:3 "$WORK/host_soft" "$CORE" "$WORK/h2menu/base/Htic2-0.pak" 60 960x544 960 544 2>&1 | grep "^picture hash")
+      [ -n "$two" ] && [ "$one" != "$two" ] || { echo "no menu is seen: $one"; return 1; }
+   }
+   check "core in software: a game with no demos begins with its menu" h2_menu
+   h2_film() {
+      RHITEST_VERBOSE=1 "$WORK/host_soft" "$CORE" "$WORK/h2film/base/Htic2-0.pak" 120 960x544 960 544 > "$WORK/log.txt" 2>&1 || return 1
+      ! grep -a "smk" "$WORK/log.txt"
+   }
+   check "core in software: ...and its film is passed over for the level behind it" h2_film
    sof_throw() {
       rm -rf "$WORK/sofequip/base/save"
       RHITEST_VERBOSE=1 RHITEST_PAD=$1 "$WORK/host_soft" "$CORE" "$WORK/sofequip/base/pak0.pak" 420 960x544 960 544 > "$WORK/log.txt" 2>&1 || { tail -5 "$WORK/log.txt"; return 1; }

@@ -502,6 +502,18 @@ void SV_InitGame (void)
 }
 
 
+/* What is behind a level's name that is a Smacker film's ("" for nothing),
+ * or NULL: it is none */
+static char *SV_AfterFilm (char *levelstring)
+{
+	char	*plus = strchr (levelstring, '+');
+	size_t	n = plus ? (size_t)(plus - levelstring) : strlen (levelstring);
+
+	if (n < 4 || Q_strncasecmp (levelstring + n - 4, ".smk", 4))
+		return NULL;
+	return plus ? plus + 1 : levelstring + n;
+}
+
 /*
 ======================
 SV_Map
@@ -543,6 +555,18 @@ void SV_Map (qboolean attractloop, char *levelstring, qboolean loadgame)
 		/* and skip the worldspawn CD-track trigger).					*/
 		SV_WipeSavegame ("current");
 		SV_InitGame ();	// the game is just starting
+	}
+
+	/* (Heretic II's films are not played: what comes after one is gone to at
+	 * once, and after the last of them the menu is) */
+	while ((ch = SV_AfterFilm (levelstring)) != NULL)
+	{
+		if (!*ch)
+		{
+			Cbuf_AddText ("killserver\nmenu_main\n");
+			return;
+		}
+		levelstring = ch;
 	}
 
 	strcpy (level, levelstring);

@@ -45,6 +45,7 @@ jobs:
           gcc $C89 -Dinline=__inline__ -isystem tools/rhitest/deko3d -DHAVE_DEKO3D -c ref_gl/rhi/rhi_deko3d.c -o /dev/null
           gcc $C89 -isystem tools/rhitest/metal -DHAVE_METAL -c ref_gl/rhi/rhi_metal.c -o /dev/null
           gcc $C89 -c libretro/libretro_link.c -o /dev/null
+          gcc $C89 -DHAVE_RAR -DHAVE_7ZIP -c libretro/disc.c -o /dev/null
           for api in D3D9 D3D11 D3D12; do
             x86_64-w64-mingw32-gcc -std=c89 -ansi -Werror=declaration-after-statement -Wall -Werror -D__LIBRETRO__ \
               -Ilibretro-common/include -DHAVE_$api -c ref_gl/rhi/rhi_$(echo $api | tr A-Z a-z).c -o /dev/null
@@ -59,6 +60,10 @@ jobs:
         run: |
           sh tools/codectest/run.sh
           CC=gcc CFLAGS="-fsanitize=address,undefined -fno-sanitize-recover=undefined" MINGW=none sh tools/codectest/run.sh
+      - name: Discs and archives
+        run: |
+          sh tools/disctest/run.sh
+          CC=gcc CFLAGS="-fsanitize=address,undefined -fno-sanitize-recover=undefined" MINGW=none sh tools/disctest/run.sh
       - name: Core under ASan and UBSan
         env:
           VK_DRIVER_FILES: /usr/share/vulkan/icd.d/lvp_icd.json
