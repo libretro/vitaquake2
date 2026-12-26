@@ -1080,7 +1080,9 @@ void R_InitGraphics( int width, int height )
 		sc_base = NULL;
 	}
 
-	d_pzbuffer = malloc(vid.width*vid.height*2);
+	/* (nothing, where nothing was drawn yet: what the heap had there would be
+	 * in the picture) */
+	d_pzbuffer = calloc(vid.width*vid.height, 2);
 
 	R_InitCaches ();
 

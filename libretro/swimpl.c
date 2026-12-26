@@ -168,7 +168,7 @@ rserr_t		SWimp_SetMode( int *pwidth, int *pheight, int mode )
 	vid.height = scr_height;
 	vid.width = scr_width;
 	vid.rowbytes = scr_width;
-	vid.buffer = malloc(scr_width*scr_height);
+	vid.buffer = calloc(scr_width, scr_height);
 	
 	tex_buffer = calloc((size_t)scr_width*scr_height, sizeof(uint16_t));
 	sw_sky_overlay = (unsigned short*)calloc((size_t)scr_width*scr_height, sizeof(unsigned short));
