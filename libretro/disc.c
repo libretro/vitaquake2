@@ -52,6 +52,8 @@ typedef struct retro_vfs_file_handle vfile_t;
 #define MAX_TRACKS	99
 #define MAX_VOLUMES	100
 #define NAME_ROOM	256
+#define MAX_DIRS	4096	/* (one that leads back to itself comes to an end) */
+#define MAX_DIRBYTES	(16 * 1024 * 1024)
 #define WINDOW		32768
 #define INPUT		65536
 #define POINT_EVERY	(512 * 1024)
@@ -646,6 +648,8 @@ done:
 
 /* --------------------------------------------------------- the discs */
 
+static int isodirs, isobytes;		/* gone through on this disc */
+
 static void Iso_Directory(int source, const char *path, uint32_t sector, uint32_t size, int depth)
 {
 	uint8_t *dir;
@@ -653,8 +657,11 @@ static void Iso_Directory(int source, const char *path, uint32_t sector, uint32_
 	char name[NAME_ROOM];
 	size_t k;
 
-	if (depth > 8 || !size || size > 4 * 1024 * 1024 || !(dir = (uint8_t *)malloc(size)))
+	if (depth > 8 || !size || size > 4 * 1024 * 1024 || isodirs >= MAX_DIRS || isobytes > MAX_DIRBYTES
+		|| !(dir = (uint8_t *)malloc(size)))
 		return;
+	isodirs++;
+	isobytes += (int)size;
 	if (Source_All(source, dir, (int64_t)sector * SECTOR, size))
 		while (at + 34 < size)
 		{
@@ -724,6 +731,7 @@ static bool Iso_List(int image, int64_t begin, int sector)
 
 	if (n < 0 || !Source_All(n, root, 16 * SECTOR + 156, sizeof(root)))
 		return false;
+	isodirs = isobytes = 0;
 	Iso_Directory(n, "cd", Le32(root + 2), Le32(root + 10), 0);
 	return true;
 }

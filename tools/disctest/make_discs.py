@@ -348,6 +348,13 @@ def made_up(out):
     # What there is no game in, or not all of
     out.put('none.iso', iso({'GAME/PAK0.PAK': b'PACK' * 9}))
     out.image('none.iso', '-', '-')
+    # (a directory that has itself in it, twenty times)
+    ring = bytearray(iso({'A/B.TXT': b'x'}))
+    root, = struct.unpack_from('<I', ring, 16 * SECTOR + 156 + 2)
+    ways = b''.join(record(name, root, 2048, True) for name in [b'\0', b'\1'] + [bytes([65 + n]) for n in range(20)])
+    ring[root * SECTOR:root * SECTOR + len(ways)] = ways
+    out.put('ring.iso', bytes(ring))
+    out.image('ring.iso', '-', '-')
     out.put('none.cue', cue('nowhere.bin', [('MODE1/2352', 0)]))
     out.image('none.cue', '-', '-')
     out.put('gone.part1.rar', rar(image, 400000)[0])

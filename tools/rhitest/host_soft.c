@@ -293,6 +293,21 @@ int main(int argc, char **argv)
    if (!run || !load)
       return 1;
    memset(&info, 0, sizeof(info));
+   /* (RHITEST_REFUSED: a content first that does not load; the frontend puts
+    * the core away after it as after any other) */
+   if (getenv("RHITEST_REFUSED"))
+   {
+      void (RETRO_CALLCONV *deinit)(void);
+      run();
+      *(void **)&deinit = CORE_SYM(lib, "retro_deinit");
+      info.path = getenv("RHITEST_REFUSED");
+      if (!deinit || load(&info))
+      {
+         fprintf(stderr, "host_soft: the core loaded %s\n", info.path);
+         return 1;
+      }
+      deinit();
+   }
    /* (another game first, played a while and put away: the core is loaded
     * once, as a frontend it is linked into has it) */
    if (getenv("RHITEST_BEFORE"))

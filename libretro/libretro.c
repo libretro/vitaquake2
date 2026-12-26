@@ -2630,7 +2630,9 @@ void retro_deinit(void)
 {
    in_retro_deinit = true;
 
-   if (!shutdown_core)
+   /* (nor is there anything to end where no game was started: a content
+    * that was refused) */
+   if (!shutdown_core && !first_boot)
       CL_Quit_f();
 
 #ifdef HAVE_REF_GL

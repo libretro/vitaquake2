@@ -1054,6 +1054,12 @@ open(sys.argv[1] + '/h2film/base/autoexec.cfg', 'w').write('alias d1 \"map intro
       return 0
    }
    check "core in software: Quake II, Heretic II, Soldier of Fortune and a mission pack, one after the other in the one core" one_core
+   # (...and one that is no game is refused, and nothing comes of it)
+   mkdir -p "$WORK/nogame" && cp "$WORK/one_q2/baseq2/pak0.pak" "$WORK/nogame/"
+   refused() {
+      RHITEST_REFUSED="$WORK/nogame/pak0.pak" "$WORK/host_soft" "$CORE" "$WORK/one_sof/base/pak0.pak" 60 960x544 960 544
+   }
+   check "core in software: a content that is refused, and then a game" refused
    # (a script moves the panel and has someone act, each waited for, and
    # is saved and loaded as it does; one beside it never ends, and one is
    # cut short)
