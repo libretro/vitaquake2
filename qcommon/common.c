@@ -202,29 +202,31 @@ Both client and server can use this, and it will
 do the apropriate things.
 =============
 */
+static	qboolean	com_error_entered;
+static	char		com_error_msg[MAXPRINTMSG];
+
 void Com_Error (int code, char *fmt, ...)
 {
 	va_list		argptr;
-	static char		msg[MAXPRINTMSG];
-	static	qboolean	recursive;
+	char		*msg = com_error_msg;
 
-	if (recursive)
+	if (com_error_entered)
 	{
 		Sys_Error ("recursive error after: %s", msg);
 		if (abortframe_set)
 			longjmp (abortframe, -1);
 		return;
 	}
-	recursive = true;
+	com_error_entered = true;
 
 	va_start (argptr,fmt);
-	vsnprintf (msg, sizeof(msg),fmt,argptr);
+	vsnprintf (msg, sizeof(com_error_msg),fmt,argptr);
 	va_end (argptr);
 	
 	if (code == ERR_DISCONNECT)
 	{
 		CL_Drop ();
-		recursive = false;
+		com_error_entered = false;
 		longjmp (abortframe, -1);
 	}
 	else if (code == ERR_DROP)
@@ -232,7 +234,7 @@ void Com_Error (int code, char *fmt, ...)
 		Com_Printf ("********************\nERROR: %s\n********************\n", msg);
 		SV_Shutdown (va("Server crashed: %s\n", msg), false);
 		CL_Drop ();
-		recursive = false;
+		com_error_entered = false;
 		longjmp (abortframe, -1);
 	}
 	else
@@ -276,6 +278,9 @@ void Com_Quit (void)
 	}
 
 	Sys_Quit ();
+	/* (nor is what is left of this frame run on what was shut down) */
+	if (abortframe_set)
+		longjmp (abortframe, -1);
 }
 
 
@@ -1483,7 +1488,7 @@ void Qcommon_Init (int argc, char **argv)
 	if (setjmp (abortframe) )
 	{
 		abortframe_set = false;
-		Sys_Error ("Qcommon_Init: Error during initialization");
+		Sys_Error ("%s", com_error_msg);
 		return;
 	}
 	abortframe_set = true;
@@ -1674,6 +1679,9 @@ void Qcommon_Shutdown (void)
 
 	developer = timescale = fixedtime = logfile_active = showtrace = dedicated = NULL;
 	server_state = 0;
+	/* (a fatal error is still being told of: the game was gone from it) */
+	com_error_entered = false;
+	com_error_msg[0] = 0;
 	com_argc = 0;
 	com_rand_state = COM_RAND_START;
 

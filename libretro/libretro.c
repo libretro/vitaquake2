@@ -1357,6 +1357,39 @@ static void LOG_FILE(const char *format, ...)
       log_cb(RETRO_LOG_DEBUG, "LOG2FILE: %s", msg);
 }
 
+/* (what is not to be played, or no longer, is told of on the screen;
+ * false, for a load to return) */
+static bool told_why(const char *why, unsigned seconds)
+{
+   unsigned msg_interface_version = 0;
+   environ_cb(RETRO_ENVIRONMENT_GET_MESSAGE_INTERFACE_VERSION, &msg_interface_version);
+
+   if (msg_interface_version >= 1)
+   {
+      struct retro_message_ext msg;
+
+      msg.msg      = why;
+      msg.duration = seconds * 1000;
+      msg.priority = 3;
+      msg.level    = RETRO_LOG_ERROR;
+      msg.target   = RETRO_MESSAGE_TARGET_ALL;
+      msg.type     = RETRO_MESSAGE_TYPE_NOTIFICATION;
+      msg.progress = -1;
+
+      environ_cb(RETRO_ENVIRONMENT_SET_MESSAGE_EXT, &msg);
+   }
+   else
+   {
+      struct retro_message msg;
+
+      msg.msg    = why;
+      msg.frames = seconds * (unsigned)framerate;
+
+      environ_cb(RETRO_ENVIRONMENT_SET_MESSAGE, &msg);
+   }
+   return false;
+}
+
 void Sys_Error (char *error, ...)
 {
    char str[512] = { 0 };
@@ -1366,6 +1399,17 @@ void Sys_Error (char *error, ...)
    vsnprintf (str,512, error, argptr);
    va_end (argptr);
    LOG_FILE("Sys_Error: %s", str);
+   /* (the first is the one that ended it) */
+   if (!in_retro_deinit && !shutdown_core)
+   {
+      char why[600];
+      size_t len;
+
+      snprintf(why, sizeof(why), "The game had to stop: %s", str);
+      for (len = strlen(why); len && why[len - 1] == '\n'; )
+         why[--len] = '\0';
+      told_why(why, 10);
+   }
    Sys_Quit();
 }
 
@@ -1844,7 +1888,10 @@ void *Hunk_Begin (int maxsize)
    membase     = calloc(1, hunkmaxsize);
 
    if (!membase)
-      Sys_Error("unable to allocate %d bytes", hunkmaxsize);
+   {
+      hunkmaxsize = 0;
+      Com_Error(ERR_DROP, "Hunk_Begin: no %d bytes to be had", maxsize);
+   }
 
    return (void*)membase;
 }
@@ -2802,38 +2849,6 @@ void retro_set_video_refresh(retro_video_refresh_t cb)
 
 static enum retro_pixel_format fmt;
 
-/* (what is not to be played is told of on the screen) */
-static bool load_failed(const char *why)
-{
-   unsigned msg_interface_version = 0;
-   environ_cb(RETRO_ENVIRONMENT_GET_MESSAGE_INTERFACE_VERSION, &msg_interface_version);
-
-   if (msg_interface_version >= 1)
-   {
-      struct retro_message_ext msg;
-
-      msg.msg      = why;
-      msg.duration = 3000;
-      msg.priority = 3;
-      msg.level    = RETRO_LOG_ERROR;
-      msg.target   = RETRO_MESSAGE_TARGET_ALL;
-      msg.type     = RETRO_MESSAGE_TYPE_NOTIFICATION;
-      msg.progress = -1;
-
-      environ_cb(RETRO_ENVIRONMENT_SET_MESSAGE_EXT, &msg);
-   }
-   else
-   {
-      struct retro_message msg;
-
-      msg.msg    = why;
-      msg.frames = 180;
-
-      environ_cb(RETRO_ENVIRONMENT_SET_MESSAGE, &msg);
-   }
-   return false;
-}
-
 bool retro_load_game(const struct retro_game_info *info)
 {
    int i;
@@ -2933,8 +2948,8 @@ bool retro_load_game(const struct retro_game_info *info)
    if (on_disc)
    {
       if (!Disc_Mount(info->path, &vfs_iface_info, log_cb))
-         return load_failed("Error: no Quake II, Heretic II or Soldier of Fortune"
-               " in this disc image or archive (the log has more)");
+         return told_why("Error: no Quake II, Heretic II or Soldier of Fortune"
+               " in this disc image or archive (the log has more)", 3);
       strlcpy(path_lower, Disc_Pack(), sizeof(path_lower));
       extract_directory(g_rom_dir, Disc_Pack(), sizeof(g_rom_dir));
       boot_game_module = game_module_for_content(Disc_Pack(), g_rom_dir);
@@ -3002,8 +3017,8 @@ bool retro_load_game(const struct retro_game_info *info)
    if (game_module == 0 && !strstr(path_lower, game_modules[0].dir))
    {
       Disc_Unmount();
-      return load_failed("Error: Quake II game files required"
-            " (baseq2, rogue, xatrix, zaero, ctf, or the base of Heretic II or Soldier of Fortune)");
+      return told_why("Error: Quake II game files required"
+            " (baseq2, rogue, xatrix, zaero, ctf, or the base of Heretic II or Soldier of Fortune)", 3);
    }
 
    /* Quake II base directory is the *parent*
