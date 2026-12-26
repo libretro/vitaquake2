@@ -69,6 +69,11 @@ SF_Spawn(edict_t *ent)
 		return false;
 	}
 
+	if (st.sp_message && !ent->message)
+	{
+		ent->message = SF_Message(st.sp_message);
+	}
+
 	/* (what the scripts call it) */
 	if (st.scripttarget && !ent->map)
 	{

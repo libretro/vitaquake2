@@ -26,7 +26,7 @@ import struct
 import sys
 
 # (Soldier of Fortune's layout)
-SOF_MODES = ('sof', 'sofbare', 'sofman', 'sofpast', 'soffoe', 'sofscene', 'sofsound', 'sofeffect', 'sofequip', 'sofmission', 'sofdog', 'sofmenu', 'sofpage', 'sofhead', 'sofarm', 'sofblown', 'sofgren', 'sofbreak', 'soflamp', 'sofgun', 'sofdekker')
+SOF_MODES = ('sof', 'sofbare', 'sofman', 'sofpast', 'soffoe', 'sofscene', 'sofsound', 'sofeffect', 'sofequip', 'sofmission', 'sofdog', 'sofmenu', 'sofpage', 'sofhead', 'sofarm', 'sofblown', 'sofgren', 'sofbreak', 'soflamp', 'sofgun', 'sofdekker', 'sofuse', 'sofgone')
 
 
 def pcx(width, height, pixels, palette):
@@ -415,6 +415,16 @@ def sof_ride():
         ('var', 2), ('push', 4), (0x2d, b'\0'), (20,))
 
 
+def sof_gone():
+    """What sofgone's man sets off as he dies: he is taken away at once, and
+    a second later the game is over."""
+    return script(
+        (2, b'him\0\3' + struct.pack('<i', 0)),
+        ('push', 'him'), (17, b'\x07\x00'), ('var', 0), (7,),
+        ('var', 0), (39,), ('push', 1.0), (22,),
+        ('push', 'disconnect;intermission endgame'), (49,), (20,))
+
+
 def box_map(mode=''):
     """maps/box.bsp: a room of six walls, 256 units a side and 128 high,
     with a player start in it. One empty leaf, a solid one behind each wall
@@ -764,6 +774,23 @@ def box_map(mode=''):
                 b'{\n"classname" "script_runner"\n"origin" "0 0 0"\n"targetname" "begin"\n"script" "rhitest/ride"\n}\n'
                 b'{\n"classname" "trigger_objectives"\n"model" "*1"\n"origin" "-164 0 0"\n}\n'
                 b'{\n"classname" "trigger_always"\n"origin" "0 0 0"\n"target" "begin"\n"delay" "1"\n}\n\0')
+        if mode == 'sofgone':
+            entities = entities.replace(b'"classname" "misc_iraq_pottery"\n"origin" "40 30 -40"',
+                                        b'"classname" "m_irq_msoldier2b"\n"origin" "40 0 -30"\n"angle" "0"\n"spawnflags" "6"\n"targetname" "him"\n"killtarget" "gone"\n}\n'
+                                        b'{\n"classname" "script_runner"\n"origin" "0 0 0"\n"targetname" "gone"\n"script" "rhitest/gone"')
+            assert b'rhitest/gone' in entities
+        if mode == 'sofuse':
+            # (where the player stands, two that the key is for: the first
+            # says a line of the level's file and unlocks a pair of doors
+            # before him, whose first has a name that nothing calls it by
+            # hand; and one that opens, says so)
+            a = entities.index(b'{\n"classname" "func_breakable_brush"')
+            entities = entities[:a] + entities[entities.index(b'}\n', a) + 2:]
+            entities = entities.rstrip(b'\0') + (
+                b'{\n"classname" "trigger_once"\n"model" "*1"\n"origin" "-164 0 0"\n"spawnflags" "8"\n"target" "null"\n"sp_message" "51201"\n}\n'
+                b'{\n"classname" "func_door"\n"model" "*1"\n"origin" "-98 0 0"\n"angle" "-1"\n"wait" "-1"\n"team" "pair"\n"spawnflags" "16"\n"targetname" "null"\n}\n'
+                b'{\n"classname" "func_door"\n"model" "*1"\n"origin" "-104 0 0"\n"angle" "-1"\n"wait" "-1"\n"team" "pair"\n"spawnflags" "16"\n"target" "said"\n}\n'
+                b'{\n"classname" "trigger_relay"\n"origin" "0 0 0"\n"targetname" "said"\n"message" "The doors are open."\n}\n\0')
         if mode == 'sofeffect':
             # (one that stays; one that falls, and is another where it lands;
             # one there is no file of; and sparks)
@@ -787,6 +814,10 @@ def box_map(mode=''):
                 b'{\n"classname" "script_runner"\n"origin" "0 0 0"\n"targetname" "begin"\n"script" "rhitest/cut"\n}\n'
                 b'{\n"classname" "trigger_always"\n"origin" "0 0 0"\n"target" "begin"\n"delay" "1"\n}\n\0')
             assert b'm_x_msam' in entities
+    if mode in ('sofhead', 'sofarm', 'sofdekker'):
+        # (he looks down a little: what he shoots is not to be their heads)
+        entities = entities.replace(b'"origin" "-64 0 -40"\n"angle" "0"', b'"origin" "-64 0 -40"\n"angles" "7 0 0"')
+        assert b'"angles" "7 0 0"' in entities
     if mode == 'h2base':
         # (a thing of Heretic II's in the room: a barrel, by the game's
         # name for one and in its second skin)
@@ -1314,6 +1345,11 @@ def main():
                 b'INDEX %d\r\n{\r\n   REFERENCE L%d\r\n   TEXT_ENGLISH "%s"\r\n}\r\n' % (n, n, text) for n, text in (
                     (1, b'SAM: Say "hello" to him.'), (2, b'JOHN: This is said and no more.'), (3, b'It is over.'),
                     (4, b'50;50;3;1;0.5;255;255;255;console/conchars')))
+        if mode == 'sofgone':
+            files['ds/rhitest/gone.os'] = sof_gone()
+        if mode == 'sofuse':
+            files['strip/box.sp'] = (b'VERSION 1\r\nID 200\r\nREFERENCE BOX\r\n'
+                                     b'INDEX 1\r\n{\r\n   REFERENCE L1\r\n   TEXT_ENGLISH "It is unlocked."\r\n}\r\n')
         if mode == 'sofmission':
             files['ds/rhitest/ride.os'] = sof_ride()
             files['strip/menu_box.sp'] = b'VERSION 1\r\nID 201\r\n' + b''.join(

@@ -1169,7 +1169,7 @@ SP_func_button(edict_t *ent)
 		ent->die = button_killed;
 		ent->takedamage = DAMAGE_YES;
 	}
-	else if (!ent->targetname)
+	else if (!ent->targetname && (!sof_active || (ent->spawnflags & 1)))
 	{
 		ent->touch = button_touch;
 	}
@@ -1268,6 +1268,11 @@ door_hit_top(edict_t *self)
 
 	self->moveinfo.state = STATE_TOP;
 
+	if (sof_active && (self->spawnflags & DOOR_START_OPEN))
+	{
+		door_use_areaportals(self, false); /* (it is shut now) */
+	}
+
 	if (self->spawnflags & DOOR_TOGGLE)
 	{
 		return;
@@ -1275,7 +1280,7 @@ door_hit_top(edict_t *self)
 
 	if (self->moveinfo.wait >= 0)
 	{
-		self->think = door_go_down;
+		self->think = sof_active ? SF_DoorClose : door_go_down;
 		self->nextthink = level.time + self->moveinfo.wait;
 	}
 }
@@ -1301,7 +1306,7 @@ door_hit_bottom(edict_t *self)
 	}
 
 	self->moveinfo.state = STATE_BOTTOM;
-	door_use_areaportals(self, false);
+	door_use_areaportals(self, sof_active && (self->spawnflags & DOOR_START_OPEN));
 }
 
 void
@@ -1331,6 +1336,11 @@ door_go_down(edict_t *self)
 	}
 
 	self->moveinfo.state = STATE_DOWN;
+
+	if (sof_active && (self->spawnflags & DOOR_START_OPEN))
+	{
+		door_use_areaportals(self, true);
+	}
 
 	if (strcmp(self->classname, "func_door") == 0)
 	{
@@ -1408,6 +1418,20 @@ door_use(edict_t *self, edict_t *other /* unused */, edict_t *activator)
 
 	edict_t *ent;
 
+	if (sof_active)
+	{
+		/* (any one of a team works them all, but once: what uses one by
+		 * name may well use the rest, that have it too) */
+		self = (self->flags & FL_TEAMSLAVE) ? self->teammaster : self;
+
+		if ((self->timestamp == level.time) || SF_LockedDoor(self, other))
+		{
+			return;
+		}
+
+		self->timestamp = level.time;
+	}
+
 	if (self->flags & FL_TEAMSLAVE)
 	{
 		return;
@@ -1458,6 +1482,13 @@ Touch_DoorTrigger(edict_t *self, edict_t *other, cplane_t *plane /* unused */,
 		return;
 	}
 
+	/* (Soldier of Fortune's are opened by hand: the field is for the rest) */
+	if (sof_active && other->client && (strcmp(self->owner->classname, "func_door") ||
+		!(self->owner->spawnflags & SF_DOOR_FIELD)))
+	{
+		return;
+	}
+
 	if ((self->owner->spawnflags & DOOR_NOMONSTER) &&
 		(other->svflags & SVF_MONSTER))
 	{
@@ -1487,6 +1518,11 @@ Think_CalcMoveSpeed(edict_t *self)
 	if (!self)
 	{
 		return;
+	}
+
+	if (sof_active && (self->spawnflags & DOOR_START_OPEN))
+	{
+		door_use_areaportals(self, true);
 	}
 
 	if (self->flags & FL_TEAMSLAVE)
@@ -1612,8 +1648,17 @@ door_blocked(edict_t *self, edict_t *other)
 		return;
 	}
 
-	T_Damage(other, self, self, vec3_origin, other->s.origin,
-			vec3_origin, self->dmg, 1, 0, MOD_CRUSH);
+	if (!sof_active)
+	{
+		T_Damage(other, self, self, vec3_origin, other->s.origin,
+				vec3_origin, self->dmg, 1, 0, MOD_CRUSH);
+	}
+	else if (!other->client)
+	{
+		/* (no door hurts the player) */
+		T_Damage(other, self, self, vec3_origin, other->s.origin, vec3_origin,
+				(self->spawnflags & DOOR_CRUSHER) ? 1000 : 1, 1, 0, MOD_CRUSH);
+	}
 
 	if (self->spawnflags & DOOR_CRUSHER)
 	{
@@ -1683,7 +1728,7 @@ door_touch(edict_t *self, edict_t *other, cplane_t *plane /* unused */, csurface
 
 	gi.centerprintf(other, "%s", self->message);
 	gi.sound(other, CHAN_AUTO, (h2_active && self->noise_index) ? self->noise_index :
-			gi.soundindex("misc/talk1.wav"), 1, ATTN_NORM, 0);
+			gi.soundindex(sof_active ? "misc/talk.wav" : "misc/talk1.wav"), 1, ATTN_NORM, 0);
 }
 
 void
@@ -1787,12 +1832,12 @@ SP_func_door(edict_t *ent)
 	VectorCopy(ent->pos2, ent->moveinfo.end_origin);
 	VectorCopy(ent->s.angles, ent->moveinfo.end_angles);
 
-	if (ent->spawnflags & 16)
+	if ((ent->spawnflags & 16) && !sof_active)
 	{
 		ent->s.effects |= EF_ANIM_ALL;
 	}
 
-	if (ent->spawnflags & 64)
+	if ((ent->spawnflags & 64) && !sof_active)
 	{
 		ent->s.effects |= EF_ANIM_ALLFAST;
 	}
@@ -1970,7 +2015,7 @@ SP_func_door_rotating(edict_t *ent)
 	VectorCopy(ent->s.origin, ent->moveinfo.end_origin);
 	VectorCopy(ent->pos2, ent->moveinfo.end_angles);
 
-	if (ent->spawnflags & 16)
+	if ((ent->spawnflags & 16) && !sof_active)
 	{
 		ent->s.effects |= EF_ANIM_ALL;
 	}

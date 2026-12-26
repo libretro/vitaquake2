@@ -217,6 +217,12 @@ SP_trigger_multiple(edict_t *ent)
 	}
 
 	ent->touch = Touch_Multi;
+
+	if (sof_active && (ent->spawnflags & SF_USE_KEY))
+	{
+		ent->touch = NULL; /* (SF_PressUse) */
+	}
+
 	ent->movetype = MOVETYPE_NONE;
 	ent->svflags |= SVF_NOCLIENT;
 
@@ -269,7 +275,7 @@ SP_trigger_once(edict_t *ent)
 	   messed up on flag assignments here
 	   triggered was on bit 1 when it
 	   should have been on bit 4 */
-	if (ent->spawnflags & 1)
+	if ((ent->spawnflags & 1) && !sof_active)
 	{
 		vec3_t v;
 
@@ -491,7 +497,7 @@ trigger_counter_use(edict_t *self, edict_t *other /* unused */,
 		{
 			gi.centerprintf(activator, "%i more to go...", self->count);
 			gi.sound(activator, CHAN_AUTO, gi.soundindex(
-						"misc/talk1.wav"), 1, ATTN_NORM, 0);
+						sof_active ? "misc/talk.wav" : "misc/talk1.wav"), 1, ATTN_NORM, 0);
 		}
 
 		return;
@@ -501,7 +507,7 @@ trigger_counter_use(edict_t *self, edict_t *other /* unused */,
 	{
 		gi.centerprintf(activator, "Sequence completed!");
 		gi.sound(activator, CHAN_AUTO, gi.soundindex(
-					"misc/talk1.wav"), 1, ATTN_NORM, 0);
+					sof_active ? "misc/talk.wav" : "misc/talk1.wav"), 1, ATTN_NORM, 0);
 	}
 
 	self->activator = activator;
@@ -548,6 +554,18 @@ SP_trigger_always(edict_t *ent)
 	G_UseTargets(ent, ent);
 }
 
+/* Soldier of Fortune: (2) one that is not there till it is used, and then
+ * not again */
+void
+SF_PushUse(edict_t *self, edict_t *other, edict_t *activator)
+{
+	if (self->spawnflags & 2)
+	{
+		self->solid = (self->solid == SOLID_NOT) ? SOLID_TRIGGER : SOLID_NOT;
+		gi.linkentity(self);
+	}
+}
+
 void
 trigger_push_touch(edict_t *self, edict_t *other, cplane_t *plane /* unused */,
 		csurface_t *surf /* unused */)
@@ -571,7 +589,7 @@ trigger_push_touch(edict_t *self, edict_t *other, cplane_t *plane /* unused */,
 			   immediately from this */
 			VectorCopy(other->velocity, other->client->oldvelocity);
 
-			if (other->fly_sound_debounce_time < level.time)
+			if ((other->fly_sound_debounce_time < level.time) && !sof_active)
 			{
 				other->fly_sound_debounce_time = level.time + 1.5;
 				gi.sound(other, CHAN_AUTO, windsound, 1, ATTN_NORM, 0);
@@ -600,8 +618,14 @@ SP_trigger_push(edict_t *self)
 	}
 
 	InitTrigger(self);
-	windsound = gi.soundindex("misc/windfly.wav");
+	windsound = sof_active ? 0 : gi.soundindex("misc/windfly.wav");
 	self->touch = trigger_push_touch;
+
+	if (sof_active)
+	{
+		self->use = SF_PushUse;
+		self->solid = (self->spawnflags & 2) ? SOLID_NOT : SOLID_TRIGGER;
+	}
 
 	if (!self->speed)
 	{
@@ -640,6 +664,11 @@ hurt_touch(edict_t *self, edict_t *other, cplane_t *plane /* unused */,
 		return;
 	}
 
+	if (sof_active && (self->spawnflags & 32) && !other->client)
+	{
+		return;
+	}
+
 	if (self->timestamp > level.time)
 	{
 		return;
@@ -654,7 +683,7 @@ hurt_touch(edict_t *self, edict_t *other, cplane_t *plane /* unused */,
 		self->timestamp = level.time + FRAMETIME;
 	}
 
-	if (!(self->spawnflags & 4))
+	if (!(self->spawnflags & 4) && !sof_active)
 	{
 		if ((level.framenum % 10) == 0)
 		{
@@ -708,7 +737,7 @@ hurt_use(edict_t *self, edict_t *other /* unused */,
 
 	gi.linkentity(self);
 
-	if (!(self->spawnflags & 2))
+	if (!(self->spawnflags & 2) && !sof_active)
 	{
 		self->use = NULL;
 	}
@@ -724,7 +753,7 @@ SP_trigger_hurt(edict_t *self)
 
 	InitTrigger(self);
 
-	self->noise_index = gi.soundindex("world/electro.wav");
+	self->noise_index = sof_active ? 0 : gi.soundindex("world/electro.wav");
 	self->touch = hurt_touch;
 
 	if (!self->dmg)
@@ -741,7 +770,7 @@ SP_trigger_hurt(edict_t *self)
 		self->solid = SOLID_TRIGGER;
 	}
 
-	if (self->spawnflags & 2)
+	if ((self->spawnflags & 2) || sof_active)
 	{
 		self->use = hurt_use;
 	}

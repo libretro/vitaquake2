@@ -325,6 +325,7 @@ void SV_SpawnServer (char *server, char *spawnpoint, server_state_t serverstate,
 		pm_airaccelerate = 0;
 	}
 
+	pm_sof = Cvar_VariableValue ("sof") != 0;
 	SZ_Init (&sv.multicast, sv.multicast_buf, sizeof(sv.multicast_buf));
 
 	strcpy (sv.name, server);

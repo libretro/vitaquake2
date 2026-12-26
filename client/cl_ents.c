@@ -579,7 +579,7 @@ void CL_ParsePlayerstate (frame_t *oldframe, frame_t *newframe)
 	{
 		state->viewoffset[0] = MSG_ReadChar (&net_message) * 0.25;
 		state->viewoffset[1] = MSG_ReadChar (&net_message) * 0.25;
-		state->viewoffset[2] = MSG_ReadChar (&net_message) * 0.25;
+		state->viewoffset[2] = MSG_ReadChar (&net_message) * 0.25 + (cl.sof ? SF_EYE_BIAS : 0);
 	}
 
 	if (flags & PS_VIEWANGLES)

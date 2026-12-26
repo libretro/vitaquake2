@@ -1671,7 +1671,7 @@ PutClientInServer(edict_t *ent)
 	}
 
 	vec3_t mins = {-16, -16, -24};
-	vec3_t maxs = {16, 16, 32};
+	vec3_t maxs = {16, 16, sof_active ? 40 : 32};
 	int index;
 	vec3_t spawn_origin, spawn_angles;
 	gclient_t *client;
@@ -1745,7 +1745,7 @@ PutClientInServer(edict_t *ent)
 	ent->client = &game.clients[index];
 	ent->takedamage = DAMAGE_AIM;
 	ent->movetype = MOVETYPE_WALK;
-	ent->viewheight = 22;
+	ent->viewheight = sof_active ? 35 : 22;
 	ent->inuse = true;
 	ent->classname = "player";
 	ent->mass = 200;

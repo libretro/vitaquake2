@@ -393,13 +393,13 @@ SV_CalcViewOffset(edict_t *ent)
 		v[1] = 14;
 	}
 
-	if (v[2] < -22)
+	if (v[2] < (sof_active ? -15 : -22))
 	{
-		v[2] = -22;
+		v[2] = sof_active ? -15 : -22;
 	}
-	else if (v[2] > 30)
+	else if (v[2] > (sof_active ? 38 : 30))
 	{
-		v[2] = 30;
+		v[2] = sof_active ? 38 : 30;
 	}
 
 	VectorCopy(v, ent->client->ps.viewoffset);

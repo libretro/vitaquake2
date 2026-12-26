@@ -685,6 +685,14 @@ it (`GhoulKit_Event`), and a step is as long as the model's
 his weapon as an item and in the hand - is loaded with the level
 (`SF_PrecachePerson`), and nothing in play.
 
+Its levels are Quake II's to look at and not to play: a trigger with flag 8
+waits for the use key (`SF_USE_KEY`, `SF_PressUse`) and is not touched, a
+button and a door are pressed, not walked into (a func_door with flag 128 is
+walked into), a door with flag 16 is locked, and a team of doors is worked by
+any one of them, whose first may have a name that nothing says. The player is
+taller (`pm_sof` in `qcommon/pmove.c`: 40, and 14 crouching, with the eye at
+35), which is above what a byte of the player's state has: `SF_EYE_BIAS`.
+
 Its levels are run by scripts (`ds/*.os`, `sf_script.c`), which are looked
 at once a frame after everything has moved. All that a script is in the
 middle of is in `sf_play`, which has no pointer in it and is saved as it is;

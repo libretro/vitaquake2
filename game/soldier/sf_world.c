@@ -16,6 +16,8 @@
 #define SPAWNER_AMBUSH 128
 
 void SP_func_door_rotating(edict_t *ent);
+void door_secret_use(edict_t *self, edict_t *other, edict_t *activator);
+void door_go_down(edict_t *self);
 void ED_CallSpawn(edict_t *ent);
 
 void
@@ -165,45 +167,152 @@ SF_SetKeyUse(edict_t *ent, void (*use)(edict_t *, edict_t *, edict_t *))
 	gi.linkentity(ent);
 }
 
-/* The button is pressed: what is within reach before him is worked - a thing
- * that is for it, a door or a button. */
-void
-SF_PressUse(edict_t *ent)
+/* What the key works: a trigger that is for it, a button or a door that
+ * nothing else does (or that says so), a wall that is a door. */
+static qboolean
+SF_ForKey(const edict_t *it)
 {
-	edict_t *found[64], *it, *best = NULL;
-	vec3_t forward, eye, mins, maxs;
-	int n, i;
+	if (!it->inuse || !it->use || !it->classname)
+	{
+		return false;
+	}
 
-	VectorCopy(ent->s.origin, eye);
-	eye[2] += ent->viewheight;
-	AngleVectors(ent->client->v_angle, forward, NULL, NULL);
+	if (it->solid == SOLID_TRIGGER)
+	{
+		return (it->use == SF_KeyUse) || (it->use == SF_HealUse) || (it->use == SF_WheelUse) ||
+			((it->spawnflags & SF_USE_KEY) && (!strcmp(it->classname, "trigger_multiple") ||
+			!strcmp(it->classname, "trigger_once")));
+	}
+
+	if (it->use == door_secret_use)
+	{
+		return true;
+	}
+
+	if (!strcmp(it->classname, "func_button"))
+	{
+		return !it->targetname;
+	}
+
+	return (!strcmp(it->classname, "func_door") || !strcmp(it->classname, "func_door_rotating")) &&
+		(!it->targetname || (it->spawnflags & SF_DOOR_KEY));
+}
+
+static edict_t *
+SF_TriggerIn(const vec3_t at, float size)
+{
+	edict_t *found[64];
+	vec3_t mins, maxs;
+	int n, i;
 
 	for (i = 0; i < 3; i++)
 	{
-		mins[i] = eye[i] + forward[i] * 40 - 20;
-		maxs[i] = eye[i] + forward[i] * 40 + 20;
+		mins[i] = at[i] - size;
+		maxs[i] = at[i] + size;
 	}
 
 	n = gi.BoxEdicts(mins, maxs, found, 64, AREA_TRIGGERS);
 
-	for (i = 0; i < n && !best; i++)
+	for (i = 0; i < n; i++)
 	{
-		if ((found[i]->use == SF_KeyUse) || (found[i]->use == SF_HealUse) || (found[i]->use == SF_WheelUse))
+		if (SF_ForKey(found[i]))
 		{
-			best = found[i];
+			return found[i];
 		}
 	}
 
-	n = best ? 0 : gi.BoxEdicts(mins, maxs, found, 64, AREA_SOLID);
+	return NULL;
+}
 
-	for (i = 0; i < n && !best; i++)
+/* The button is pressed. What is worked is a trigger he stands at, else what
+ * he faces most of the solid ones in reach, else what he looks at - which may
+ * be a trigger too, before him and not around him. */
+void
+SF_PressUse(edict_t *ent)
+{
+	edict_t *found[64], *best;
+	vec3_t forward, flat, eye, mins, maxs, to, end;
+	float most = 0.2f, dot;
+	trace_t tr;
+	int n, i, k;
+
+	VectorCopy(ent->s.origin, eye);
+	eye[2] += ent->viewheight;
+	AngleVectors(ent->client->v_angle, forward, NULL, NULL);
+	best = SF_TriggerIn(ent->s.origin, 32);
+
+	if (!best)
 	{
-		it = found[i];
+		VectorSet(flat, forward[0], forward[1], 0);
+		VectorNormalize(flat);
 
-		if (it->use && !it->targetname &&
-			(!strncmp(it->classname, "func_door", 9) || !strcmp(it->classname, "func_button")))
+		for (i = 0; i < 3; i++)
 		{
-			best = it;
+			mins[i] = eye[i] - 80;
+			maxs[i] = eye[i] + 80;
+		}
+
+		n = gi.BoxEdicts(mins, maxs, found, 64, AREA_SOLID);
+
+		for (i = 0; i < n; i++)
+		{
+			if (!SF_ForKey(found[i]))
+			{
+				continue;
+			}
+
+			VectorMA(found[i]->absmin, 0.5f, found[i]->size, end);
+			VectorSubtract(end, eye, to);
+
+			if (VectorLength(to) > 80)
+			{
+				/* (of a wide one, what is nearest) */
+				for (k = 0; k < 3; k++)
+				{
+					end[k] = (eye[k] < found[i]->absmin[k]) ? found[i]->absmin[k] :
+						(eye[k] > found[i]->absmax[k]) ? found[i]->absmax[k] : eye[k];
+				}
+
+				VectorSubtract(end, eye, to);
+
+				if (VectorLength(to) > 60)
+				{
+					continue;
+				}
+			}
+
+			to[2] = 0;
+			VectorNormalize(to);
+			dot = DotProduct(to, flat);
+
+			if (dot <= most)
+			{
+				continue;
+			}
+
+			tr = gi.trace(eye, NULL, NULL, end, ent, MASK_SOLID);
+
+			if ((tr.fraction == 1) || (tr.ent == found[i]))
+			{
+				most = dot;
+				best = found[i];
+			}
+		}
+	}
+
+	if (!best)
+	{
+		VectorMA(eye, 75, forward, end);
+		tr = gi.trace(eye, NULL, NULL, end, ent, MASK_PLAYERSOLID);
+
+		if (tr.ent && SF_ForKey(tr.ent))
+		{
+			best = tr.ent;
+		}
+		else
+		{
+			VectorMA(eye, 40, forward, end);
+			best = SF_TriggerIn(end, 20);
 		}
 	}
 
@@ -211,6 +320,57 @@ SF_PressUse(edict_t *ent)
 	{
 		best->use(best, ent, ent);
 	}
+}
+
+/* (16) a lock: no hand opens it, and the first thing that is to open it
+ * unlocks it */
+qboolean
+SF_LockedDoor(edict_t *self, const edict_t *other)
+{
+	edict_t *ent;
+
+	if (!(self->spawnflags & SF_DOOR_LOCKED))
+	{
+		return false;
+	}
+
+	if (!other || (!other->client && !(other->svflags & SVF_MONSTER)))
+	{
+		for (ent = self; ent; ent = ent->teamchain)
+		{
+			ent->spawnflags &= ~SF_DOOR_LOCKED;
+		}
+	}
+
+	return true;
+}
+
+/* A door that turns does not shut on who stands in it: it is looked again in
+ * a second. */
+void
+SF_DoorClose(edict_t *self)
+{
+	edict_t *door, *who = NULL;
+
+	for (door = self->teammaster; door; door = door->teamchain)
+	{
+		if (strcmp(door->classname, "func_door_rotating"))
+		{
+			continue;
+		}
+
+		while ((who = findradius(who, door->s.origin, 96)) != NULL)
+		{
+			if ((who->client || (who->svflags & SVF_MONSTER)) && (who->health > 0) && !(who->svflags & SVF_NOCLIENT))
+			{
+				self->think = SF_DoorClose;
+				self->nextthink = level.time + 1;
+				return;
+			}
+		}
+	}
+
+	door_go_down(self);
 }
 
 /* A door that turns opens away from who opens it: which way that is, his side

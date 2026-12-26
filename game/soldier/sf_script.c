@@ -379,6 +379,15 @@ SF_Line(int id, char *out, int size)
 	return n > 0;
 }
 
+/* (what a thing of the level's says, for as long as the level is) */
+char *
+SF_Message(int id)
+{
+	char line[512];
+
+	return SF_Line(id, line, sizeof(line)) ? G_CopyString(line) : NULL;
+}
+
 /* A credit is no text but "x;y;hold;in;out;r;g;b;picture", x and y in
  * hundredths of the screen: it is put up as a layout is. */
 static const char *
@@ -2131,6 +2140,11 @@ SF_Console(const char *text)
 			T_Damage(end, end, end, vec3_origin, end->s.origin, vec3_origin, 10000, 0,
 					DAMAGE_NO_PROTECTION, MOD_TRIGGER_HURT);
 		}
+	}
+	else if (!strcmp(text, "disconnect;intermission endgame"))
+	{
+		/* (the end of the last level, and of the game) */
+		gi.AddCommandString(SF_HasMenus() ? "disconnect\nintermission endgame\n" : "disconnect\nmenu_main\n");
 	}
 	else if ((!strncmp(text, "menu ", 5) || !strncmp(text, "intermission ", 13)) && !strpbrk(text, ";\n\"$") &&
 		SF_HasMenus())

@@ -273,7 +273,7 @@ G_UseTargets(edict_t *ent, edict_t *activator)
 		else
 		{
 			gi.sound(activator, CHAN_AUTO, gi.soundindex(
-							"misc/talk1.wav"), 1, ATTN_NORM, 0);
+							sof_active ? "misc/talk.wav" : "misc/talk1.wav"), 1, ATTN_NORM, 0);
 		}
 	}
 

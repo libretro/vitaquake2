@@ -60,6 +60,10 @@ float	pm_friction = 6;
 float	pm_waterfriction = 1;
 float	pm_waterspeed = 400;
 
+/* Soldier of Fortune: a taller player, who can crouch in the air, and walks
+ * as fast wherever he looks */
+qboolean	pm_sof = false;
+
 /*
 
   walking up a step should kill some velocity
@@ -592,6 +596,13 @@ void PM_AirMove (void)
 	VectorNormalize (pml.right);
 #endif
 
+	if (pm_sof)
+	{
+		pml.forward[2] = pml.right[2] = 0;
+		VectorNormalize (pml.forward);
+		VectorNormalize (pml.right);
+	}
+
 	for (i=0 ; i<2 ; i++)
 		wishvel[i] = pml.forward[i]*fmove + pml.right[i]*smove;
 	wishvel[2] = 0;
@@ -605,6 +616,9 @@ void PM_AirMove (void)
 // clamp to server defined max speed
 //
 	maxspeed = (pm->s.pm_flags & PMF_DUCKED) ? pm_duckspeed : pm_maxspeed;
+
+	if (pm_sof && (pm->s.pm_flags & PMF_DUCKED))
+		maxspeed = (pm->s.pm_flags & PMF_ON_GROUND) ? 75 : pm_maxspeed;
 
 	if (wishspeed > maxspeed)
 	{
@@ -683,7 +697,7 @@ void PM_CatagorizePosition (void)
 	point[0] = pml.origin[0];
 	point[1] = pml.origin[1];
 	point[2] = pml.origin[2] - 0.25;
-	if (pml.velocity[2] > 180) //!!ZOID changed from 100 to 180 (ramp accel)
+	if (pml.velocity[2] > (pm_sof ? 100 : 180)) //!!ZOID changed from 100 to 180 (ramp accel)
 	{
 		pm->s.pm_flags &= ~PMF_ON_GROUND;
 		pm->groundentity = NULL;
@@ -818,7 +832,7 @@ void PM_CheckJump (void)
 
 	pm->groundentity = NULL;
 	pml.velocity[2] += 270;
-	if (pml.velocity[2] < 270)
+	if (pm_sof || pml.velocity[2] < 270)
 		pml.velocity[2] = 270;
 }
 
@@ -866,7 +880,7 @@ void PM_CheckSpecialMovement (void)
 	if (cont)
 		return;
 	// jump out of water
-	VectorScale (flatforward, 50, pml.velocity);
+	VectorScale (pm_sof ? pml.forward : flatforward, pm_sof ? 200 : 50, pml.velocity);
 	pml.velocity[2] = 350;
 
 	pm->s.pm_flags |= PMF_TIME_WATERJUMP;
@@ -891,7 +905,7 @@ void PM_FlyMove (qboolean doclip)
 	vec3_t		end;
 	trace_t	trace;
 
-	pm->viewheight = 22;
+	pm->viewheight = pm_sof ? 35 : 22;
 
 	// friction
 
@@ -976,6 +990,7 @@ Sets mins, maxs, and pm->viewheight
 void PM_CheckDuck (void)
 {
 	trace_t	trace;
+	const float	tall = pm_sof ? 40 : 32;
 
 	pm->mins[0] = -16;
 	pm->mins[1] = -16;
@@ -997,7 +1012,7 @@ void PM_CheckDuck (void)
 	{
 		pm->s.pm_flags |= PMF_DUCKED;
 	}
-	else if (pm->cmd.upmove < 0 && (pm->s.pm_flags & PMF_ON_GROUND) )
+	else if (pm->cmd.upmove < 0 && (pm_sof || (pm->s.pm_flags & PMF_ON_GROUND)))
 	{	// duck
 		pm->s.pm_flags |= PMF_DUCKED;
 	}
@@ -1006,7 +1021,7 @@ void PM_CheckDuck (void)
 		if (pm->s.pm_flags & PMF_DUCKED)
 		{
 			// try to stand up
-			pm->maxs[2] = 32;
+			pm->maxs[2] = tall;
 			trace = pm->trace (pml.origin, pm->mins, pm->maxs, pml.origin);
 			if (!trace.allsolid)
 				pm->s.pm_flags &= ~PMF_DUCKED;
@@ -1015,13 +1030,13 @@ void PM_CheckDuck (void)
 
 	if (pm->s.pm_flags & PMF_DUCKED)
 	{
-		pm->maxs[2] = 4;
-		pm->viewheight = -2;
+		pm->maxs[2] = pm_sof ? 14 : 4;
+		pm->viewheight = pm_sof ? 0 : -2;
 	}
 	else
 	{
-		pm->maxs[2] = 32;
-		pm->viewheight = 22;
+		pm->maxs[2] = tall;
+		pm->viewheight = pm_sof ? 35 : 22;
 	}
 }
 

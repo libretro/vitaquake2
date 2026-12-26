@@ -1146,6 +1146,8 @@ extern void SF_GateUse ( edict_t * self , edict_t * other , edict_t * activator 
 extern void SF_GateBlocked ( edict_t * self , edict_t * other ) ;
 extern void SF_GateThink ( edict_t * self ) ;
 extern void SF_BrushDie ( edict_t * self , edict_t * inflictor , edict_t * attacker , int damage , vec3_t point ) ;
+extern void SF_DoorClose ( edict_t * self ) ;
+extern void SF_PushUse ( edict_t * self , edict_t * other , edict_t * activator ) ;
 extern void SF_BrushUse ( edict_t * self , edict_t * other , edict_t * activator ) ;
 extern void SF_KillTouch ( edict_t * self , edict_t * other , cplane_t * plane , csurface_t * surf ) ;
 extern void SF_IgniteUse ( edict_t * self , edict_t * other , edict_t * activator ) ;

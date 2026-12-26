@@ -688,6 +688,11 @@ Common between server and client so prediction matches
 */
 
 extern float pm_airaccelerate;
+extern qboolean pm_sof;
+
+/* (an eye's height goes in a byte of quarters: Soldier of Fortune's is above
+ * what that has, and is sent less this) */
+#define SF_EYE_BIAS 16
 
 void Pmove (pmove_t *pmove);
 

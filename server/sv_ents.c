@@ -352,7 +352,7 @@ void SV_WritePlayerstateToClient (client_frame_t *from, client_frame_t *to, size
 	{
 		MSG_WriteChar (msg, ps->viewoffset[0]*4);
 		MSG_WriteChar (msg, ps->viewoffset[1]*4);
-		MSG_WriteChar (msg, ps->viewoffset[2]*4);
+		MSG_WriteChar (msg, (ps->viewoffset[2] - (pm_sof ? SF_EYE_BIAS : 0))*4);
 	}
 
 	if (pflags & PS_VIEWANGLES)

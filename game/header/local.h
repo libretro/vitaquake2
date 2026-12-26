@@ -362,6 +362,7 @@ typedef struct
 	char *script, *scripttarget; /* (Heretic II: h2_script.c) */
 	char *parm[SF_PARMS];
 	vec3_t color; /* (Soldier of Fortune: of a fade) */
+	int sp_message; /* (...a line of its files', by number) */
 	char *spawns[3]; /* (...and who comes of a spawner) */
 	int skin; /* (...of its props) */
 	int material, surfacetype; /* (Soldier of Fortune: what breaks, and as what) */
@@ -1111,6 +1112,11 @@ struct edict_s
 /* heretic2/: Heretic II's own, when the game's directory is its "base" */
 /* (Soldier of Fortune's: game/soldier) */
 extern qboolean sof_active;
+
+#define SF_USE_KEY 8 /* (a trigger's: it is the key that sets it off) */
+#define SF_DOOR_LOCKED 16
+#define SF_DOOR_FIELD 128 /* (func_door: it opens to who comes near) */
+#define SF_DOOR_KEY 0x2000 /* (the key opens it, whatever else does) */
 extern const char *sf_statusbar;
 void SF_Init(void);
 void SF_StartKit(gclient_t *client);
@@ -1150,6 +1156,9 @@ void SF_MissionStats(edict_t *ent);
 void SF_WheelUse(edict_t *self, edict_t *other, edict_t *activator);
 void SF_PressUse(edict_t *ent);
 void SF_SmartDoor(edict_t *self, edict_t *activator);
+qboolean SF_LockedDoor(edict_t *self, const edict_t *other);
+void SF_DoorClose(edict_t *self);
+char *SF_Message(int id);
 void SF_FireRocket(edict_t *self, vec3_t start, vec3_t dir, int damage);
 void SF_EventSound(edict_t *ent, const char *what);
 void SF_FillClip(gclient_t *client, const gitem_t *item);

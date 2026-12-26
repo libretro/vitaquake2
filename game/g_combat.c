@@ -166,6 +166,12 @@ Killed(edict_t *targ, edict_t *inflictor, edict_t *attacker,
 	{
 		targ->touch = NULL;
 		monster_death_use(targ);
+
+		/* (what it set off may have taken it away) */
+		if (!targ->inuse)
+		{
+			return;
+		}
 	}
 
 	targ->die(targ, inflictor, attacker, damage, point);

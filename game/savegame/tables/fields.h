@@ -127,6 +127,7 @@
 {"distance", STOFS(distance), F_INT, FFL_SPAWNTEMP},
 {"material", STOFS(material), F_INT, FFL_SPAWNTEMP},
 {"surfacetype", STOFS(surfacetype), F_INT, FFL_SPAWNTEMP},
+	{"sp_message", STOFS(sp_message), F_INT, FFL_SPAWNTEMP},
 {"height", STOFS(height), F_INT, FFL_SPAWNTEMP},
 {"noise", STOFS(noise), F_LSTRING, FFL_SPAWNTEMP},
 {"pausetime", STOFS(pausetime), F_FLOAT, FFL_SPAWNTEMP},

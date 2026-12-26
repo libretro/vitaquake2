@@ -162,8 +162,8 @@ menu_page() { # menu_page NAME PICTURE: after a run on the "sofpage" data, or on
 effects() { # effects NAME PICTURE R G B: after a run on the "sofeffect" data; the mark is lit to that
    check "$1: ...one that stays" colour "$2" 960 544 0 255 255 14000 15000
    check "$1: ...the trail of one that falls" colour "$2" 960 544 0 0 255 100 400
-   check "$1: ...what lies where it landed" colour "$2" 960 544 128 0 255 1200 1500
-   check "$1: ...and its mark there" colour "$2" 960 544 $3 $4 $5 1300 3500
+   check "$1: ...what lies where it landed" colour "$2" 960 544 128 0 255 1600 2000
+   check "$1: ...and its mark there" colour "$2" 960 544 $3 $4 $5 3000 4400
 }
 
 plays_same() { # plays_same RUN DIR: host_soft draws $WORK/DIR's data as it draws $WORK/data's
@@ -436,8 +436,8 @@ linux() {
    # (an arm that is shot off somebody, and what is under it)
    python3 $T/make_pak.py "$WORK/sofarm" sofarm || fails=$((fails + 1))
    check "core on OpenGL: an arm flies" env RHITEST_PAD=150:13:20 RHITEST_RENDERER=opengl "$WORK/host_gl" "$WORK/arm_gl.rgba" 170 "$CORE" "$WORK/sofarm/base/pak0.pak"
-   check "core on OpenGL: ...his stump is seen" colour "$WORK/arm_gl.rgba" 960 544 224 0 0 2500 3500
-   check "core on OpenGL: ...and the arm's own end" colour "$WORK/arm_gl.rgba" 960 544 0 0 255 3000 4500
+   check "core on OpenGL: ...his stump is seen" colour "$WORK/arm_gl.rgba" 960 544 224 0 0 1900 3500
+   check "core on OpenGL: ...and the arm's own end" colour "$WORK/arm_gl.rgba" 960 544 0 0 255 2100 4500
    check "core on Vulkan: an arm flies" env RHITEST_PAD=150:13:20 "$WORK/host_vulkan" "$WORK/arm_vk.rgba" 170 plain "$CORE" "$WORK/sofarm/base/pak0.pak"
    check "core on Vulkan: ...as on OpenGL" same "$WORK/arm_gl.rgba" "$WORK/arm_vk.rgba" 960 544 1.0 0.01
    # (a page of Soldier of Fortune's menus, before and after the context is
@@ -758,9 +758,9 @@ linux() {
    }
    check "core in software: Soldier of Fortune's people: one with his head on" sof_seen sofhead 1:7:1 119 255 206 49 14000 16000 255 0 0 0 0
    check "core in software: ...it is shot off him" sof_seen sofhead 150:13:20 300 255 206 49 0 0 255 0 0 2000 3500 156 207 99 90000 120000
-   check "core in software: ...an arm flies" sof_seen sofarm 150:13:20 170 255 206 49 6000 9000 0 0 255 800 2000 255 0 0 2000 3500
+   check "core in software: ...an arm flies" sof_seen sofarm 150:13:20 170 255 206 49 6000 9000 0 0 255 800 2000 255 0 0 1700 3500
    check "core in software: ...a grenade leaves nothing of him" sof_seen sofblown 120:7:4 420 156 207 99 0 100 255 206 49 0 0
-   check "core in software: ...one stands where none was thrown" sof_seen sofblown 1:7:1 420 156 207 99 20000 23000
+   check "core in software: ...one stands where none was thrown" sof_seen sofblown 1:7:1 420 156 207 99 21000 25000
    check "core's sound: ...and one of them throws one" env RHITEST_AUDIO=1500 RHITEST_TONES=230:300 "$WORK/host_soft" "$CORE" "$WORK/sofgren/base/pak0.pak" 1000 320x240 320 240
    check "core in software: a pane comes apart into pieces that fly" sof_seen sofbreak 120:13:40 156 0 255 255 10000 20000
    check "core in software: ...and is whole till then" sof_seen sofbreak 1:7:1 156 0 255 255 0 0
@@ -887,6 +887,22 @@ open(sys.argv[1] + '/h2film/base/autoexec.cfg', 'w').write('alias d1 \"map intro
    dog_lives() { ! sof_says sofdog 1:7:1 400 "The dog is dead"; }
    check "core in software: ...lives if nobody shoots it" dog_lives
    check "core in software: ...and dies if somebody does" sof_says sofdog 60:13:330 400 "The dog is dead"
+   # (one whose death has a script take him away before he is down, which
+   # then says that the game is over)
+   python3 $T/make_pak.py "$WORK/sofgone" sofgone || fails=$((fails + 1))
+   check "core in software: Soldier of Fortune: a death that ends the game" sof_says sofgone 120:13:150 500 "Disconnected from server"
+   # (what the use key is for waits for it; a locked door is unlocked by the
+   # first press and opened by the second, through the one of the pair that
+   # is not the first)
+   python3 $T/make_pak.py "$WORK/sofuse" sofuse || fails=$((fails + 1))
+   sof_key() { # sof_key KEYS UNLOCKED OPEN: how often each is said
+      RHITEST_KEYS=$1 sof_says sofuse 1:7:1 300 || return 1
+      a=$(grep -a -c "It is unlocked" "$WORK/said.txt"); b=$(grep -a -c "The doors are open" "$WORK/said.txt")
+      [ "$a:$b" = "$2:$3" ] || { echo "said $a and $b times, not $2 and $3"; return 1; }
+   }
+   check "core in software: Soldier of Fortune's use key: nothing is worked without it" sof_key 10:120:1 0 0
+   check "core in software: ...once, and the doors are unlocked" sof_key 100:101:5 1 0
+   check "core in software: ...twice, and they are open" sof_key 100:101:5,160:101:5 1 1
    # (a gun that nobody holds turns to the player and shoots, in its second
    # skin, until it is shot to pieces; and Dekker sets one on him once he has
    # had enough, not before)
