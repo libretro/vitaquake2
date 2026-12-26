@@ -354,11 +354,15 @@ else
 	$(CC) $(fpic) $(SHARED) $(INCLUDES) -o $@ $(OBJECTS) $(LDFLAGS) $(GL_LIB)
 endif
 
+# (-MMD writes the headers of each object beside it: one that changes has
+# what includes it built again, and not left with the layout it had)
 %.o: %.c
-	$(CC) $(CFLAGS) $(fpic) -c -o $@ $<
+	$(CC) $(CFLAGS) $(fpic) -MMD -MP -c -o $@ $<
+
+-include $(OBJECTS:.o=.d)
 
 clean:
-	rm -f $(OBJECTS) $(TARGET) $(TARGET_NRO)
+	rm -f $(OBJECTS) $(OBJECTS:.o=.d) $(TARGET) $(TARGET_NRO)
 
 .PHONY: clean
 
