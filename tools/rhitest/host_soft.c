@@ -316,13 +316,17 @@ int main(int argc, char **argv)
       void (RETRO_CALLCONV *step)(void);
       run();
       *(void **)&step = CORE_SYM(lib, "retro_run");
+      if (getenv("RHITEST_BEFORE_SIZE"))
+         resolution = getenv("RHITEST_BEFORE_SIZE");
       info.path = getenv("RHITEST_BEFORE");
       if (!step || !load(&info))
       {
          fprintf(stderr, "host_soft: the core did not load %s\n", info.path);
          return 1;
       }
-      for (i = 0; i < 100; i++)
+      /* (RHITEST_BEFORE_FRAMES: how long; RHITEST_BEFORE_SIZE: at another
+       * resolution than the one that is asked for by the second) */
+      for (i = 0; i < (getenv("RHITEST_BEFORE_FRAMES") ? atoi(getenv("RHITEST_BEFORE_FRAMES")) : 100); i++)
          step();
       for (i = 0; i < 2; i++)
       {
@@ -332,7 +336,8 @@ int main(int argc, char **argv)
          step();
       }
       frames = runs = 0;
-      picture_hash = 2166136261u;
+      picture_hash = audio_hash = 2166136261u;
+      resolution = argv[4];
    }
    run();
    *(void **)&run = CORE_SYM(lib, "retro_run");
@@ -375,6 +380,7 @@ int main(int argc, char **argv)
             last_light[1]/width/height*255/63, last_light[2]/width/height*255/31);
    printf("last picture: %08x\n", last_hash);
    printf("picture hash: %08x\n", picture_hash);
+   printf("all there was: %08x %08x\n", picture_hash, audio_hash);
    {
       struct retro_system_av_info av;
       void (RETRO_CALLCONV *av_info)(struct retro_system_av_info *) = NULL;

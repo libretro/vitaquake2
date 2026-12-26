@@ -851,7 +851,13 @@ int S_StreamPaint(s_stream_t *st, int *acc, int frames, int gain)
 /* The clipper, the rounding and the loops are snd_kernel.h's. */
 static int      out_dither[SK_DITHER];
 static int      out_dither_made;
-static unsigned dither_state = 0x2545f491u;
+#define DITHER_START 0x2545f491u
+static unsigned dither_state = DITHER_START;
+
+void S_DitherForget(void)
+{
+   dither_state = DITHER_START;
+}
 
 /* Where the next run of noise is read from */
 static const int *dither_run(void)

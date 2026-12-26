@@ -1061,15 +1061,20 @@ open(sys.argv[1] + '/h2film/base/autoexec.cfg', 'w').write('alias d1 \"map intro
       q2="$WORK/one_q2/baseq2/pak0.pak"; h2="$WORK/one_h2/base/Htic2-0.pak"; rogue="$WORK/one_rogue/rogue/pak0.pak"; film="$WORK/one_film/baseq2/pak0.pak"; sof="$WORK/one_sof/base/pak0.pak"
       for game in "$q2" "$h2" "$rogue" "$film" "$sof"; do
          "$WORK/host_soft" "$CORE" "$game" 60 960x544 960 544 > "$WORK/log.txt" 2>&1 || { tail -5 "$WORK/log.txt"; return 1; }
-         alone=$(grep -a "last picture" "$WORK/log.txt")
+         alone=$(grep -a "all there was" "$WORK/log.txt")
          for before in "$q2" "$h2" "$rogue" "$film" "$sof"; do
             RHITEST_BEFORE="$before" "$WORK/host_soft" "$CORE" "$game" 60 960x544 960 544 > "$WORK/log.txt" 2>&1 || { tail -5 "$WORK/log.txt"; return 1; }
-            [ -n "$alone" ] && [ "$(grep -a "last picture" "$WORK/log.txt")" = "$alone" ] || { echo "$game is not the same after $before"; return 1; }
+            [ -n "$alone" ] && [ "$(grep -a "all there was" "$WORK/log.txt")" = "$alone" ] || { echo "$game is not the same after $before"; return 1; }
+         done
+         # (...one that was put away as it was starting, at another size)
+         for played in 0 1 2 3; do
+            RHITEST_BEFORE="$q2" RHITEST_BEFORE_FRAMES=$played RHITEST_BEFORE_SIZE=480x272 "$WORK/host_soft" "$CORE" "$game" 60 960x544 960 544 > "$WORK/log.txt" 2>&1 || { tail -5 "$WORK/log.txt"; return 1; }
+            [ "$(grep -a "all there was" "$WORK/log.txt")" = "$alone" ] || { echo "$game is not the same after $played frames of another"; return 1; }
          done
       done
       return 0
    }
-   check "core in software: Quake II, Heretic II, Soldier of Fortune and a mission pack, one after the other in the one core" one_core
+   check "core in software: Quake II, Heretic II, Soldier of Fortune and a mission pack, one after the other in the one core, each frame and its sound" one_core
    # (...and one that is no game is refused, and nothing comes of it)
    mkdir -p "$WORK/nogame" && cp "$WORK/one_q2/baseq2/pak0.pak" "$WORK/nogame/"
    refused() {

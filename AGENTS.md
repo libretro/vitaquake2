@@ -576,7 +576,9 @@ starts at something other than nothing, or points into the zone, is put
 back in the subsystem's `_Shutdown` or `_Forget`
 (`Qcommon_Shutdown`), and a table made from a palette is made again for
 another. `RHITEST_BEFORE` has the test hosts play a game before the one
-they look at.
+they look at. The second is the same as if it were the first in every
+frame and in its sound, whenever the first was put away: `run.sh` holds
+each game to that.
 
 ## Discs and archives
 

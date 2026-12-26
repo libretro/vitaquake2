@@ -54,6 +54,19 @@ void S_DeclickAdd (int left, int right)
 		s_declick_left = DECLICK_FRAMES;
 }
 
+/* The mixer as it is before any game: what the last one's sounds still had
+ * to be let down by is not the next one's */
+void S_MixForget (void)
+{
+	s_declick[0] = s_declick[1] = s_declick_left = 0;
+	s_raw_last[0] = s_raw_last[1] = 0;
+	s_music_last[0] = s_music_last[1] = 0;
+	s_master = 0;
+	s_limit = S_LIMIT_UNITY;
+	s_raw_fed = 0;
+	S_DitherForget ();
+}
+
 void S_MixReset (void)
 {
 	if (s_raw_playing)

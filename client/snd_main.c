@@ -158,6 +158,7 @@ void S_Shutdown (void)
 		if (known_sfx[i].name[0])
 			S_FreeSfx (&known_sfx[i]);
 	num_sfx = 0;
+	S_MixForget ();
 }
 
 /* ====================================================================

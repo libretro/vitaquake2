@@ -597,6 +597,7 @@ void M_Keydown (int key);
 void M_Draw (void);
 void M_Menu_Main_f (void);
 void M_ForceMenuOff (void);
+extern unsigned frame_msec, old_sys_frame_time;	/* cl_input.c */
 void M_Forget (void);
 qboolean M_IsUp (void (*draw) (void));
 

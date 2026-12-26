@@ -111,6 +111,7 @@ qboolean S_Muted (void);
 
 /* snd_mix.c */
 void S_MixReset (void);
+void S_MixForget (void);
 /* Cinematics' sound: @samples frames as they come from the file */
 void S_MixRaw (int samples, int rate, int width, int channels, const byte *data);
 

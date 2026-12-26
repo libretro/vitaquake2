@@ -2657,6 +2657,12 @@ void retro_deinit(void)
     * otherwise stay false after the first session, causing a subsequent
     * retro_load_game() to skip Qcommon_Init() and run on torn-down state. */
    first_boot = true;
+   /* (the resolution that is asked for by then) */
+   initial_resolution_set = false;
+   /* (nor is what this one's client and server still had for each other
+    * the next one's) */
+   memset(loopbacks, 0, sizeof(loopbacks));
+   net_loop_sent = 0;
    Disc_Unmount();
 
    /* Reset the deterministic frame clock so the next load starts curtime from

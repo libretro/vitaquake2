@@ -82,6 +82,9 @@ int S_StreamPaint(s_stream_t *st, int *acc, int frames, int gain);
 #define S_LIMIT_UNITY      65536
 #define S_LIMIT_ATTACK     32		/* frames a turn down is spread over */
 #define S_LIMIT_RELEASE_MS 400
+/* the noise that rounds what goes out starts over */
+void S_DitherForget(void);
+
 int S_Limit(int *acc, int frames, int rate, int *state);
 
 /* @acc as the frontend takes it, @frames pairs; what is over full scale

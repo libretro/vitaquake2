@@ -1939,4 +1939,8 @@ void CL_Forget (void)
 	memset (&con, 0, sizeof(con));
 	SCR_Forget ();
 	M_Forget ();
+	/* (the clock starts over with the next game: held against the last
+	 * one's end, its first frame's turn and step were a fifth of a second's) */
+	old_sys_frame_time = frame_msec = 0;
+	viddef.width = viddef.height = 0;
 }
