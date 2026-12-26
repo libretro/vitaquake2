@@ -59,6 +59,7 @@ typedef struct retro_vfs_file_handle vfile_t;
 #define POINT_EVERY	(512 * 1024)
 #define WAV_HEAD	44
 #define BLOCK_MOST	65536	/* (a cabinet's: before and after) */
+#define BLOCK_ROOM	(BLOCK_MOST + 1024)	/* (what cannot be packed is longer) */
 
 /* ------------------------------------------------------------- sources */
 
@@ -84,6 +85,7 @@ typedef struct
 	int sector, skip;		/* bytes of one, and what is before its data */
 	part_t *parts;
 	int numparts;
+	bool scrambled;			/* InstallShield's cipher, by the place alone */
 
 	point_t *points;		/* where the unpacking can go on from */
 	uint8_t *windows;		/* and what is before each */
@@ -103,6 +105,7 @@ typedef struct
 	int64_t begin, size, stored;
 	uint32_t *blocks;		/* where each begins, from begin on */
 	int block;			/* what one is unpacked, 0: not packed */
+	int lead;			/* bytes of its length, before each: 2, or none */
 	bool track;			/* a WAV file, whose head is made up */
 	uint32_t crc;
 	int method;
@@ -186,6 +189,28 @@ static int Source_Open(const char *path)
 	else
 		sources[n].file = f;
 	return n;
+}
+
+/* One more piece of a source that is of several */
+static bool Parts_Add(source_t *s, int64_t size, int source, int64_t begin, const uint8_t *memory)
+{
+	part_t *p;
+
+	if (!(s->numparts & 63))
+	{
+		p = (part_t *)realloc(s->parts, (size_t)(s->numparts + 64) * sizeof(*p));
+		if (!p)
+			return false;
+		s->parts = p;
+	}
+	p = &s->parts[s->numparts++];
+	p->at = s->size;
+	p->size = size;
+	p->source = source;
+	p->begin = begin;
+	p->memory = memory;
+	s->size += size;
+	return true;
 }
 
 #if defined(HAVE_RAR) || defined(HAVE_7ZIP)
@@ -397,6 +422,12 @@ static int64_t Source_Read(int n, void *out, int64_t at, int64_t size)
 					break;
 				got += some;
 			}
+			for (some = 0 ; s->scrambled && some < got ; some++)
+			{
+				const unsigned c = ((uint8_t *)out)[some] ^ 0xd5u;
+
+				((uint8_t *)out)[some] = (uint8_t)(((c >> 2) | (c << 6)) - (unsigned)((at + some) % 0x47));
+			}
 			return got;
 		default:
 			if (inner.seek(s->file, at, RETRO_VFS_SEEK_POSITION_START) < 0)
@@ -518,6 +549,72 @@ static bool Name_Ends(const char *name, const char *end)
 
 /* ------------------------------------------- InstallShield's cabinet */
 
+/* The older way: a block has no length before it, and ends with the four
+ * bytes of an empty one. How long the one at "at" is, 0: there is none;
+ * *wrote: unpacked. */
+static uint32_t Cab_Marked(const dfile_t *f, void *z, int64_t at, uint8_t *in, uint8_t *out, uint32_t *wrote)
+{
+	const int64_t n = f->stored - at < BLOCK_ROOM ? f->stored - at : BLOCK_ROOM;
+	size_t used, some, end;
+	uint64_t bits;
+	int how;
+
+	*wrote = 0;
+	if (n < 4 || !Source_All(f->source, in, f->begin + at, n))
+		return 0;
+	rinflate_reset(z, -15);
+	rinflate_set_stop_at_block(z, 1);
+	rinflate_set_in(z, in, (size_t)n);
+	rinflate_set_out(z, out, BLOCK_MOST);
+	do
+	{
+		used = some = 0;
+		how = rinflate_process(z, &used, &some);
+		*wrote += (uint32_t)some;
+		bits = rinflate_tell_bits(z);
+		end = (size_t)(bits >> 3);
+		if (how == RDEFLATE_PROCESS_BLOCK && *wrote && !(bits & 7) && end >= 4 && end <= (size_t)n
+			&& Le32(in + end - 4) == 0xffff0000u)
+			return (uint32_t)end;
+	} while (how == RDEFLATE_PROCESS_BLOCK);
+	return 0;
+}
+
+static bool Cab_MarkedBlocks(dfile_t *f)
+{
+	uint8_t *in = (uint8_t *)malloc(BLOCK_ROOM + BLOCK_MOST);
+	void *z = rinflate_new(-15);
+	uint32_t n = 0, wrote = 0, all = 0, count = 0;
+	int64_t at = 0;
+
+	free(f->blocks);
+	f->blocks = NULL;
+	f->lead = 0;
+	if (in && z)
+		n = Cab_Marked(f, z, 0, in, in + BLOCK_ROOM, &wrote);
+	if (n)
+	{
+		f->block = (int)wrote;
+		all = (uint32_t)((f->size + f->block - 1) / f->block);
+		if (all <= f->stored / 4)
+			f->blocks = (uint32_t *)malloc(((size_t)all + 1) * sizeof(*f->blocks));
+	}
+	while (f->blocks && n && count < all && wrote == (count + 1 < all ? (uint32_t)f->block
+		: (uint32_t)(f->size - (int64_t)count * f->block)))
+	{
+		f->blocks[count++] = (uint32_t)at;
+		at += n;
+		n = count < all ? Cab_Marked(f, z, at, in, in + BLOCK_ROOM, &wrote) : 0;
+	}
+	if (z)
+		rinflate_free(z);
+	free(in);
+	if (!f->blocks || count != all)
+		return false;
+	f->blocks[all] = (uint32_t)at;
+	return true;
+}
+
 /* Where a file's blocks are: each has its length before it (16 bits), and
  * all but the last are as long unpacked as the first. */
 static bool Cab_Blocks(dfile_t *f)
@@ -530,18 +627,23 @@ static bool Cab_Blocks(dfile_t *f)
 	uint32_t n = 0;
 	bool ok = false;
 
+	f->lead = 2;
 	if (in && z && Source_All(f->source, head, f->begin, 2) && (n = Le16(head)) != 0
 		&& Source_All(f->source, in, f->begin + 2, n))
 	{
 		rinflate_set_in(z, in, n);
 		rinflate_set_out(z, in + BLOCK_MOST, BLOCK_MOST);
-		if (rinflate_process(z, &used, &wrote) == RDEFLATE_PROCESS_ERROR)
+		if (rinflate_process(z, &used, &wrote) != RDEFLATE_PROCESS_END)
 			wrote = 0;
 	}
 	if (z)
 		rinflate_free(z);
 	free(in);
-	if (!wrote || f->size > (int64_t)wrote * 0x1000000 || f->stored > 0xffffffffu)
+	if (f->stored > 0xffffffffu)
+		return false;
+	if (!wrote)
+		return Cab_MarkedBlocks(f);
+	if (f->size > (int64_t)wrote * 0x1000000)
 		return false;
 	f->block = (int)wrote;
 	all = (uint32_t)((f->size + f->block - 1) / f->block);
@@ -554,96 +656,228 @@ static bool Cab_Blocks(dfile_t *f)
 	ok = f->blocks && count == all && at == f->stored;
 	if (ok)
 		f->blocks[all] = (uint32_t)at;
-	return ok;
+	return ok || Cab_MarkedBlocks(f);
 }
 
-#define CAB_ENTRY 0x3a
+#define CAB_MAGIC	0x28635349u
+#define CAB_VOLUMES	32
+#define CAB_LIST_MOST	(16 * 1024 * 1024)
 
-/* The cabinet that has a file: data1.cab, or one of those after it */
-typedef struct { int file; uint32_t first, last; } volume_t;
+/* A cabinet: data1.cab, or one of those after it. A file may go on from one
+ * into the next: "first" is what the first of it is, "last" the last */
+typedef struct { int64_t at, size, stored; } piece_t;
+typedef struct { int file; uint32_t first, last; piece_t begins, ends; } volume_t;
 
+/* What its list says of a file */
+typedef struct
+{
+	uint32_t name, dir, flags;
+	int64_t size, stored, at;
+	int volume, linked;		/* linked: another file is the same */
+} cabfile_t;
+
+/* (a number of 64 bits that is none of ours) */
+static int64_t Le64(const uint8_t *p)
+{
+	return Le32(p + 4) ? -1 : (int64_t)Le32(p);
+}
+
+static bool Cab_File(const uint8_t *table, uint32_t room, bool five, uint32_t dirs, uint32_t more, uint32_t i, cabfile_t *c)
+{
+	const uint8_t *f;
+	uint64_t at;
+
+	memset(c, 0, sizeof(*c));
+	c->linked = -1;
+	if (five)
+	{
+		at = Le32(table + (dirs + i) * 4);
+		if (at + 0x2a > room)
+			return false;
+		f = table + at;
+		c->name = Le32(f);
+		c->dir = Le16(f + 4);
+		c->flags = Le16(f + 8);
+		c->size = Le32(f + 10);
+		c->stored = Le32(f + 14);
+		c->at = Le32(f + 38);
+	}
+	else
+	{
+		at = (uint64_t)more + (uint64_t)i * 0x57;
+		if (at + 0x57 > room)
+			return false;
+		f = table + at;
+		c->flags = Le16(f);
+		c->size = Le64(f + 2);
+		c->stored = Le64(f + 10);
+		c->at = Le64(f + 18);
+		c->name = Le32(f + 58);
+		c->dir = Le16(f + 62);
+		if (f[84] & 1)
+			c->linked = (int)(Le32(f + 76) & 0x7fffffff);
+		c->volume = (int)Le16(f + 85);
+	}
+	return c->size >= 0 && c->stored >= 0 && c->at >= 0;
+}
+
+static void Cab_Piece(piece_t *p, const uint8_t *v, bool five)
+{
+	p->at = five ? (int64_t)Le32(v) : Le64(v);
+	p->size = five ? (int64_t)Le32(v + 4) : Le64(v + 8);
+	p->stored = five ? (int64_t)Le32(v + 8) : Le64(v + 16);
+}
+
+/* The source of file i, of all the cabinets it is in, and where in that it
+ * begins; -1: it is not whole */
+static int Cab_Parts(const volume_t *volumes, int count, bool five, uint32_t i, const cabfile_t *c, int64_t stored,
+	int64_t *begin)
+{
+	const bool packed = (c->flags & 4) != 0;
+	int64_t left = stored, at, n;
+	int whole, k = five ? 0 : c->volume - 1;
+	bool parted = (c->flags & 1) != 0, begun = false;
+
+	while (five && k < count && (i < volumes[k].first || i > volumes[k].last))
+		k++;
+	if (k < 0 || k >= count || (whole = Source_New(FROM_PARTS, -1, 0, 0)) < 0)
+		return -1;
+	sources[whole].scrambled = (c->flags & 2) != 0;
+	for ( ; left > 0 && k < count ; k++, begun = true)
+	{
+		const volume_t *v = &volumes[k];
+		const dfile_t *d = &files[v->file];
+
+		at = c->at;
+		n = left;
+		if (begun || parted || n > d->size - at)
+		{
+			const piece_t *p = i == v->last && v->ends.at > 0 ? &v->ends : &v->begins;
+
+			if (i != v->first && i != v->last)
+				return -1;
+			at = p->at;
+			n = packed ? p->stored : p->size;
+			if (n > left)
+				n = left;
+		}
+		if (at < 0 || n <= 0 || at > d->size || n > d->size - at
+			|| !Parts_Add(&sources[whole], n, d->source, d->begin + at, NULL))
+			return -1;
+		left -= n;
+	}
+	*begin = 0;
+	if (left || whole != numsources - 1)
+		return -1;
+	/* (nearly all are in one piece: that is a part of the cabinet itself) */
+	if (sources[whole].numparts == 1 && !sources[whole].scrambled)
+	{
+		*begin = sources[whole].parts[0].begin;
+		n = sources[whole].parts[0].source;
+		free(sources[whole].parts);
+		numsources--;
+		return (int)n;
+	}
+	return whole;
+}
+
+/* header: data1.hdr; or data1.cab, that has its list in it */
 static void Cab_List(int header)
 {
 	const dfile_t h = files[header];
-	const uint8_t *cd, *table, *f;
-	uint8_t *text = (uint8_t *)Source_Text(h.source, h.begin, h.size), v[64];
-	uint32_t cdo, table_at, dirs, num, room, i, k, flags;
-	volume_t volumes[9];
+	const uint8_t *table;
+	uint8_t *cd = NULL, start[20], v[84];
+	uint32_t cdo, size, table_at, dirs, num, more, room, i, k;
+	volume_t *volumes = (volume_t *)calloc(CAB_VOLUMES, sizeof(*volumes));
 	char path[NAME_ROOM * 3];
 	const size_t dirlen = (size_t)(Name_Base(h.name) - h.name);
-	int count = 0, n;
+	int count = 0, version, source, n;
+	cabfile_t c, same;
+	int64_t stored, begin;
+	bool five;
 	dfile_t *d;
 
-	if (!text || h.size < 128 || Le32(text) != 0x28635349u)
+	if (!volumes || !Source_All(h.source, start, h.begin, sizeof(start)) || Le32(start) != CAB_MAGIC)
 		goto done;
-	cdo = Le32(text + 12);
-	if (cdo > (uint32_t)h.size - 64)
-		goto done;
-	/* (5, and what came before it and is like it) */
-	if (text[7] != 1 || ((Le32(text + 4) >> 12) & 15) > 5)
+	cdo = Le32(start + 12);
+	size = Le32(start + 16);
+	/* (5, and what came before it and is like it; then 6 and up to 16, whose
+	 * names are not of 16 bits yet) */
+	version = start[7] == 1 ? (int)((Le32(start + 4) >> 12) & 15) : (int)(Le16(start + 4) / 100);
+	five = version <= 5;
+	if (version > 16)
 	{
 		Disc_Say("a cabinet of a version that is not read", h.name);
 		goto done;
 	}
-	cd = text + cdo;
+	if (cdo > h.size)
+		goto done;
+	if (!size || size > h.size - cdo)
+		size = (uint32_t)(h.size - cdo);
+	if (size < 64 || size > CAB_LIST_MOST || !(cd = (uint8_t *)malloc((size_t)size + 1))
+		|| !Source_All(h.source, cd, h.begin + cdo, size))
+		goto done;
+	cd[size] = 0;
 	table_at = Le32(cd + 12);
 	dirs = Le32(cd + 28);
 	num = Le32(cd + 40);
-	if (table_at > (uint32_t)h.size - cdo)
+	more = Le32(cd + 44);
+	if (table_at > size)
 		goto done;
 	table = cd + table_at;
-	room = (uint32_t)h.size - cdo - table_at;
-	if (dirs > 65536 || num > 65536 || (dirs + num) * 4 > room)
+	room = size - table_at;
+	if (dirs > 65536 || num > 65536 || (dirs + (five ? num : 0)) * 4 > room)
 		goto done;
 
-	for (n = 1 ; n <= 9 ; n++)
+	for (n = 1 ; n <= CAB_VOLUMES ; n++)
 	{
 		snprintf(path, sizeof(path), "%.*sdata%d.cab", (int)dirlen, h.name, n);
 		d = File_Find(path);
-		if (!d || !Source_All(d->source, v, d->begin, sizeof(v)) || Le32(v) != 0x28635349u)
+		if (!d || d->source < 0 || !Source_All(d->source, v, d->begin, five ? 60 : 84) || Le32(v) != CAB_MAGIC)
 			break;
 		volumes[count].file = (int)(d - files);
 		volumes[count].first = Le32(v + 28);
-		volumes[count++].last = Le32(v + 32);
+		volumes[count].last = Le32(v + 32);
+		Cab_Piece(&volumes[count].begins, v + 36, five);
+		Cab_Piece(&volumes[count++].ends, v + (five ? 48 : 60), five);
 	}
 	for (i = 0 ; i < num ; i++)
 	{
-		const uint32_t at = Le32(table + (dirs + i) * 4);
 		const char *name, *dir;
 
-		if (room < CAB_ENTRY || at > room - CAB_ENTRY)
+		if (!Cab_File(table, room, five, dirs, more, i, &c) || c.dir >= dirs || !c.name || c.name >= room
+			|| Le32(table + c.dir * 4) >= room)
 			continue;
-		f = table + at;
-		k = Le32(f);
-		n = (int)Le32(f + 4);
-		if (k >= room || n < 0 || (uint32_t)n >= dirs || Le32(table + n * 4) >= room)
+		name = (const char *)table + c.name;
+		dir = (const char *)table + Le32(table + c.dir * 4);
+		/* (8: it is not there) */
+		if ((c.flags & 8) || !strlen(name) || strlen(name) + strlen(dir) >= NAME_ROOM)
 			continue;
-		name = (const char *)table + k;
-		dir = (const char *)table + Le32(table + n * 4);
-		flags = Le16(f + 8);
-		/* (not there; in a cipher; in two cabinets) */
-		if ((flags & (8 | 2 | 1)) || !strlen(name) || strlen(name) + strlen(dir) >= NAME_ROOM)
-			continue;
-		for (k = 0 ; k < (uint32_t)count && (i < volumes[k].first || i > volumes[k].last) ; k++)
-			;
-		if (k == (uint32_t)count)
-			continue;
+		k = i;
+		for (n = 0 ; c.linked >= 0 && n < 8 ; n++)
+		{
+			k = (uint32_t)c.linked;
+			if (k >= num || !Cab_File(table, room, five, dirs, more, k, &same) || same.size != c.size)
+				break;
+			c = same;
+		}
+		stored = c.flags & 4 ? c.stored : c.size;
 		snprintf(path, sizeof(path), "%.*scab/%s/%s", (int)dirlen, h.name, dir, name);
-		n = volumes[k].file;
-		if (File_Find(path) || Le32(f + 38) > files[n].size
-			|| Le32(f + 14) > files[n].size - Le32(f + 38))
+		if (c.linked >= 0 || !stored || File_Find(path))
 			continue;
-		d = File_Add(path, files[n].source, files[n].begin + Le32(f + 38), Le32(f + 14));
+		source = Cab_Parts(volumes, count, five, k, &c, stored, &begin);
+		if (source < 0)
+			continue;
+		d = File_Add(path, source, begin, stored);
 		if (!d)
 			break;
-		d->size = Le32(f + 10);
-		if (flags & 4)
+		d->size = c.size;
+		if (c.flags & 4)
 			d->block = 1;		/* (which it turns out to be: Cab_Blocks) */
-		else if (d->size != d->stored)
-			d->size = d->stored;
 	}
 done:
-	free(text);
+	free(volumes);
+	free(cd);
 }
 
 /* --------------------------------------------------------- the discs */
@@ -1008,27 +1242,6 @@ static size_t Rar_Header(uint8_t *out, const uint8_t *body, size_t size)
 	return 4 + n + size;
 }
 
-static bool Rar_AddPart(source_t *s, int64_t size, int source, int64_t begin, const uint8_t *memory)
-{
-	part_t *p;
-
-	if (!(s->numparts & 63))
-	{
-		p = (part_t *)realloc(s->parts, (size_t)(s->numparts + 64) * sizeof(*p));
-		if (!p)
-			return false;
-		s->parts = p;
-	}
-	p = &s->parts[s->numparts++];
-	p->at = s->size;
-	p->size = size;
-	p->source = source;
-	p->begin = begin;
-	p->memory = memory;
-	s->size += size;
-	return true;
-}
-
 /* The volumes of a split RAR 5 ("x.part1.rar" and so on) as the one archive
  * that they were cut from: its headers are made anew, what they are of is
  * read where it lies. -1: it is none, or one is missing. */
@@ -1072,7 +1285,7 @@ static int Rar_Volumes(const char *path)
 	body[n++] = 0;
 	body[n++] = 0;
 	used = 8 + Rar_Header(made + 8, body, n);
-	ok = Rar_AddPart(&sources[whole], (int64_t)used, -1, 0, made);
+	ok = Parts_Add(&sources[whole], (int64_t)used, -1, 0, made);
 	snprintf(format, sizeof(format), "%%.*s%%0%dd%%s", digits);
 
 	for (volume = 1 ; ok && more && volume <= MAX_VOLUMES ; volume++)
@@ -1177,10 +1390,10 @@ static int Rar_Volumes(const char *path)
 					n += Rar_Put(body + n, letters);
 					memcpy(body + n, h, (size_t)letters);
 					n = Rar_Header(made + used, body, n + (size_t)letters);
-					ok = Rar_AddPart(&sources[whole], (int64_t)n, -1, 0, made + used);
+					ok = Parts_Add(&sources[whole], (int64_t)n, -1, 0, made + used);
 					used += n;
 					for (k = 0 ; ok && k < (size_t)count ; k++)
-						ok = Rar_AddPart(&sources[whole], pieces[k].size, pieces[k].source, pieces[k].begin, NULL);
+						ok = Parts_Add(&sources[whole], pieces[k].size, pieces[k].source, pieces[k].begin, NULL);
 				}
 			}
 			at += (int64_t)data;
@@ -1191,7 +1404,7 @@ static int Rar_Volumes(const char *path)
 	body[0] = 5;
 	body[1] = body[2] = 0;
 	n = Rar_Header(made + used, body, 3);
-	return Rar_AddPart(&sources[whole], (int64_t)n, -1, 0, made + used) ? whole : -1;
+	return Parts_Add(&sources[whole], (int64_t)n, -1, 0, made + used) ? whole : -1;
 }
 
 static bool Rar_List(void)
@@ -1393,6 +1606,7 @@ static bool Game_Take(int found, const char *dir)
 		f->size = files[i].size;
 		f->block = files[i].block;
 		f->blocks = files[i].blocks;
+		f->lead = files[i].lead;
 		files[i].blocks = NULL;
 		files[i].block = 0;
 	}
@@ -1421,6 +1635,11 @@ static void Memory_Pack(int disc)
 	for (i = 0 ; i < numfiles ; i++)
 		if (files[i].source == image)	/* (its music is there, as it is) */
 			return;
+	for (i = 0 ; i < numsources ; i++)	/* (nor is what is in several pieces moved) */
+		for (n = 0 ; n < sources[i].numparts ; n++)
+			if (sources[i].from == FROM_PARTS && sources[i].parts[n].source == disc)
+				return;
+	n = 0;
 	order = (dfile_t **)malloc((size_t)numfiles * sizeof(*order) + 1);
 	if (!order)
 		return;
@@ -1509,7 +1728,7 @@ static const char *Real_Path(const char *path, bool write, char *out, size_t siz
 static bool Block_Read(handle_t *h, int64_t number, uint8_t *out)
 {
 	const dfile_t *f = h->file;
-	const uint32_t at = f->blocks[number], size = f->blocks[number + 1] - at - 2;
+	const uint32_t at = f->blocks[number], size = f->blocks[number + 1] - at - f->lead;
 	const int64_t left = f->size - number * f->block;
 	size_t used, wrote = 0;
 
@@ -1518,8 +1737,8 @@ static bool Block_Read(handle_t *h, int64_t number, uint8_t *out)
 	else
 		rinflate_reset(h->inflate, -15);
 	if (!h->packed)
-		h->packed = (uint8_t *)malloc(BLOCK_MOST);
-	if (!h->inflate || !h->packed || !Source_All(f->source, h->packed, f->begin + at + 2, size))
+		h->packed = (uint8_t *)malloc(BLOCK_ROOM);
+	if (size > BLOCK_ROOM || !h->inflate || !h->packed || !Source_All(f->source, h->packed, f->begin + at + f->lead, size))
 		return false;
 	rinflate_set_in(h->inflate, h->packed, size);
 	rinflate_set_out(h->inflate, out, (size_t)(left < f->block ? left : f->block));
@@ -2029,8 +2248,21 @@ static void Cabs_List(void)
 	int i;
 
 	for (i = 0 ; i < last ; i++)
-		if (!strcmp(Name_Base(files[i].name), "data1.hdr") && files[i].source >= 0)
+	{
+		const char *base = Name_Base(files[i].name);
+		char name[NAME_ROOM];
+
+		if (files[i].source < 0)
+			continue;
+		if (!strcmp(base, "data1.hdr"))
 			Cab_List(i);
+		else if (!strcmp(base, "data1.cab"))	/* (which may be there alone) */
+		{
+			snprintf(name, sizeof(name), "%.*shdr", (int)strlen(files[i].name) - 3, files[i].name);
+			if (!File_Find(name))
+				Cab_List(i);
+		}
+	}
 }
 
 static bool Disc_AnyGame(void)

@@ -10,6 +10,7 @@ a CD is kept, and archives of the directory and of the CD.
 directory with the same files, a tab, the pack it is known by ("-": it is to
 be refused).
 """
+import hashlib
 import lzma
 import os
 import random
@@ -133,6 +134,112 @@ def cabinet(files, block=10240):
     cab[0:len(start)] = start
     struct.pack_into('<IIII', cab, 20, 512, 0, 0, len(about) - 1)
     return {'DATA1.HDR': hdr, 'DATA1.CAB': bytes(cab)}
+
+
+def cabinets(files, version=5, piece=32768, lengths=True, split=0, scramble=False, header=True):
+    """The other ways there are: version 6, several cabinets of no more than
+    "split" bytes, blocks that end with a mark and have no length, the cipher,
+    and data1.cab with the list in it. (unshield reads them.)"""
+    dirs = []
+    packed = []
+    for path, data in files.items():
+        d = path.rpartition('\\')[0]
+        if d not in dirs:
+            dirs.append(d)
+        stored, at = b'', 0
+        while at < len(data):
+            size = piece
+            z = zlib.compressobj(9, zlib.DEFLATED, -15)
+            part = z.compress(data[at:at + size])
+            part += z.flush() if lengths else z.flush(zlib.Z_SYNC_FLUSH)
+            stored += (struct.pack('<H', len(part)) if lengths else b'') + part
+            at += size
+        if scramble:
+            out = bytearray(len(stored))
+            for i, c in enumerate(stored):
+                c = (c + i % 0x47) & 255
+                out[i] = ((c << 2 | c >> 6) & 255) ^ 0xd5
+            stored = bytes(out)
+        packed.append((path, data, stored))
+    # which bytes are in which cabinet
+    head = 20 + (40 if version == 5 else 64)
+    volumes = [[]]
+    room = split or 1 << 40
+    where = []
+    used = head
+    for i, (path, data, stored) in enumerate(packed):
+        at, first = 0, True
+        while at < len(stored):
+            if used + 16 >= room:
+                volumes.append([])
+                used = head
+            n = min(len(stored) - at, room - used)
+            volumes[-1].append((i, used, stored[at:at + n]))
+            if first:
+                where.append((len(volumes), used))
+                first = False
+            used += n
+            at += n
+    count = len(packed)
+    # the list
+    table = 4 * (len(dirs) + (count if version == 5 else 0))
+    strings, offsets = b'', {}
+    records = 0x3a * count if version == 5 else 0x57 * count
+    for s in dirs + [p[0].rpartition('\\')[2] for p in packed]:
+        if s not in offsets:
+            offsets[s] = table + records + len(strings)
+            strings += s.encode() + b'\0'
+    body = b''.join(struct.pack('<I', offsets[d]) for d in dirs)
+    if version == 5:
+        body += b''.join(struct.pack('<I', table + 0x3a * i) for i in range(count))
+    for i, (path, data, stored) in enumerate(packed):
+        d, _, name = path.rpartition('\\')
+        pieces = [v for v in range(len(volumes)) if any(p[0] == i for p in volumes[v])]
+        flags = 4 | (1 if len(pieces) > 1 and version > 5 else 0) | (2 if scramble else 0)
+        if version == 5:
+            body += (struct.pack('<IHHHII', offsets[name], dirs.index(d), 0, flags, len(data), len(stored))
+                     + bytes(20) + struct.pack('<I', where[i][1]) + hashlib.md5(data).digest())
+        else:
+            body += (struct.pack('<HQQQ', flags, len(data), len(stored), where[i][1])
+                     + hashlib.md5(data).digest() + bytes(16)
+                     + struct.pack('<IH', offsets[name], dirs.index(d)) + bytes(12)
+                     + struct.pack('<IIBH', 0, 0, 0, where[i][0]))
+    body += strings
+    descriptor = bytearray(0x276)
+    struct.pack_into('<I', descriptor, 0x0c, 0x276)
+    struct.pack_into('<II', descriptor, 0x14, len(body), len(body))       # (without the group)
+    struct.pack_into('<I', descriptor, 0x1c, len(dirs))
+    struct.pack_into('<II', descriptor, 0x28, count, table)
+    # (a group with all of the files: unshield, which these were held against,
+    # goes by those)
+    group = 0x276 + len(body)
+    struct.pack_into('<I', descriptor, 0x3e, group)
+    skip = 0x48 if version == 5 else 0x12
+    body += struct.pack('<III', group + 24 + skip, group + 12, 0)
+    body += struct.pack('<I', group + 24 + skip) + bytes(skip) + struct.pack('<II', 0, count - 1) + b'All\0'
+    descriptor = bytes(descriptor) + body
+    number = 0x01005000 if version == 5 else 0x01006000
+    hdr = struct.pack('<IIIII', 0x28635349, number, 0, 512, len(descriptor)) + bytes(492) + descriptor
+    out = {}
+    if header:
+        out['data1.hdr'] = hdr
+    for v, parts in enumerate(volumes):
+        def of(k):
+            i, at, data = parts[k]
+            whole = packed[i]
+            return at, len(whole[1]) if len(data) == len(whole[2]) else 0, len(data)
+        first, last = of(0), of(-1)
+        if version == 5:
+            vol = struct.pack('<10I', head, 0, parts[0][0], parts[-1][0], *first, *last)
+        else:
+            vol = struct.pack('<IIII6Q', head, 0, parts[0][0], parts[-1][0], *first, *last)
+        cab = struct.pack('<IIIII', 0x28635349, number, 0, 0, 0) + vol
+        cab += b''.join(p[2] for p in parts)
+        if not header:          # (its list is in it, behind the files here)
+            assert len(volumes) == 1
+            cab = struct.pack('<IIIII', 0x28635349, number, 0, len(cab), len(descriptor)) + cab[20:] + descriptor
+        out['data%d.cab' % (v + 1)] = cab
+    return out
 
 
 def rar(files, parts=None):
@@ -316,6 +423,16 @@ def made_up(out):
     out.image('cab.cue', 'sof', 'base/pak0.pak')
     out.put('cab64.iso', iso({'SETUP/' + n: d for n, d in cabinet(sof, 32768).items()}))
     out.image('cab64.iso', 'sof', 'base/pak0.pak')
+
+    # (the last file is in several cabinets as well)
+    backslash = {n.replace('/', '\\'): d for n, d in sof.items()}
+    turned = dict(reversed(list(backslash.items())))
+    for name, how in (('split', {'split': 300000}), ('last', {'split': 300000, 'files': turned}),
+                      ('marked', {'lengths': False}), ('alone', {'header': False}), ('six', {'version': 6}),
+                      ('sixsplit', {'version': 6, 'split': 300000, 'scramble': True})):
+        how = {'files': backslash, **how}
+        out.put('cab%s.iso' % name, iso({'SETUP/' + n.upper(): d for n, d in cabinets(**how).items()}))
+        out.image('cab%s.iso' % name, 'sof', 'base/pak0.pak')
 
     # Archives: of a game's directory, and of a disc
     there = {'Some Game/' + n: d for n, d in heretic.items()}

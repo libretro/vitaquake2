@@ -42,7 +42,8 @@ unpacked to the disk:
 
 - **CD images**: `.cue` or `.ccd` with its image, or an `.iso`, `.img` or
   `.bin`. The game may lie on the disc in the open, as Quake II's does, or be
-  in its setup program's cabinet, as Soldier of Fortune's is (InstallShield 5).
+  in its setup program's cabinets, as Soldier of Fortune's is (InstallShield 5
+  to 16).
   With a `.cue` the disc's audio tracks are the music.
 - **Archives**: a `.zip`, `.7z` or `.rar` of the game's directory or of such
   an image. A RAR 5 may be in volumes (`part1.rar` is loaded). What is in a
