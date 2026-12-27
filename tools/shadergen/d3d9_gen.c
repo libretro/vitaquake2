@@ -121,7 +121,9 @@ static unsigned model(void)
    def(C_255, 255.0f, 0.5f, 0.25f, 4.0f);
    def(C_STEP, 0.0f, 1.0f, 2.0f, 3.0f);
    def(C_WARP, 1.0f / 255.0f, 0.0f, 0.0f, 0.0f);
-   dcl(USE_TEXCOORD, 0, R_INPUT, 0, 0x3);
+   /* (shader model 2 has an input declared whole: Windows makes no shader
+    * of one that is not, and the frame was drawn by the fixed function) */
+   dcl(USE_TEXCOORD, 0, R_INPUT, 0, 0xf);
    /* (the poses' bytes are read as a colour's, which every device can: the
     * first is blue) */
    dcl(USE_POSITION, 0, R_INPUT, 1, 0xf);
@@ -172,8 +174,8 @@ static unsigned warp(void)
    def(C_255, 255.0f, 0.5f, 0.25f, 4.0f);
    def(C_STEP, 0.0f, 1.0f, 2.0f, 3.0f);
    def(C_WARP, 1.0f / 255.0f, 5.09295818f, 1.0f / 256.0f, 256.0f);
-   dcl(USE_POSITION, 0, R_INPUT, 0, 0x7);
-   dcl(USE_TEXCOORD, 0, R_INPUT, 1, 0x3);
+   dcl(USE_POSITION, 0, R_INPUT, 0, 0xf);
+   dcl(USE_TEXCOORD, 0, R_INPUT, 1, 0xf);
    op1(OP_MOV, R_TEMP, 0, 0x7, R_INPUT, 0, XYZW);
    op1(OP_MOV, R_TEMP, 0, 0x8, R_CONST, C_STEP, ALL(1));
    clip(R_RASTER);
