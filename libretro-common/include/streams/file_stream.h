@@ -128,6 +128,11 @@ RFILE* filestream_open(const char *path, unsigned mode, unsigned hints);
 RFILE *filestream_open_read_or_consume(const char *path,
       bool (*consume)(RFILE *file, void *ud), void *ud);
 
+/* Same contract with optional built-in handle storage. Start *spare at
+ * NULL and free it when done. No file stays open in the spare. */
+RFILE *filestream_open_read_cached(const char *path,
+      bool (*consume)(RFILE *file, void *ud), void *ud, void **spare);
+
 /**
  * Sets the current position of the file stream.
  * Use this to read specific sections of a file.
@@ -709,7 +714,8 @@ void filestream_set_prefetch_cb(filestream_prefetch_cb_t cb);
  * that take this path are the ones without memory mapping, which are
  * the same ones with those stacks.
  */
-#define FILESTREAM_MATCHES_BUF_WINDOW 1024
+/* Two windows share the 2 KiB comparison frame with its bookkeeping. */
+#define FILESTREAM_MATCHES_BUF_WINDOW 896
 
 /**
  * Does the file at \c path hold exactly \c len bytes equal to
