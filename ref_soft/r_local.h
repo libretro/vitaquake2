@@ -579,6 +579,8 @@ extern  float   xscaleinv, yscaleinv;
 extern  float   xscaleshrink, yscaleshrink;
 
 void SWR_DrawQuads (void);
+void SWR_DrawGhoulShadows (void);
+void SWR_AddTriangle (const image_t *image, float at[3][3], float uv[3][2], const float *light, const float *color, qboolean twosided);
 extern void TransformVector (vec3_t in, vec3_t out);
 extern void SetUpForLineScan(fixed8_t startvertu, fixed8_t startvertv,
 	fixed8_t endvertu, fixed8_t endvertv);
@@ -762,6 +764,8 @@ extern  model_t         *r_refsoft_worldmodel;
 void R_PrintAliasStats (void);
 void R_AnimateLight (void);
 void SWR_LightPoint (vec3_t p, vec3_t color);
+void SWR_InitGhouls (void);
+void SWR_LoadColors (qboolean keep);
 void SWR_SetupFrame (void);
 void R_cshift_f (void);
 void R_EmitEdge (mvertex_t *pv0, mvertex_t *pv1);

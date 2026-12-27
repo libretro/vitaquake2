@@ -38,6 +38,9 @@ typedef struct
 	float		opacity;
 	const byte	*images;			/* a texture of its list for every frame, or NULL */
 	int			image;				/* ...the one for all */
+	char		shine[GHOUL_NAME];	/* what of it shines, "": all of it */
+	float		gloss;				/* how narrow what shines is, 0: none does */
+	float		shinecolor[3];		/* and how much */
 } ghoulmat_t;
 
 /* a place on the model (a bolt), or a mesh, which is one too */

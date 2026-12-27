@@ -1223,6 +1223,8 @@ void	GL_ShutdownImages (void)
 		qglDeleteTextures (1, (uint32_t*)&image->texnum);
 		memset (image, 0, sizeof(*image));
 	}
+	i = TEXNUM_SHADOWS;
+	qglDeleteTextures (1, (uint32_t*)&i);
 }
 
 void GL_ReloadPic (byte *pic, int bits, image_t *image)
@@ -1364,6 +1366,7 @@ void restore_textures()
 	
 	if (refgl_draw_chars && refgl_draw_chars != r_notexture)
 		GL_ReuploadImage(refgl_draw_chars);
+	GL_ShadowTexture ();
 }
 
 /*

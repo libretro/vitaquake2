@@ -357,6 +357,7 @@ qboolean SWR_Init( void *hInstance, void *wndProc )
 	r_aliasuvscale = 1.0;
 
 	SWR_Register ();
+	SWR_InitGhouls ();
 	SWimp_Init( hInstance, wndProc );
 
 	// create the window
@@ -1033,6 +1034,8 @@ static void SWR_RenderFrame (refdef_t *fd)
 	R_EdgeDrawing ();
 
 	SWR_DrawEntitiesOnList ();
+
+	SWR_DrawGhoulShadows ();
 
 	SWR_DrawParticles ();
 

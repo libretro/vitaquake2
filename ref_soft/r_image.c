@@ -347,6 +347,14 @@ byte R_ColorFor (const byte *rgb)
 	return R_NearestColor (rgb);
 }
 
+static qboolean	keep_colors;
+
+/* the pictures that are loaded from now on keep their own colors too */
+void SWR_LoadColors (qboolean keep)
+{
+	keep_colors = keep;
+}
+
 /*
 ================
 R_LoadM32
@@ -409,7 +417,7 @@ static image_t *R_LoadM32 (char *name, imagetype_t type)
 		free (pic8);
 		/* (a quad's is drawn in its own colours, and as much there as its
 		 * alpha says) */
-		if (name[0] == '+' || name[0] == '-')
+		if (keep_colors || name[0] == '+' || name[0] == '-')
 		{
 			image->rgb = (unsigned *)pic;
 			return image;

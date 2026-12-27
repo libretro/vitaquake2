@@ -98,6 +98,7 @@ qboolean R_GhoulOpen (rghoul_t *r, const char *name)
 	if (!GhoulKit_Open (&r->kit, name))
 		return false;
 	r->police = strstr (name, "/car_american/") != NULL;
+	r->casts = r->kit.person || strstr (r->kit.pieces[0].g->name, "/enemy/");
 	VectorSet (r->mins, 99999, 99999, 99999);
 	VectorSet (r->maxs, -99999, -99999, -99999);
 	for (i=0 ; i<r->kit.numpieces ; i++)
@@ -110,6 +111,7 @@ qboolean R_GhoulOpen (rghoul_t *r, const char *name)
 		r->firstmat[i] = m;
 		for (j=0 ; j<g->nummats && m<RGHOUL_MATERIALS ; j++, m++)
 		{
+			r->shine[m] = -1;
 			r->first[m] = r->numimages;
 			texture = g->mats[j].texture;
 			for (k=0 ; k<r->kit.numskins ; k++)
@@ -125,7 +127,17 @@ qboolean R_GhoulOpen (rghoul_t *r, const char *name)
 			if (!r->count[m] && texture[0])
 				r->count[m] = R_GhoulList (dir, texture, r->names + r->numimages, RGHOUL_IMAGES - r->numimages);
 			for (k=0 ; k<r->count[m] ; k++)
+			{
+				r->added[r->numimages] = g->mats[j].additive;
 				r->solid[r->numimages++] = !g->mats[j].alpha;
+			}
+			if (g->mats[j].gloss && g->mats[j].shine[0] && r->numimages < RGHOUL_IMAGES
+				&& R_GhoulList (dir, g->mats[j].shine, r->names + r->numimages, 1))
+			{
+				r->shine[m] = r->numimages;
+				r->added[r->numimages] = true;
+				r->solid[r->numimages++] = true;
+			}
 		}
 
 		GhoulKit_AddBox (&r->kit, i, r->mins, r->maxs);
@@ -135,6 +147,10 @@ qboolean R_GhoulOpen (rghoul_t *r, const char *name)
 		for (j=0 ; j<i ; j++)
 			if (r->solid[i] != r->solid[j] && !strcmp (r->names[i], r->names[j]))
 				r->solid[i] = r->solid[j] = false;
+	for (i=0 ; i<r->numimages ; i++)
+		for (j=0 ; j<i ; j++)
+			if (r->added[i] != r->added[j] && !strcmp (r->names[i], r->names[j]))
+				r->added[i] = r->added[j] = true;
 	return true;
 }
 
@@ -171,6 +187,12 @@ struct image_s *R_GhoulImage (const rghoul_t *r, int piece, int mesh, int materi
 		for (i=r->count[material]-1 ; i>0 && !r->images[r->first[material] + i] ; i--)
 			;
 	return r->images[r->first[material] + i];
+}
+
+struct image_s *R_GhoulShineImage (const rghoul_t *r, int piece, int material)
+{
+	material += r->firstmat[piece];
+	return material < RGHOUL_MATERIALS && r->shine[material] >= 0 ? r->images[r->shine[material]] : NULL;
 }
 
 /* as many times its size (0: once) */
@@ -463,4 +485,244 @@ const float *R_GhoulShade (int corner)
 			to[j] += shade_lamps[i].color[j]*k;
 	}
 	return to;
+}
+
+qboolean R_GhoulShine (const ghoulmat_t *m, int corner, const float *viewer, float *out)
+{
+	const float	*n = r_ghoulnormal[corner];
+	float		d[3], v[3] = { 0, 0, 0 }, q, k, len = 0, facing = 0, along;
+	int			i, j;
+
+	VectorSet (out, 0, 0, 0);
+	for (i=0 ; i<shade_count ; i++)
+	{
+		for (j=0 ; j<3 ; j++)
+			d[j] = shade_lamps[i].at[j] - r_ghoulxyz[corner][j] - shade_move[j];
+		along = DotProduct (n, d);
+		q = DotProduct (d, d);
+		if (along <= 0 || q < 1 || q >= shade_lamps[i].reach)
+			continue;
+		if (!len)
+		{
+			for (j=0 ; j<3 ; j++)
+				v[j] = viewer[j] - r_ghoulxyz[corner][j] - shade_move[j];
+			len = (float)sqrt (DotProduct (v, v)) + 0.001f;
+			facing = DotProduct (n, v);
+		}
+		/* (how near the lamp is to where what is seen in it would be) */
+		k = (2*facing*along - DotProduct (v, d)) / (len*(float)sqrt (q));
+		if (k <= 0)
+			continue;
+		k = (float)pow (k > 1 ? 1 : k, m->gloss);
+		q = 4*(shade_lamps[i].reach - q)/shade_lamps[i].reach;
+		k *= q > 1 ? 1 : q;
+		for (j=0 ; j<3 ; j++)
+			out[j] += shade_lamps[i].color[j]*m->shinecolor[j]*k;
+	}
+	return out[0] + out[1] + out[2] > 0.004f;
+}
+
+/*
+==============================================================================
+
+SHADOWS
+
+==============================================================================
+*/
+
+#define SHADOW_POINTS	8192
+#define SHADOW_INDEXES	(3*8192)
+#define SHADOW_REACH	500			/* how high over the floor there still is one */
+#define SHADOW_LEAN		0.4f		/* how far it goes from under it at most, to its height */
+#define SHADOW_EDGE		4			/* what is left free around it, for the blur */
+
+rshadow_t			r_shadows[RSHADOWS];
+int					r_numshadows;
+
+static float		shadow_at[SHADOW_POINTS][2];
+static unsigned short	shadow_index[SHADOW_INDEXES];
+static int			shadow_points, shadow_indexes;
+static float		shadow_to[2][4], shadow_origin[3], shadow_height;
+
+void R_ShadowsClear (void)
+{
+	r_numshadows = 0;
+}
+
+qboolean R_ShadowBegin (const rghoul_t *r, const float *origin, vec3_t axis[3], float alpha)
+{
+	vec3_t	start, end;
+	trace_t	under;
+	float	d[3], to[3], q, k, lean, height;
+	int		i, j;
+
+	if (!r->casts || r_numshadows == RSHADOWS || alpha < 0.1f)
+		return false;
+	VectorCopy (origin, start);
+	VectorCopy (origin, end);
+	end[2] -= SHADOW_REACH;
+	under = CM_BoxTrace (start, end, vec3_origin, vec3_origin, 0, CONTENTS_SOLID);
+	if (under.startsolid || under.fraction == 1)
+		return false;
+	height = SHADOW_REACH*under.fraction;
+	/* (away from all of its lamps, the more so the nearer they are: which
+	 * they are changes as it walks, and its shadow must not jump) */
+	VectorSet (to, 0, 0, 0.5f);
+	for (i=0 ; i<shade_count ; i++)
+	{
+		for (j=0 ; j<3 ; j++)
+			d[j] = shade_lamps[i].at[0]*axis[0][j] - shade_lamps[i].at[1]*axis[1][j] + shade_lamps[i].at[2]*axis[2][j];
+		q = DotProduct (d, d);
+		if (d[2] <= 0 || q < 1 || q >= shade_lamps[i].reach)
+			continue;
+		k = (shade_lamps[i].reach - q)/(shade_lamps[i].reach*(float)sqrt (q));
+		VectorMA (to, k, d, to);
+	}
+	to[0] /= to[2];
+	to[1] /= to[2];
+	lean = (float)sqrt (to[0]*to[0] + to[1]*to[1]);
+	if (lean > SHADOW_LEAN)
+	{
+		to[0] *= SHADOW_LEAN/lean;
+		to[1] *= SHADOW_LEAN/lean;
+	}
+	for (i=0 ; i<2 ; i++)
+	{
+		for (j=0 ; j<3 ; j++)
+			shadow_to[i][j] = (axis[j][i] - to[i]*axis[j][2]) * (j == 1 ? -1 : 1);
+		shadow_to[i][3] = -to[i]*height;
+	}
+	VectorCopy (origin, shadow_origin);
+	shadow_origin[2] = origin[2] - height;
+	shadow_height = height/SHADOW_REACH;
+	shadow_points = shadow_indexes = 0;
+	/* (three layers of a third of it) */
+	k = 1 - 0.25f*(1 - shadow_height)*alpha*alpha;
+	r_shadows[r_numshadows].alpha = 1 - k*k*k;
+	return true;
+}
+
+void R_ShadowPiece (const rghoul_t *r, int piece, int frame, int skin, const float *move)
+{
+	const ghoul_t	*g = r->kit.pieces[piece].g;
+	const float		*p;
+	int				i, j;
+
+	if (shadow_points + g->numcorners > SHADOW_POINTS)
+		return;
+	for (i=0 ; i<g->numcorners ; i++)
+	{
+		p = r_ghoulxyz[i];
+		for (j=0 ; j<2 ; j++)
+			shadow_at[shadow_points + i][j] = shadow_to[j][3] + shadow_to[j][0]*(p[0] + move[0])
+				+ shadow_to[j][1]*(p[1] + move[1]) + shadow_to[j][2]*(p[2] + move[2]);
+	}
+	for (i=0 ; i<g->numsurfs ; i++)
+	{
+		const ghoulsurf_t	*s = &g->surfs[i];
+
+		if (g->mats[s->material].additive || g->mats[s->material].opacity < 0.5f
+			|| shadow_indexes + s->numindexes > SHADOW_INDEXES || !R_GhoulSeen (r, piece, s->mesh, frame, skin))
+			continue;
+		for (j=0 ; j<s->numindexes ; j++)
+			shadow_index[shadow_indexes++] = (unsigned short)(shadow_points + g->indexes[s->firstindex + j]);
+	}
+	shadow_points += g->numcorners;
+}
+
+/* a triangle, and its corners however small it is */
+static void R_ShadowTriangle (byte *mask, float at[3][2])
+{
+	float	area = (at[1][0] - at[0][0])*(at[2][1] - at[0][1]) - (at[2][0] - at[0][0])*(at[1][1] - at[0][1]);
+	float	low[2], high[2], a, b;
+	int		i, x, y;
+
+	for (i=0 ; i<2 ; i++)
+	{
+		low[i] = at[0][i] < at[1][i] ? at[0][i] : at[1][i];
+		low[i] = at[2][i] < low[i] ? at[2][i] : low[i];
+		high[i] = at[0][i] > at[1][i] ? at[0][i] : at[1][i];
+		high[i] = at[2][i] > high[i] ? at[2][i] : high[i];
+	}
+	for (i=0 ; i<3 ; i++)
+		mask[(int)at[i][1]*RSHADOW_SIZE + (int)at[i][0]] = 255;
+	if (area > -0.01f && area < 0.01f)
+		return;
+	area = 1/area;
+	for (y=(int)low[1] ; y<=(int)high[1] ; y++)
+	{
+		for (x=(int)low[0] ; x<=(int)high[0] ; x++)
+		{
+			a = ((x + 0.5f - at[0][0])*(at[2][1] - at[0][1]) - (at[2][0] - at[0][0])*(y + 0.5f - at[0][1]))*area;
+			b = ((at[1][0] - at[0][0])*(y + 0.5f - at[0][1]) - (x + 0.5f - at[0][0])*(at[1][1] - at[0][1]))*area;
+			if (a >= 0 && b >= 0 && a + b <= 1)
+				mask[y*RSHADOW_SIZE + x] = 255;
+		}
+	}
+}
+
+/* each is a third of itself and the two beside it, along and then across */
+static void R_ShadowBlur (byte *mask)
+{
+	int		pass, i, j, step, before, now;
+	byte	*p;
+
+	for (pass=0 ; pass<2 ; pass++)
+	{
+		step = pass ? RSHADOW_SIZE : 1;
+		for (i=0 ; i<RSHADOW_SIZE ; i++)
+		{
+			p = mask + (pass ? i : i*RSHADOW_SIZE);
+			before = 0;
+			for (j=1 ; j<RSHADOW_SIZE-1 ; j++)
+			{
+				p += step;
+				now = *p;
+				*p = (byte)((before + now + p[step])*85 >> 8);
+				before = now;
+			}
+		}
+	}
+}
+
+void R_ShadowEnd (void)
+{
+	rshadow_t	*s = &r_shadows[r_numshadows];
+	float		low[2] = { 1e9f, 1e9f }, high[2] = { -1e9f, -1e9f }, at[3][2], half, scale;
+	int			i, j, k;
+
+	if (shadow_indexes < 3)
+		return;
+	for (i=0 ; i<shadow_indexes ; i++)
+	{
+		for (j=0 ; j<2 ; j++)
+		{
+			half = shadow_at[shadow_index[i]][j];
+			low[j] = half < low[j] ? half : low[j];
+			high[j] = half > high[j] ? half : high[j];
+		}
+	}
+	half = high[0] - low[0] > high[1] - low[1] ? high[0] - low[0] : high[1] - low[1];
+	if (!(half > 1 && half < 2000))
+		return;
+	scale = (RSHADOW_SIZE - 2*SHADOW_EDGE - 0.1f)/half;
+	half = RSHADOW_SIZE/2/scale;
+	memset (s->mask, 0, sizeof(s->mask));
+	for (i=0 ; i<shadow_indexes ; i+=3)
+	{
+		for (j=0 ; j<3 ; j++)
+			for (k=0 ; k<2 ; k++)
+				at[j][k] = RSHADOW_SIZE/2 + (shadow_at[shadow_index[i + j]][k] - (low[k] + high[k])/2)*scale;
+		R_ShadowTriangle (s->mask, at);
+	}
+	/* (softer the higher it is) */
+	for (i=0 ; i<2 + (shadow_height > 0.15f) + (shadow_height > 0.3f) ; i++)
+		R_ShadowBlur (s->mask);
+	for (i=0 ; i<4 ; i++)
+	{
+		s->xyz[i][0] = shadow_origin[0] + (low[0] + high[0])/2 + (i >= 2 ? half : -half);
+		s->xyz[i][1] = shadow_origin[1] + (low[1] + high[1])/2 + (i == 1 || i == 2 ? half : -half);
+		s->xyz[i][2] = shadow_origin[2] + 0.4f;
+	}
+	r_numshadows++;
 }

@@ -89,6 +89,7 @@ typedef struct image_s
 } image_t;
 
 #define	TEXNUM_LIGHTMAPS	1024
+#define	TEXNUM_SHADOWS		1152
 #define	TEXNUM_IMAGES		1153
 
 #define		MAX_GLTEXTURES	1024
@@ -273,6 +274,9 @@ void R_DrawWorld (void);
 void R_RenderDlights (void);
 void R_DrawAlphaSurfaces (void);
 void R_InitParticleTexture (void);
+void GL_InitGhouls (void);
+void GL_ShadowTexture (void);
+void GL_DrawGhoulShadows (void);
 void Draw_InitLocal (void);
 void GL_SubdivideSurface (msurface_t *fa);
 qboolean R_CullBox (vec3_t mins, vec3_t maxs);

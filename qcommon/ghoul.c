@@ -518,6 +518,7 @@ static qboolean Ghoul_Parse (ghoul_t *g, int len)
 	{
 		ghoulmat_t	*m = &g->mats[i];
 		const byte	*p;
+		float		gloss, level;
 
 		rd_string (&r, m->name, sizeof(m->name));
 		m->twosided = rd_byte (&r) == 1;
@@ -538,7 +539,11 @@ static qboolean Ghoul_Parse (ghoul_t *g, int len)
 				m->environment = rd_byte (&r) == 1;
 			}
 			else
+			{
+				if (n == 1)
+					strcpy (m->shine, name);
 				rd_byte (&r);
+			}
 			rd_skip (&r, 2);
 			p = rd_track (&r, 1, &animated);
 			if (!j && p)
@@ -553,10 +558,17 @@ static qboolean Ghoul_Parse (ghoul_t *g, int len)
 		if (p)
 			for (j=0 ; j<3 ; j++)
 				m->color[j] = p_float (p + j*4);
-		rd_track (&r, 12, &animated);
-		rd_ftrack (&r);
-		rd_ftrack (&r);
+		p = rd_track (&r, 12, &animated);
+		gloss = rd_ftrack (&r);
+		level = rd_ftrack (&r);
 		m->glow = rd_ftrack (&r);
+		if (p && gloss > 0 && level >= 0.051f && m->glow < 0.99f)
+		{
+			m->gloss = (float)pow (2, 10*(gloss > 1 ? 1 : gloss));
+			/* (what a picture says of it has its own colours) */
+			for (j=0 ; j<3 ; j++)
+				m->shinecolor[j] = level*(m->shine[0] ? 1 : p_float (p + j*4));
+		}
 		m->opacity = rd_ftrack (&r);
 	}
 

@@ -24,9 +24,9 @@ typedef struct
 	unsigned		width, height;			/* coordinates from main game */
 } viddef_t;
 
-#define RF_NOSHADOW 8192 /* don't draw a shadow */
 
 #include "gl_local.h"
+#include "../ref_common/r_image_common.h"
 #include "../ref_common/r_ghoul.h"
 
 /*
@@ -490,6 +490,156 @@ A piece of a Soldier of Fortune model between two frames: each mesh that
 is there in this one, in each of the pictures it wears.
 =================
 */
+static cvar_t	*ghl_shadows, *ghl_specular;
+static qboolean	shadow_texture;
+static int		ghoul_casts;	/* the one that is drawn: 1, or -1: it does not, or 0 */
+
+/* what the game's own pages set */
+void GL_InitGhouls (void)
+{
+	int		keep = r_look == LOOK_SOF ? CVAR_ARCHIVE : 0;
+
+	ghl_shadows = ri.Cvar_Get ("ghl_shadows", "2", keep);
+	ghl_specular = ri.Cvar_Get ("ghl_specular", "1", keep);
+	R_ShadowsClear ();
+	GL_ShadowTexture ();
+}
+
+/* where the shadows go, a square each: again when the context was lost */
+void GL_ShadowTexture (void)
+{
+	void	*none;
+
+	shadow_texture = false;
+	if (r_look != LOOK_SOF)
+		return;
+	none = calloc (RSHADOWS*RSHADOW_SIZE*RSHADOW_SIZE, 4);
+	if (!none)
+		return;
+	GL_Bind (TEXNUM_SHADOWS);
+	qglTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+	qglTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+	qglTexImage2D (GL_TEXTURE_2D, 0, gl_tex_alpha_format, 4*RSHADOW_SIZE, RSHADOWS/4*RSHADOW_SIZE, 0,
+		GL_RGBA, GL_UNSIGNED_BYTE, none);
+	free (none);
+	shadow_texture = true;
+}
+
+/* what of a surface shines, over it as it was drawn */
+static void GL_DrawGhoulShine (const ghoul_t *g, const ghoulsurf_t *s, image_t *image, const float *viewer, const float *move)
+{
+	const ghoulmat_t		*m = &g->mats[s->material];
+	const unsigned short	*index = g->indexes + s->firstindex;
+	int						n, i, j, count;
+
+	if (image)
+		GL_Bind (image->texnum);
+	else
+		qglDisableClientState (GL_TEXTURE_COORD_ARRAY);
+	qglEnable (GL_BLEND);
+	qglBlendFunc (GL_ONE, GL_ONE);
+	qglDepthMask (GL_FALSE);
+	for (n=s->numindexes ; n>0 ; )
+	{
+		float	*pos = gVertexBuffer, *color = gColorBuffer, *tex = gTexCoordBuffer;
+
+		for (count=0 ; n>0 && count<4095 ; n-=3, index+=3)
+		{
+			vec3_t		light[3];
+			qboolean	any = false;
+
+			for (i=0 ; i<3 ; i++)
+				any |= R_GhoulShine (m, index[i], viewer, light[i]);
+			if (!any)
+				continue;
+			for (i=0 ; i<3 ; i++)
+			{
+				for (j=0 ; j<3 ; j++)
+				{
+					*gVertexBuffer++ = r_ghoulxyz[index[i]][j] + move[j];
+					*gColorBuffer++ = light[i][j];
+				}
+				*gColorBuffer++ = 1;
+				if (image)
+				{
+					Ghoul_CornerUV (g, index[i], gTexCoordBuffer);
+					gTexCoordBuffer += 2;
+				}
+			}
+			count += 3;
+		}
+		if (!count)
+			break;
+		glVertexAttribPointerMapped (0, pos);
+		if (image)
+			glVertexAttribPointerMapped (1, tex);
+		glVertexAttribPointerMapped (2, color);
+		GL_DrawPolygon (GL_TRIANGLES, count);
+	}
+	qglBlendFunc (GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+	if (!(currententity->flags & RF_TRANSLUCENT))
+	{
+		qglDepthMask (GL_TRUE);
+		qglDisable (GL_BLEND);
+	}
+	if (!image)
+		qglEnableClientState (GL_TEXTURE_COORD_ARRAY);
+}
+
+/* the shadows of all that were drawn */
+void GL_DrawGhoulShadows (void)
+{
+	static unsigned		pixels[RSHADOW_SIZE*RSHADOW_SIZE];
+	static const byte	corner[6] = { 0, 1, 2, 0, 2, 3 };
+	float				*pos = gVertexBuffer, *color = gColorBuffer, *tex = gTexCoordBuffer;
+	int					i, j;
+
+	if (!r_numshadows)
+		return;
+	GL_Bind (TEXNUM_SHADOWS);
+	for (i=0 ; i<r_numshadows ; i++)
+	{
+		const rshadow_t	*s = &r_shadows[i];
+		int				x = i%4, y = i/4;
+
+		for (j=0 ; j<RSHADOW_SIZE*RSHADOW_SIZE ; j++)
+			((byte *)&pixels[j])[3] = s->mask[j];
+		qglTexSubImage2D (GL_TEXTURE_2D, 0, x*RSHADOW_SIZE, y*RSHADOW_SIZE, RSHADOW_SIZE, RSHADOW_SIZE,
+			GL_RGBA, GL_UNSIGNED_BYTE, pixels);
+		for (j=0 ; j<6 ; j++)
+		{
+			int		c = corner[j];
+
+			*gVertexBuffer++ = s->xyz[c][0];
+			*gVertexBuffer++ = s->xyz[c][1];
+			*gVertexBuffer++ = s->xyz[c][2];
+			*gTexCoordBuffer++ = (x + (c >= 2))*0.25f;
+			*gTexCoordBuffer++ = (y + (c == 1 || c == 2))*0.25f;
+			*gColorBuffer++ = 0;
+			*gColorBuffer++ = 0;
+			*gColorBuffer++ = 0;
+			*gColorBuffer++ = s->alpha;
+		}
+	}
+	qglDepthMask (GL_FALSE);
+	qglEnable (GL_BLEND);
+	qglDisable (GL_ALPHA_TEST);
+	qglDisable (GL_CULL_FACE);
+	GL_TexEnv (GL_MODULATE);
+	qglEnableClientState (GL_COLOR_ARRAY);
+	glVertexAttribPointerMapped (0, pos);
+	glVertexAttribPointerMapped (1, tex);
+	glVertexAttribPointerMapped (2, color);
+	GL_DrawPolygon (GL_TRIANGLES, r_numshadows*6);
+	qglDisableClientState (GL_COLOR_ARRAY);
+	qglEnable (GL_CULL_FACE);
+	qglDisable (GL_BLEND);
+	qglColor4f (1, 1, 1, 1);
+	qglDepthMask (GL_TRUE);
+	GL_TexEnv (GL_REPLACE);
+	R_ShadowsClear ();
+}
+
 static void GL_DrawGhoul (const rghoul_t *r, int piece, float backlerp)
 {
 	static const vec3_t	one = { 1, 1, 1 };
@@ -517,6 +667,13 @@ static void GL_DrawGhoul (const rghoul_t *r, int piece, float backlerp)
 	if (!over)
 		R_GhoulLight (r, piece, r_worldmodel ? r_worldmodel->lamps : NULL, !r_worldmodel || bright ? 0 : r_worldmodel->numlamps,
 			currententity->origin, vectors, move, shadelight);
+	if (!ghoul_casts && !over && r_worldmodel && shadow_texture && ghl_shadows->value > 0 && !(currententity->flags & (RF_WEAPONMODEL | RF_NOSHADOW))
+		&& R_ShadowBegin (r, currententity->origin, vectors, alpha))
+		ghoul_casts = 1;
+	if (!ghoul_casts)
+		ghoul_casts = -1;
+	if (ghoul_casts > 0)
+		R_ShadowPiece (r, piece, frame, currententity->skinnum, move);
 
 	qglEnableClientState (GL_COLOR_ARRAY);
 	for (i=0 ; i<g->numsurfs ; i++)
@@ -611,6 +768,11 @@ static void GL_DrawGhoul (const rghoul_t *r, int piece, float backlerp)
 			qglDisable (GL_BLEND);
 		if (!image)
 			qglEnableClientState (GL_TEXTURE_COORD_ARRAY);
+		if (m->gloss && !over && !bright && ghl_specular->value > 0)
+		{
+			GL_DrawGhoulShine (g, s, R_GhoulShineImage (r, piece, s->material), viewer, move);
+			bound = -1;
+		}
 	}
 	qglDisableClientState (GL_COLOR_ARRAY);
 }
@@ -889,8 +1051,11 @@ void R_DrawAliasModel (entity_t *e)
 	{
 		const rghoul_t	*r = (rghoul_t *)currentmodel->extradata;
 
+		ghoul_casts = 0;
 		for (i=0 ; i<r->kit.numpieces ; i++)
 			GL_DrawGhoul (r, i, currententity->backlerp);
+		if (ghoul_casts > 0)
+			R_ShadowEnd ();
 		goto drawn;
 	}
 

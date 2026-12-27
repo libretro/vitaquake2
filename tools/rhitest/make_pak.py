@@ -27,7 +27,7 @@ import sys
 
 # (Soldier of Fortune's layout)
 SOF_MODES = ('sof', 'sofbare', 'sofman', 'sofpast', 'soffoe', 'sofscene', 'sofsound', 'sofeffect', 'sofequip', 'sofmission', 'sofdog', 'sofmenu', 'sofpage', 'sofhead', 'sofarm', 'sofblown', 'sofgren', 'sofbreak', 'soflamp', 'sofgun', 'sofdekker', 'sofuse', 'sofgone',
-             'soforder', 'sofkill', 'sofhostage', 'sofhostages', 'sofmonitor', 'sofbang', 'sofsides', 'sofbody')
+             'soforder', 'sofkill', 'sofhostage', 'sofhostages', 'sofmonitor', 'sofbang', 'sofsides', 'sofbody', 'sofshine')
 
 
 def pcx(width, height, pixels, palette):
@@ -723,7 +723,7 @@ def box_map(mode=''):
         entities = entities.replace(b'"origin" "-64 -100 -30"', b'"origin" "-120 -100 40"')
         entities = entities.replace(b'"classname" "misc_teleporter_dest"', b'"classname" "item_ammo_sp_pistol"')
         entities = entities.replace(b'"angle" "20"', b'"angle" "0"')
-        if mode in ('sofman', 'sofpast', 'soffoe', 'sofhead', 'sofarm', 'sofgren'):
+        if mode in ('sofman', 'sofpast', 'soffoe', 'sofhead', 'sofarm', 'sofgren', 'sofshine'):
             # (somebody before the player, whose death is told of: with his
             # back to him, or - soffoe - facing him, and he has seen him)
             entities = entities.replace(b'"classname" "misc_iraq_pottery"\n"origin" "40 30 -40"',
@@ -731,6 +731,9 @@ def box_map(mode=''):
                                             b'"angle" "180"' if mode == 'soffoe' else b'"angle" "180"\n"spawnflags" "524288"' if mode == 'sofgren' else b'"angle" "0"\n"spawnflags" "6"')
                                         + b'\n}\n{\n"classname" "trigger_relay"\n"origin" "0 0 0"\n"targetname" "said"\n"message" "The man is dead."')
             assert b'm_irq_msoldier2b' in entities
+        if mode == 'sofshine':
+            # (farther off: the lamp is behind him, and his shadow before him)
+            entities = entities.replace(b'"classname" "m_irq_msoldier2b"\n"origin" "40 0 -30"', b'"classname" "m_irq_msoldier2b"\n"origin" "84 0 -30"')
         if mode == 'sofgren':
             # (one of those who throw, across the room, where the panel was)
             entities = entities.replace(b'"classname" "func_breakable_brush"', b'"classname" "info_notnull"')
@@ -1123,12 +1126,13 @@ def sof_menus():
     return files
 
 
-def ghb(texture, size, bolts=(), sequences=(('BOX', ()),), place=(0.0, 0.0, 0.0), parts=None):
+def ghb(texture, size, bolts=(), sequences=(('BOX', ()),), place=(0.0, 0.0, 0.0), parts=None, shine=(0, 0, 0)):
     """A model of Soldier of Fortune's: a box that grows by half over the
     second half of a sequence, one frame to a chunk; with a node for each of
     the bolts. A sequence is a name and what happens in it, and when; what
     goes by STD_W in it goes 5 units a frame, by its QUAKE_ORIGIN. Its parts,
-    if it is not one box: a name, a texture and two corners of each, 0 to 1."""
+    if it is not one box: a name, a texture and two corners of each, 0 to 1. What
+    shines of it: how red it is, how narrow, and how much."""
     parts = parts or (('BOX', texture, (0, 0, 0), (1, 1, 1)),)
     def string(text):
         return struct.pack('<I', len(text)) + text.encode()
@@ -1183,7 +1187,8 @@ def ghb(texture, size, bolts=(), sequences=(('BOX', ()),), place=(0.0, 0.0, 0.0)
         a += string(name) + bytes(6) + struct.pack('<I', 2)
         a += string(picture) + string('') + bytes((1, 0, 1, 1)) + const(b'\0') + const(unit) + b'\x01'
         a += string('') + string('') + bytes(4) + const(b'\0') + const(unit) + b'\x01'
-        a += const(struct.pack('<3f', 1, 1, 1)) * 2 + b''.join(const(struct.pack('<f', v)) for v in (0, 0, 0, 1))
+        a += const(struct.pack('<3f', 1, 1, 1)) + const(struct.pack('<3f', shine[0], 0, 0))
+        a += b''.join(const(struct.pack('<f', v)) for v in (shine[1], shine[2], 0, 1))
     a += bytes(2) + box
     a += struct.pack('<II', 0x05DC159C, len(bolts))
     for name, bolt in bolts:
@@ -1399,7 +1404,7 @@ def main():
                 (40.0 + x, 30.0 + y, -40.0 + z, 0.0, 0.0, 1.0, 200.0, 1)
                 for x, y, z in ((60.0, 0.0, 0.0), (-60.0, 0.0, 0.0), (0.0, 0.0, 90.0))] + [
                 (40.0, 30.0, 0.0, 0.0, 1.0, 0.0, 200.0, 3), (40.0, 30.0, 0.0, 1.0, 0.0, 0.0, 1600.0, 0)
-            ] if mode == 'soflamp' else ())
+            ] if mode == 'soflamp' else [(120.0, 0.0, 56.0, 0.3, 0.3, 0.3, 400.0, 1)] if mode == 'sofshine' else ())
         for name in list(files):
             if name.startswith('textures/') and name.endswith('.wal'):
                 wall = files.pop(name)
@@ -1554,7 +1559,7 @@ def main():
                 bolts += [('GBOLT_CAP_CHEST_' + limb, (0.0, 0.0, 10.0)), ('GBOLT_CAP_%s_CHEST' % limb, (0.0, 0.0, 10.0))]
                 for name, colour in (('limb', (230, 200, 40)), ('stump', (255, 0, 0)), ('end', (0, 0, 255))):
                     files[man + name + '.tga'] = tga(32, 32, lambda x, y: colour)
-            files[man + 'meso.ghb'] = ghb('B', 48.0, bolts, parts=parts, sequences=(
+            files[man + 'meso.ghb'] = ghb('B', 48.0, bolts, parts=parts, shine=(1, 0.1, 1) if mode == 'sofshine' else (0, 0, 0), sequences=(
                 ('STD_ISTAND_N_MRS_2', ()), ('STD_R_N_MRS_2', ()), ('STD_A_FWD_MS_2', ()),
                 ('STD_F_FWD_M_2', ((0.0, 'fire', ''),)),
                 ('STD_L_N_MS_2', ()), ('STD_SUNHURT_BK_MRS_2', ()), ('STD_STOKNEES_2BK_N_N', ()), ('STD_WNORMAL_N_PK_A', ()), ('STD_WFAST_N_A_N', ()), ('STD_IWAVE_N_A_A', ()))

@@ -17,8 +17,11 @@ typedef struct
 	qboolean		police;	/* (a car that has a skin's parts) */
 	int				firstmat[GHOUL_PIECES], numimages;
 	short			first[RGHOUL_MATERIALS], count[RGHOUL_MATERIALS];	/* a material's */
+	short			shine[RGHOUL_MATERIALS];	/* its picture of what shines, or -1 */
+	qboolean		casts;		/* a shadow */
 	struct image_s	*images[RGHOUL_IMAGES];
 	qboolean		solid[RGHOUL_IMAGES];	/* (R_LoadSolid) */
+	qboolean		added[RGHOUL_IMAGES];	/* to what is there: its own colors are wanted */
 	char			names[RGHOUL_IMAGES][MAX_QPATH];
 } rghoul_t;
 
@@ -58,7 +61,34 @@ qboolean R_GhoulSeen (const rghoul_t *r, int piece, int mesh, int frame, int ski
 void R_GhoulLight (const rghoul_t *r, int piece, const void *lamps, int numlamps, const float *origin,
 	vec3_t axis[3], const float *move, const float *light);
 const float *R_GhoulShade (int corner);
+/* What of it shines, seen from viewer (in the model's space): a corner's is
+ * added to what is there, through the picture there is of it. */
+struct image_s *R_GhoulShineImage (const rghoul_t *r, int piece, int material);
+qboolean R_GhoulShine (const ghoulmat_t *m, int corner, const float *viewer, float *out);
 /* a level is loaded: they are others */
 void R_GhoulForgetLamps (void);
+
+/* The shadows a scene's figures throw on the floor under them: each is
+ * painted into a square as it is drawn, away from the lamps near it, and all
+ * are laid on the floor at once (RSHADOWS of them, no more). R_ShadowBegin
+ * comes after the first piece's R_GhoulLight; false: it has none. */
+#define RF_NOSHADOW		8192		/* (game/header/shared.h) an entity has none */
+#define RSHADOWS		16
+#define RSHADOW_SIZE	64
+
+typedef struct
+{
+	byte	mask[RSHADOW_SIZE*RSHADOW_SIZE];
+	float	xyz[4][3];			/* the corners (0,0), (0,1), (1,1), (1,0) */
+	float	alpha;
+} rshadow_t;
+
+extern rshadow_t	r_shadows[RSHADOWS];
+extern int			r_numshadows;
+
+void R_ShadowsClear (void);
+qboolean R_ShadowBegin (const rghoul_t *r, const float *origin, vec3_t axis[3], float alpha);
+void R_ShadowPiece (const rghoul_t *r, int piece, int frame, int skin, const float *move);
+void R_ShadowEnd (void);
 
 #endif

@@ -706,6 +706,71 @@ is there in this one, in each of the pictures it wears. What has no picture
 has the palette's colour nearest its own.
 ================
 */
+static cvar_t	*ghl_shadows, *ghl_specular;
+static int		ghoul_casts;	/* the one that is drawn: 1, or -1: it does not, or 0 */
+
+/* what the game's own pages set */
+void SWR_InitGhouls (void)
+{
+	int		keep = r_look == LOOK_SOF ? CVAR_ARCHIVE : 0;
+
+	ghl_shadows = ri.Cvar_Get ("ghl_shadows", "2", keep);
+	ghl_specular = ri.Cvar_Get ("ghl_specular", "1", keep);
+	R_ShadowsClear ();
+}
+
+/* What of a surface is added to what is there, which the palette has no way
+ * to: all of it, as light as it is, or what of it shines. */
+static void R_AliasAddSurface (const ghoul_t *g, const ghoulsurf_t *s, const finalvert_t *verts, const image_t *image,
+	const float *shineviewer, qboolean left)
+{
+	const ghoulmat_t		*m = &g->mats[s->material];
+	const unsigned short	*index = g->indexes + s->firstindex;
+	float		at[3][3], uv[3][2], light[3], color[3];
+	int			n, i, j;
+
+	for (n=0 ; n<s->numindexes ; n+=3, index+=3)
+	{
+		VectorSet (color, 0, 0, 0);
+		for (i=0 ; i<3 ; i++)
+		{
+			const finalvert_t	*fv = &verts[index[i]];
+			int					to = left ? 2 - i : i;
+			float				one[3], zi;
+
+			if (fv->xyz[2] < ALIAS_Z_CLIP_PLANE)
+				break;
+			zi = 1/fv->xyz[2];
+			at[to][0] = fv->xyz[0]*aliasxscale*zi + aliasxcenter;
+			at[to][1] = fv->xyz[1]*aliasyscale*zi + aliasycenter;
+			at[to][2] = zi*(s_ziscale/((float)0x8000*(float)0x10000));
+			Ghoul_CornerUV (g, index[i], uv[to]);
+			if (shineviewer)
+				R_GhoulShine (m, index[i], shineviewer, one);
+			else
+				VectorCopy (R_GhoulShade (index[i]), one);
+			for (j=0 ; j<3 ; j++)
+				one[j] += shineviewer ? 0 : m->glow;
+			light[to] = one[0] > one[1] ? one[0] : one[1];
+			light[to] = one[2] > light[to] ? one[2] : light[to];
+			VectorAdd (color, one, color);
+		}
+		if (i < 3)
+			continue;
+		/* (one color for all of it, and its strength at each corner) */
+		if (color[0] + color[1] + color[2] < 0.01f)
+			continue;
+		{
+			float	most = color[0] > color[1] ? color[0] : color[1];
+
+			most = color[2] > most ? color[2] : most;
+			for (j=0 ; j<3 ; j++)
+				color[j] = color[j]/most*(image || shineviewer ? 1 : m->color[j]);
+		}
+		SWR_AddTriangle (image, at, uv, light, color, m->twosided);
+	}
+}
+
 static void R_AliasDrawGhoulPiece (const rghoul_t *r, int piece)
 {
 	extern void	(*d_pdrawspans)(void *);
@@ -743,6 +808,13 @@ static void R_AliasDrawGhoulPiece (const rghoul_t *r, int piece)
 		VectorCopy (s_alias_up, axis[2]);
 		R_GhoulLight (r, piece, r_refsoft_worldmodel->lamps, (refsoft_currententity->flags & RF_FULLBRIGHT) ? 0 : r_refsoft_worldmodel->numlamps,
 			refsoft_currententity->origin, axis, move, ghoul_light);
+		if (!ghoul_casts && ghl_shadows->value > 0 && !(refsoft_currententity->flags & (RF_WEAPONMODEL | RF_NOSHADOW))
+			&& R_ShadowBegin (r, refsoft_currententity->origin, axis, alpha))
+			ghoul_casts = 1;
+		if (!ghoul_casts)
+			ghoul_casts = -1;
+		if (ghoul_casts > 0)
+			R_ShadowPiece (r, piece, frame, refsoft_currententity->skinnum, move);
 	}
 	for (i=0, fv=verts ; i<g->numcorners ; i++, fv++)
 	{
@@ -779,6 +851,11 @@ static void R_AliasDrawGhoulPiece (const rghoul_t *r, int piece)
 		if (!R_GhoulSeen (r, piece, s->mesh, frame, refsoft_currententity->skinnum) || a < 0.05f)
 			continue;
 		image = R_GhoulImage (r, piece, s->mesh, s->material, frame, refsoft_currententity->skinnum);
+		if (m->additive && !over && (!image || image->rgb))
+		{
+			R_AliasAddSurface (g, s, verts, image, NULL, left);
+			continue;
+		}
 		if (image)
 		{
 			r_affinetridesc.pskin = image->pixels[0];
@@ -860,6 +937,12 @@ static void R_AliasDrawGhoulPiece (const rghoul_t *r, int piece)
 					R_AliasClipTriangle (a0, p[1], a2);
 			}
 		}
+		if (m->gloss && !over && ghl_specular->value > 0 && !(refsoft_currententity->flags & RF_FULLBRIGHT))
+		{
+			image = R_GhoulShineImage (r, piece, s->material);
+			if (!image || image->rgb)
+				R_AliasAddSurface (g, s, verts, image, viewer, left);
+		}
 	}
 }
 
@@ -886,8 +969,11 @@ static void R_AliasDrawGhoul (const rghoul_t *r)
 		s_ziscale = (float)0x8000 * (float)0x10000 * 3.0 * r->kit.scale;
 	else
 		s_ziscale = (float)0x8000 * (float)0x10000;
+	ghoul_casts = 0;
 	for (i=0 ; i<r->kit.numpieces ; i++)
 		R_AliasDrawGhoulPiece (r, i);
+	if (ghoul_casts > 0)
+		R_ShadowEnd ();
 }
 
 /*

@@ -702,11 +702,11 @@ what is read from files is found again by its name. What a script has
 somebody do is an order (`sf_script.h`) by its number in `sf_acts.c`, and
 he goes on with what he was at when he has none left. A script says a line
 by its number in `strip/*.sp`, and ends a level by naming the next one and
-putting up a menu. One that makes no sense stops, and says where. Who is
-not alive to do his has
-done it (`SF_OrdersEnd`): a script waits for all it told somebody. An order
-with 0x100 is to kill its target, which one shot does then; other shots in a
-scene are for show and spare who has something to do yet (`SF_Spared`).
+putting up a menu. One that makes no sense stops, and says where. Who is not
+alive to do his has done it (`SF_OrdersEnd`): a script waits for all it told
+somebody. An order with 0x100 is to kill its target, which one shot does then;
+other shots in a scene are for show and spare who has something to do yet
+(`SF_Spared`).
 
 A mission is lost with too many who were not to die: `maxDeadHostages` of
 the level, 3 without, and any of the police the player kills
@@ -780,7 +780,12 @@ light make them so; their pictures go through the curve the game shipped with
 as they are read, and Soldier of Fortune's lightmaps do too. The player's
 gamma, brightness and contrast come on top. Soldier of Fortune's figures are
 lit by the light where they stand and the three nearest lamps of the level
-(`BSP46_Convert` has them in `LUMP_POP`; `R_GhoulLight`, `R_GhoulShade`). Its
+(`BSP46_Convert` has them in `LUMP_POP`; `R_GhoulLight`, `R_GhoulShade`). What
+of a material shines in those lamps is added over it (`R_GhoulShine`), in
+software in 16 bits (`SWR_AddTriangle`), as any surface that is added is. Who
+is under `ghoul/enemy/` has a shadow, a small mask that is filled as he is
+drawn (`R_ShadowBegin`) and laid on the floor under him. The game's own
+settings turn both off: `ghl_specular`, `ghl_shadows`. Its
 water has no light samples and is as light as what is under it, which is
 looked for as the level is loaded (`R_FindWaterLight`).
 Both renderers have to agree on all of this: tools/rhitest has the numbers.

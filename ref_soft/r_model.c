@@ -1429,9 +1429,11 @@ struct model_s *SWR_RegisterModel (char *name)
 			for (i=0 ; i<r->numimages ; i++)
 			{
 				R_LoadSolid (r->solid[i]);
+				SWR_LoadColors (r->added[i]);
 				r->images[i] = R_FindImage (r->names[i], it_skin);
 			}
 			R_LoadSolid (false);
+			SWR_LoadColors (false);
 			mod->numframes = r->kit.pieces[0].g->numframes;
 		}
 		else if (mod->type == mod_brush)

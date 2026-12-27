@@ -889,6 +889,8 @@ void R_RenderView (refdef_t *fd)
 
 	R_DrawEntitiesOnList ();
 
+	GL_DrawGhoulShadows ();
+
 	R_RenderDlights ();
 
 	R_DrawParticles ();
@@ -1148,6 +1150,7 @@ qboolean R_Init( void *hinstance, void *hWnd )
 	ri.Con_Printf (PRINT_ALL, "R_InitParticleTexture\n");
 	
 	R_InitParticleTexture ();
+	GL_InitGhouls ();
 	
 	ri.Con_Printf (PRINT_ALL, "Draw_InitLocal\n");
 	

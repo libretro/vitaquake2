@@ -446,6 +446,19 @@ linux() {
    check "core on OpenGL: ...and the arm's own end" colour "$WORK/arm_gl.rgba" 960 544 0 0 255 2100 4500
    check "core on Vulkan: an arm flies" env RHITEST_PAD=150:13:20 "$WORK/host_vulkan" "$WORK/arm_vk.rgba" 170 plain "$CORE" "$WORK/sofarm/base/pak0.pak"
    check "core on Vulkan: ...as on OpenGL" same "$WORK/arm_gl.rgba" "$WORK/arm_vk.rgba" 960 544 1.0 0.01
+   # (somebody whom a lamp behind him shines on, in red, and his shadow
+   # before him; and neither when the game's own settings say so)
+   python3 $T/make_pak.py "$WORK/sofshine" sofshine || fails=$((fails + 1))
+   check "core on OpenGL: what shines, and a shadow" env RHITEST_RENDERER=opengl "$WORK/host_gl" "$WORK/shine_gl.rgba" 120 "$CORE" "$WORK/sofshine/base/pak0.pak"
+   check "core on OpenGL: ...he shines" colour "$WORK/shine_gl.rgba" 960 544 154 124 92 26000 33000
+   check "core on OpenGL: ...his shadow is on the floor" colour "$WORK/shine_gl.rgba" 960 544 31 25 0 3000 4300 360 512 240 32
+   # (what the shadows are drawn from is lost with the context)
+   check "core on Vulkan: what shines, and a shadow, a context lost on the way" "$WORK/host_vulkan" "$WORK/shine_vk.rgba" 120 plain "$CORE" "$WORK/sofshine/base/pak0.pak"
+   check "core on Vulkan: ...as on OpenGL" same "$WORK/shine_gl.rgba" "$WORK/shine_vk.rgba" 960 544 1.0 0.01
+   printf 'set ghl_shadows 0\nset ghl_specular 0\n' > "$WORK/sofshine/base/autoexec.cfg"
+   check "core on OpenGL: neither of them" env RHITEST_RENDERER=opengl "$WORK/host_gl" "$WORK/dull_gl.rgba" 120 "$CORE" "$WORK/sofshine/base/pak0.pak"
+   check "core on OpenGL: ...he does not shine" colour "$WORK/dull_gl.rgba" 960 544 154 124 92 0 0
+   check "core on OpenGL: ...nor has he a shadow" colour "$WORK/dull_gl.rgba" 960 544 31 25 0 0 0 360 512 240 32
    # (a page of Soldier of Fortune's menus, before and after the context is
    # lost)
    python3 $T/make_pak.py "$WORK/sofpage" sofpage || fails=$((fails + 1))
@@ -782,6 +795,14 @@ linux() {
    check "core in software: ...an arm flies" sof_seen sofarm 150:13:20 170 255 206 49 6000 9000 0 0 255 800 2000 255 0 0 1700 3500
    check "core in software: ...a grenade leaves nothing of him" sof_seen sofblown 120:7:4 420 156 207 99 0 100 255 206 49 0 0
    check "core in software: ...one stands where none was thrown" sof_seen sofblown 1:7:1 420 156 207 99 21000 25000
+   # (one who shines, with a shadow, and without either)
+   python3 $T/make_pak.py "$WORK/sofshine" sofshine || fails=$((fails + 1))
+   rm -f "$WORK/sofshine/base/autoexec.cfg"
+   check "core in software: one shines, in the lamp's light" sof_seen sofshine 1:7:1 119 189 154 101 20000 27000
+   check "core in software: ...his shadow is on the floor" colour "$WORK/seen.rgba" 960 544 33 26 0 2400 3600 360 512 240 32
+   printf 'set ghl_shadows 0\nset ghl_specular 0\n' > "$WORK/sofshine/base/autoexec.cfg"
+   check "core in software: ...and he does not when it is set so" sof_seen sofshine 1:7:1 119 189 154 101 0 0
+   check "core in software: ...nor has he a shadow" colour "$WORK/seen.rgba" 960 544 33 26 0 0 0 360 512 240 32
    check "core's sound: ...and one of them throws one" env RHITEST_AUDIO=1500 RHITEST_TONES=230:300 "$WORK/host_soft" "$CORE" "$WORK/sofgren/base/pak0.pak" 1000 320x240 320 240
    check "core in software: a pane comes apart into pieces that fly" sof_seen sofbreak 120:13:40 156 0 255 255 10000 20000
    check "core in software: ...and is whole till then" sof_seen sofbreak 1:7:1 156 0 255 255 0 0
