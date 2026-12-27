@@ -70,7 +70,10 @@ jobs:
           path: references
 
       - name: Core, macOS
-        run: make -j"$(sysctl -n hw.ncpu)" platform=osx CC="cc -Werror=implicit-function-declaration"
+        run: |
+          make -j"$(sysctl -n hw.ncpu)" platform=osx CC="cc -Werror=implicit-function-declaration" > build.txt 2>&1 || {
+            cat build.txt; grep -E 'error:|ld: |Undefined' build.txt > said.txt; exit 1; }
+          cat build.txt
 
       - name: The core links the Objective-C runtime, and not Metal
         run: |
@@ -80,6 +83,7 @@ jobs:
 
       - name: The scene, under Metal's API validation
         run: |
+          exec > >(tee -a said.txt) 2>&1
           T=tools/rhitest
           # (core_host.h's allocation counter is a library that is not here)
           cc -O1 -Wall -D__LIBRETRO__ -DHAVE_METAL -Ilibretro-common/include -Ideps/vulkan-headers/include \
@@ -106,6 +110,7 @@ jobs:
       - name: The core, under Metal's API validation
         if: env.NO_METAL != '1'
         run: |
+          exec > >(tee -a said.txt) 2>&1
           T=tools/rhitest
           for data in data fire console; do
             python3 $T/make_pak.py "$data" $([ $data = data ] || echo $data)
@@ -126,6 +131,14 @@ jobs:
           make -j"$(sysctl -n hw.ncpu)" platform=ios-arm64
           make clean
           make -j"$(sysctl -n hw.ncpu)" platform=tvos-arm64
+
+      # (what went wrong, where it is read without the log)
+      - name: Say it on the run's page
+        if: failure()
+        run: |
+          [ -f said.txt ] || exit 0
+          echo "::error title=On the Mac::$(tail -n 40 said.txt | cut -c1-240 | tail -c 3800 \
+            | sed 's/%/%25/g' | awk '{ printf "%s%%0A", $0 }')"
 
       - name: Keep the pictures
         if: always()
