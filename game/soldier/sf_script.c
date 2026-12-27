@@ -101,6 +101,8 @@ static struct
 	sf_counts_t counts;
 	float camera_time; /* (since when; new at the end, for saved games) */
 	int lost, may_lose; /* (those who were not to die) */
+	sf_flight_t flight;
+	vec3_t zones[RIDES][RIDE_POINTS];
 } sf_play;
 
 /* (what is read from files, again when a level is loaded) */
@@ -197,12 +199,25 @@ SF_NewRide(edict_t *ent)
 		if (!sf_play.rides[i].entity)
 		{
 			memset(&sf_play.rides[i], 0, sizeof(sf_play.rides[i]));
+			memset(sf_play.zones[i], 0, sizeof(sf_play.zones[i]));
 			sf_play.rides[i].entity = (int)(ent - g_edicts);
 			return &sf_play.rides[i];
 		}
 	}
 
 	return NULL;
+}
+
+sf_flight_t *
+SF_Flight(void)
+{
+	return &sf_play.flight;
+}
+
+float *
+SF_RideZone(const sf_ride_t *ride, int point)
+{
+	return sf_play.zones[ride - sf_play.rides][point];
 }
 
 void

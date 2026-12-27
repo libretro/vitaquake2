@@ -27,7 +27,7 @@ import sys
 
 # (Soldier of Fortune's layout)
 SOF_MODES = ('sof', 'sofbare', 'sofman', 'sofpast', 'soffoe', 'sofscene', 'sofsound', 'sofeffect', 'sofequip', 'sofmission', 'sofdog', 'sofmenu', 'sofpage', 'sofhead', 'sofarm', 'sofblown', 'sofgren', 'sofbreak', 'soflamp', 'sofgun', 'sofdekker', 'sofuse', 'sofgone',
-             'soforder', 'sofkill', 'sofhostage', 'sofhostages', 'sofmonitor', 'sofbang', 'sofsides', 'sofbody', 'sofshine')
+             'soforder', 'sofkill', 'sofhostage', 'sofhostages', 'sofmonitor', 'sofbang', 'sofsides', 'sofbody', 'sofshine', 'sofaim', 'sofaims')
 
 
 def pcx(width, height, pixels, palette):
@@ -416,6 +416,21 @@ def sof_ride():
         ('var', 2), ('push', 4), (0x2d, b'\0'), (20,))
 
 
+def sof_aim(told):
+    """What sofaim's script has done: the tank looks at a point high over the
+    player, and the helicopter, which may not fly so far, goes to its right.
+    Without @told, neither is told anything."""
+    def name(kind, what, type_, index):
+        return (kind, what + b'\0' + bytes([type_]) + struct.pack('<i', index))
+    return script(
+        name(2, b'heli', 3, 0), name(2, b'tank', 3, 1),
+        ('push', 'heli'), (17, b'\x07\x00'), ('var', 0), (7,),
+        ('push', 'tank'), (17, b'\x07\x00'), ('var', 1), (7,), *((
+            ('var', 1), ('push', 5), ('push', (-60.0, 60.0, 300.0)), (0x2d, b'\x02'),
+            ('var', 0), ('push', 35), ('push', (-500.0, -85.0, -500.0)), (0x28, b'\x02'),
+            ('var', 0), ('push', 22), ('push', 80.0), (0x28, b'\x04')) if told else ()), (20,))
+
+
 def sof_gone():
     """What sofgone's man sets off as he dies: he is taken away at once, and
     a second later the game is over."""
@@ -789,6 +804,13 @@ def box_map(mode=''):
                                         b'{\n"classname" "func_Dekker_split"\n"origin" "0 0 0"\n"targetname" "split"\n}\n'
                                         b'{\n"classname" "misc_generic_gun_castle"\n"origin" "60 90 -30"\n"angle" "180"\n"targetname" "dekkergun2"\n"spawnflags" "52"\n"wait" "5"')
             assert b'Dekker_split' in entities
+        if mode in ('sofaim', 'sofaims'):
+            entities = entities.replace(b'"classname" "misc_iraq_pottery"\n"origin" "40 30 -40"', b'"classname" "info_notnull"\n"origin" "40 30 -40"')
+            entities = entities.rstrip(b'\0') + (
+                b'{\n"classname" "m_x_tank"\n"origin" "90 60 -20"\n"angle" "180"\n"targetname" "tank"\n}\n'
+                b'{\n"classname" "m_x_chopper_green"\n"origin" "60 -60 0"\n"spawnflags" "1"\n"targetname" "heli"\n}\n'
+                b'{\n"classname" "script_runner"\n"origin" "0 0 0"\n"targetname" "begin"\n"script" "rhitest/aim"\n}\n'
+                b'{\n"classname" "trigger_always"\n"origin" "0 0 0"\n"target" "begin"\n"delay" "1"\n}\n\0')
         if mode == 'sofmission':
             # (two seconds, and what comes of them; a tank and a helicopter
             # that a script has something for; and something new to do)
@@ -1446,6 +1468,8 @@ def main():
         if mode == 'sofuse':
             files['strip/box.sp'] = (b'VERSION 1\r\nID 200\r\nREFERENCE BOX\r\n'
                                      b'INDEX 1\r\n{\r\n   REFERENCE L1\r\n   TEXT_ENGLISH "It is unlocked."\r\n}\r\n')
+        if mode in ('sofaim', 'sofaims'):
+            files['ds/rhitest/aim.os'] = sof_aim(mode == 'sofaim')
         if mode == 'sofmission':
             files['ds/rhitest/ride.os'] = sof_ride()
             files['strip/menu_box.sp'] = b'VERSION 1\r\nID 201\r\n' + b''.join(
@@ -1533,10 +1557,13 @@ def main():
                     files['ghoul/objects/generic/gun_big/%s.ghb' % name] = ghb('GUN', 20.0)
                 files['ghoul/objects/generic/gun_big/gun.tga'] = tga(32, 32, lambda x, y: (40, 230, 230))
                 files['sound/enemy/mgun/wake2.wav'] = wav(22050, 0.4, 230)
-            if mode == 'sofmission':
+            if mode in ('sofmission', 'sofaim', 'sofaims'):
                 for name in ('chopper/cobrass', 'tank/tank', 'tank/turret'):
                     files['ghoul/enemy/%s.ghb' % name] = ghb('BOX', 30.0, [('BOLT_CANON', (20.0, 0.0, 0.0)), ('ROTOR_MAIN', (0.0, 0.0, 20.0))])
-                files['ghoul/enemy/tank/canon.ghb'] = ghb('BOX', 6.0, [('TO_BOLT_CANON', (0.0, 0.0, 0.0))])
+                files['ghoul/enemy/tank/canon.ghb'] = ghb('CANON', 12.0)
+                files['ghoul/enemy/tank/machine_gun.ghb'] = ghb('GUN', 12.0)
+                files['ghoul/enemy/tank/canon.tga'] = tga(32, 32, lambda x, y: (40, 230, 230))
+                files['ghoul/enemy/tank/gun.tga'] = tga(32, 32, lambda x, y: (230, 40, 40))
                 files['ghoul/enemy/chopper/rotor_anim.ghb'] = ghb('BOX', 6.0, [('TO_ROTOR', (0.0, 0.0, 0.0))])
                 for name in ('chopper', 'tank'):
                     files['ghoul/enemy/%s/box.tga' % name] = tga(32, 32, lambda x, y: (90, 90, 90))

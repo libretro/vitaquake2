@@ -74,6 +74,17 @@ typedef struct
 	int numpoints;
 } sf_ride_t;
 
+/* where helicopters may fly, if a script said so */
+typedef struct
+{
+	vec3_t least, most;
+	int least_set, most_set;
+} sf_flight_t;
+
+sf_flight_t *SF_Flight(void);
+/* how far about a point of its there is as good as there (nothing: it is) */
+float *SF_RideZone(const sf_ride_t *ride, int point);
+
 sf_ride_t *SF_Ride(const edict_t *ent);
 sf_ride_t *SF_RideAt(int i);		/* NULL: there are no more */
 sf_ride_t *SF_NewRide(edict_t *ent);

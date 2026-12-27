@@ -763,8 +763,11 @@ them, one thing after another (`sf_told_t`); what each is at is a
 `sf_ride_t` in `sf_play`, saved with it, and new fields of `sf_play` go at
 its end, so that older saved games are read. A turret is an entity of its
 own, put in its place once a frame after all that may have moved what it is
-on (`SF_FollowVehicles`). Their models are kits with a size to a piece and
-a picture for a material (`kits` in `ghoulkit.c`).
+on (`SF_FollowVehicles`), and the two barrels on it are two more
+(`sf_barrel_t`: where each turns, and where it ends); a shot goes where its
+barrel looks, which only goes so far up and down. Where helicopters may fly
+is for all of a level's (`sf_flight_t`). Their models are kits with a size to
+a piece and a picture for a material (`kits` in `ghoulkit.c`).
 
 Guns that nobody holds (`sf_guns.c`) are a base that is hit and parts that
 turn on it, each an entity placed by what it is on. Who is not a player hurts

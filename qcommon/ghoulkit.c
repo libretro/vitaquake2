@@ -49,6 +49,12 @@ static const kitdef_t	kits[] = {
 	{ "hind_off", "enemy/hind/hind ROTOR_MAIN /enemy/chopper/rotor@1.875 TO_ROTOR ROTOR_TAIL /enemy/chopper/rotor@0.375 TO_ROTOR CANOPY canopy TO_CANOPY BARREL_BASE /enemy/chopper/barrel TO_BARREL_BASE BODY1 /enemy/chopper/head TO_BODY BODY2 /enemy/chopper/head TO_BODY", NULL },
 	{ "tank", "enemy/tank/tank", NULL },
 	{ "tank_wreck", "enemy/tank/tank", "TANK TANK_D" },
+	{ "tank_top", "enemy/tank/turret", NULL },
+	{ "tank_canon", "enemy/tank/canon", NULL },
+	{ "tank_machine_gun", "enemy/tank/machine_gun", NULL },
+	{ "snowcat_top", "enemy/snowcat/turret", NULL },
+	{ "snowcat_gun", "enemy/snowcat/gun", NULL },
+	/* (the two turrets: in games that were saved with them) */
 	{ "tank_turret", "enemy/tank/turret BOLT_CANON canon TO_BOLT_CANON BOLT_MACHINE_GUN machine_gun TO_BOLT_MACHINE_GUN", NULL },
 	{ "snowcat", "enemy/snowcat/body", NULL },
 	{ "snowcat_turret", "enemy/snowcat/turret DUMMY01 gun DUMMY01 DUMMY02 gun DUMMY01", NULL }

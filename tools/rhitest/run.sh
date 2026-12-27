@@ -996,6 +996,15 @@ open(sys.argv[1] + '/h2film/base/autoexec.cfg', 'w').write('alias d1 \"map intro
    check "core's sound: ...and not before" dekker_waits
    python3 $T/make_pak.py "$WORK/sofmission" sofmission || fails=$((fails + 1))
    check "core in software: Soldier of Fortune's missions: a helicopter, a tank and a countdown" sof_says sofmission 1:7:1 400 "It is up there" "The tank is gone" "Time is up"
+   # (a tank's cannon tilts up to what it aims at; and a helicopter that is
+   # told to go to its right goes no further than it may)
+   for m in sofaim sofaims; do python3 $T/make_pak.py "$WORK/$m" $m || fails=$((fails + 1)); done
+   check "core in software: a tank that is told nothing" sof_seen sofaims 1:7:1 300 49 255 255 2000 4000
+   check "core in software: ...its cannon is level" colour "$WORK/seen.rgba" 960 544 49 255 255 700 1400 200 300 100 18
+   check "core in software: a tank that aims high" sof_seen sofaim 1:7:1 400 49 255 255 1400 4000
+   check "core in software: ...its cannon turns about its end" colour "$WORK/seen.rgba" 960 544 49 255 255 0 0 200 300 100 18
+   check "core in software: ...a helicopter goes to its right" colour "$WORK/seen.rgba" 960 544 107 105 107 5000 8000 840 100 60 220
+   check "core in software: ...as far as it may fly" colour "$WORK/seen.rgba" 960 544 107 105 107 0 0 902 100 58 220
    check "core in software: ...and what there is to do" env RHITEST_PAD=60:2:4 RHITEST_PICTURE="$WORK/brief.rgba" "$WORK/host_soft" "$CORE" "$WORK/sofmission/base/pak0.pak" 90 960x544 960 544
    check "core in software: ...is read before a darker room" colour "$WORK/brief.rgba" 960 544 0 0 0 330000 450000
    for f in strip/menu_box.sp ds/rhitest/ride.os ghoul/enemy/rottweiler/rottweiler.ghb; do

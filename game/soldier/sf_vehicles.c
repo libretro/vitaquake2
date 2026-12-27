@@ -34,7 +34,7 @@ typedef struct
 	const char *model, *turret;
 	vec3_t mins, maxs;
 	vec3_t pivot;	/* what the turret turns about */
-	vec3_t muzzle;	/* (of the gun that looks after itself) */
+	vec3_t muzzle;	/* (a helicopter's) */
 	float turn, drive, aim;
 } sf_vehicle_t;
 
@@ -47,11 +47,35 @@ static const sf_vehicle_t sf_vehicles[] = {
 		{ -90, -70, -50 }, { 90, 70, 60 }, { 0, 0, 0 }, { 138, 1, -25 }, 9, 80, 0 },
 	{ "m_x_hind", RIDE_HELICOPTER, "ghoul/:hind", NULL,
 		{ -90, -70, -89 }, { 90, 70, 60 }, { 0, 0, 0 }, { 284, -2, -64 }, 9, 80, 0 },
-	{ "m_x_tank", RIDE_TANK, "ghoul/:tank", "ghoul/:tank_turret",
-		{ -80, -80, -44 }, { 80, 80, 61 }, { -5, 0, 22 }, { -43, 24, 64 }, 2, 5, 2.3f },
-	{ "m_x_snowcat", RIDE_SNOWCAT, "ghoul/:snowcat", "ghoul/:snowcat_turret",
-		{ -67, -67, -34 }, { 67, 67, 58 }, { 26, 0, 34 }, { 89, 0, 47 }, 3, 7, 4 }
+	{ "m_x_tank", RIDE_TANK, "ghoul/:tank", "ghoul/:tank_top",
+		{ -80, -80, -44 }, { 80, 80, 61 }, { -5, 0, 22 }, { 0, 0, 0 }, 2, 5, 2.3f },
+	{ "m_x_snowcat", RIDE_SNOWCAT, "ghoul/:snowcat", "ghoul/:snowcat_top",
+		{ -67, -67, -34 }, { 67, 67, 58 }, { 26, 0, 34 }, { 0, 0, 0 }, 3, 7, 4 }
 };
+
+/* What is on a turret, and tilts: a tank's cannon and its machine gun, that
+ * turns by itself as well, and a snowcat's two guns. They are the turret's
+ * mynoise and mynoise2. */
+typedef struct
+{
+	char *model;
+	vec3_t place, pivot;	/* where on the turret, and what of it that is */
+	vec3_t muzzle;
+	int back;				/* its model looks the other way */
+} sf_barrel_t;
+
+static const sf_barrel_t sf_tank_barrels[2] = {
+	{ "ghoul/:tank_canon", { 46.6f, -0.2f, 37.2f }, { 25.1f, -0.2f, 37.2f }, { 250, -0.5f, 37.2f }, 0 },
+	{ "ghoul/:tank_machine_gun", { -42.5f, 24.5f, 60.6f }, { -42.5f, 24.4f, 59.5f }, { -80.7f, 24.2f, 61.1f }, 1 }
+};
+
+static const sf_barrel_t sf_snowcat_barrels[2] = {
+	{ "ghoul/:snowcat_gun", { 47, -9, 47.1f }, { 47, -9, 47.1f }, { 89.1f, -9, 47.1f }, 0 },
+	{ "ghoul/:snowcat_gun", { 47, 11, 47.1f }, { 47, -9, 47.1f }, { 89.1f, -9, 47.1f }, 0 }
+};
+
+#define TILT(part) ((part)->speed)		/* how far down it looks, on its turret */
+#define ASIDE(part) ((part)->accel)		/* and to a side, a tank's machine gun */
 
 #define SF_VEHICLES ((int)(sizeof(sf_vehicles) / sizeof(sf_vehicles[0])))
 
@@ -172,6 +196,15 @@ SF_RideFoe(edict_t *self, vec3_t from)
 
 /* (one shot of a gun that has many) */
 static void
+SF_RideShot(edict_t *self, vec3_t start, vec3_t dir, float spread, int damage, const char *flash)
+{
+	SF_Effect(SF_EffectIndex(flash), start, dir, NULL);
+	SF_Bullet(self, start, dir, damage, 4, spread, 6000, MOD_MACHINEGUN);
+	gi.sound(self, CHAN_WEAPON, gi.soundindex("weapons/assault/fire.wav"), 0.9f, 0.5f, 0);
+	SF_Danger(&g_edicts[1]);
+}
+
+static void
 SF_RideShoots(edict_t *self, vec3_t start, const vec3_t at, float spread, int damage,
 		const char *flash)
 {
@@ -179,48 +212,220 @@ SF_RideShoots(edict_t *self, vec3_t start, const vec3_t at, float spread, int da
 
 	VectorSubtract(at, start, dir);
 	VectorNormalize(dir);
-	SF_Effect(SF_EffectIndex(flash), start, dir, NULL);
-	SF_Bullet(self, start, dir, damage, 4, spread, 6000, MOD_MACHINEGUN);
-	gi.sound(self, CHAN_WEAPON, gi.soundindex("weapons/assault/fire.wav"), 0.9f, 0.5f, 0);
-	SF_Danger(&g_edicts[1]);
+	SF_RideShot(self, start, dir, spread, damage, flash);
 }
 
-/* A tank's machine gun and a snowcat's pair: in bursts, at whom they see. */
+/* ---------------------------------------------------- tanks and snowcats */
+
+static const sf_barrel_t *
+SF_Barrels(const sf_vehicle_t *is)
+{
+	return (is->kind == RIDE_TANK) ? sf_tank_barrels : sf_snowcat_barrels;
+}
+
+static qboolean
+SF_Armed(const sf_ride_t *ride)
+{
+	const edict_t *turret = &g_edicts[ride->turret];
+
+	return ride->turret && turret->inuse && turret->mynoise && turret->mynoise2 &&
+		   turret->mynoise->inuse && turret->mynoise2->inuse;
+}
+
+/* true: it looks there */
+static qboolean
+SF_TurnTurret(edict_t *turret, const vec3_t at, float step)
+{
+	vec3_t v;
+
+	VectorSubtract(at, turret->s.origin, v);
+	return SF_TurnTo(turret, vectoyaw(v), step);
+}
+
+/* (its turret is a thing of its own, that goes where it does, and what is on
+ * the turret goes where that does) */
+static void
+SF_PlaceTurret(edict_t *self, edict_t *turret, const sf_vehicle_t *is)
+{
+	const sf_barrel_t *barrels = SF_Barrels(is);
+	edict_t *part;
+	vec3_t back, at;
+	int i;
+
+	turret->s.angles[PITCH] = self->s.angles[PITCH];
+	turret->s.angles[ROLL] = self->s.angles[ROLL];
+	SF_PointOf(self->s.origin, self->s.angles, is->pivot, at);
+	VectorNegate(is->pivot, back);
+	SF_PointOf(at, turret->s.angles, back, turret->s.origin);
+	gi.linkentity(turret);
+
+	for (i = 0; i < 2; i++)
+	{
+		part = i ? turret->mynoise2 : turret->mynoise;
+
+		if (!part || !part->inuse)
+		{
+			continue;
+		}
+
+		VectorCopy(turret->s.angles, part->s.angles);
+		part->s.angles[PITCH] += TILT(part);
+		part->s.angles[YAW] = anglemod(part->s.angles[YAW] + ASIDE(part));
+
+		if (barrels[i].back)
+		{
+			part->s.angles[PITCH] = -part->s.angles[PITCH];
+			part->s.angles[YAW] = anglemod(part->s.angles[YAW] + 180);
+			part->s.angles[ROLL] = -part->s.angles[ROLL];
+		}
+
+		SF_PointOf(turret->s.origin, turret->s.angles, barrels[i].place, at);
+		VectorNegate(barrels[i].pivot, back);
+		SF_PointOf(at, part->s.angles, back, part->s.origin);
+		gi.linkentity(part);
+	}
+}
+
+static void
+SF_GiveBarrels(edict_t *self, edict_t *turret, const sf_vehicle_t *is)
+{
+	edict_t *part;
+	int i;
+
+	SF_SetModel(turret, is->turret);
+
+	for (i = 0; i < 2; i++)
+	{
+		part = G_Spawn();
+		part->classname = "sf_barrel";
+		SF_SetModel(part, SF_Barrels(is)[i].model);
+		part->s.renderfx |= RF_MINLIGHT;
+		part->solid = SOLID_NOT;
+		part->movetype = MOVETYPE_NONE;
+		part->owner = self;
+
+		if (i)
+		{
+			turret->mynoise2 = part;
+		}
+		else
+		{
+			turret->mynoise = part;
+		}
+	}
+}
+
+static void
+SF_FreeTurret(sf_ride_t *ride)
+{
+	edict_t *turret = &g_edicts[ride->turret];
+
+	if (ride->turret && turret->inuse)
+	{
+		if (turret->mynoise)
+		{
+			G_FreeEdict(turret->mynoise);
+		}
+
+		if (turret->mynoise2)
+		{
+			G_FreeEdict(turret->mynoise2);
+		}
+
+		G_FreeEdict(turret);
+	}
+
+	ride->turret = 0;
+}
+
+/* where a barrel ends, and which way it looks */
+static void
+SF_Muzzle(const edict_t *turret, const sf_vehicle_t *is, int which, vec3_t start, vec3_t dir)
+{
+	const sf_barrel_t *barrel = &SF_Barrels(is)[which];
+	edict_t *part = which ? turret->mynoise2 : turret->mynoise;
+
+	SF_PointOf(part->s.origin, part->s.angles, barrel->muzzle, start);
+	AngleVectors(part->s.angles, dir, NULL, NULL);
+
+	if (barrel->back)
+	{
+		VectorNegate(dir, dir);
+	}
+}
+
+/* A barrel up or down to a point, so far at once, and no further than it
+ * goes. True: it looks there, or (@most) as near to it as it can. */
+static qboolean
+SF_Tilt(edict_t *turret, const sf_vehicle_t *is, int which, const vec3_t at, float up, float down, float step, qboolean most)
+{
+	edict_t *part = which ? turret->mynoise2 : turret->mynoise;
+	vec3_t from, v;
+	float want, held;
+
+	SF_PointOf(turret->s.origin, turret->s.angles, SF_Barrels(is)[which].place, from);
+	VectorSubtract(at, from, v);
+	want = -(float)(atan2(v[2], sqrt(v[0] * v[0] + v[1] * v[1])) * 180 / M_PI) - turret->s.angles[PITCH];
+	held = (want < -up) ? -up : (want > down) ? down : want;
+	return SF_Toward(&TILT(part), held, step) && (most || (held == want));
+}
+
+/* A tank's machine gun and a snowcat's pair: in bursts, at the player. */
 static void
 SF_RideGun(edict_t *self, sf_ride_t *ride, const sf_vehicle_t *is)
 {
-	edict_t *turret = &g_edicts[ride->turret], *foe;
+	edict_t *turret = &g_edicts[ride->turret], *player = &g_edicts[1];
 	int tough = SF_Tough();
-	float off, since;
-	vec3_t start, v;
+	float since, yaw, down;
+	vec3_t start, dir, at, v;
+	qboolean there, first = true;
 
 	/* (where it is easy, never) */
-	if (!(ride->flags & F_GUN) || !tough || !ride->turret || !turret->inuse)
+	if (!(ride->flags & F_GUN) || !tough || !SF_Armed(ride) || !player->inuse)
 	{
 		return;
 	}
 
-	SF_PointOf(turret->s.origin, turret->s.angles, is->muzzle, start);
-	foe = SF_RideFoe(self, start);
+	VectorCopy(player->s.origin, at);
+	at[2] += 20;
 
-	if (!foe)
-	{
-		return;
-	}
-
-	VectorSubtract(foe->s.origin, start, v);
-	off = SF_YawOff(vectoyaw(v), turret->s.angles[YAW]);
-
-	/* (the snowcat's guns are the turret's; a tank's has its own mount) */
 	if (is->kind == RIDE_SNOWCAT)
 	{
-		turret->s.angles[YAW] = anglemod(turret->s.angles[YAW] +
-				((off > is->aim) ? is->aim : (off < -is->aim) ? -is->aim : off));
+		there = SF_TurnTurret(turret, at, 3.4f + 0.6f * tough);
+		yaw = (float)fabs(SF_YawOff(turret->s.angles[YAW], self->s.angles[YAW]));
+		/* (clear of its hull) */
+		down = (yaw < 29) ? 17.2f : ((yaw > 57) && (yaw < 95)) ? 11.5f : 5.7f;
+		SF_Tilt(turret, is, 0, at, 45, down, 3.4f + 0.6f * tough, false);
+		there = SF_Tilt(turret, is, 1, at, 45, down, 3.4f + 0.6f * tough, false) && there;
+	}
+	else
+	{
+		SF_PointOf(turret->s.origin, turret->s.angles, sf_tank_barrels[1].place, start);
+		VectorSubtract(at, start, v);
+		yaw = SF_YawOff(vectoyaw(v) - turret->s.angles[YAW], ASIDE(turret->mynoise2));
+		there = fabs(yaw) <= 2.9f;
+		ASIDE(turret->mynoise2) = anglemod(ASIDE(turret->mynoise2) + (there ? yaw : (yaw > 0) ? 2.9f : -2.9f));
+		there = SF_Tilt(turret, is, 1, at, 45, 18, 2.9f, false) && there;
+	}
 
-		if (fabs(off) > is->aim)
-		{
-			return;
-		}
+	SF_PlaceTurret(self, turret, is);
+
+	if (!there)
+	{
+		return;
+	}
+
+	SF_Muzzle(turret, is, 1, start, dir);
+
+	if (is->kind == RIDE_SNOWCAT)
+	{
+		SF_Muzzle(turret, is, 0, v, dir);
+		first = SF_RideFoe(self, v) != NULL;
+	}
+
+	if (!SF_RideFoe(self, start) && ((is->kind != RIDE_SNOWCAT) || !first))
+	{
+		return;
 	}
 
 	since = level.time - ride->burst;
@@ -236,23 +441,17 @@ SF_RideGun(edict_t *self, sf_ride_t *ride, const sf_vehicle_t *is)
 		return;
 	}
 
-	SF_RideShoots(self, start, foe->s.origin, (5 - tough) * 0.03f, 100, "weapons/othermz/machinegun");
-}
+	if (is->kind == RIDE_SNOWCAT)
+	{
+		/* (one of the two is held steady) */
+		SF_Muzzle(turret, is, first ? 0 : 1, start, dir);
+		SF_RideShot(self, start, dir, (5 - tough) * 0.05f, 100, "weapons/othermz/machinegun");
+		SF_Muzzle(turret, is, 1, start, dir);
+		SF_RideShot(self, start, dir, 0, 100, "weapons/othermz/machinegun");
+		return;
+	}
 
-/* ---------------------------------------------------- tanks and snowcats */
-
-/* (its turret is a thing of its own, that goes where it does) */
-static void
-SF_PlaceTurret(edict_t *self, edict_t *turret, const sf_vehicle_t *is)
-{
-	vec3_t back, at;
-
-	turret->s.angles[PITCH] = self->s.angles[PITCH];
-	turret->s.angles[ROLL] = self->s.angles[ROLL];
-	SF_PointOf(self->s.origin, self->s.angles, is->pivot, at);
-	VectorNegate(is->pivot, back);
-	SF_PointOf(at, turret->s.angles, back, turret->s.origin);
-	gi.linkentity(turret);
+	SF_RideShot(self, start, dir, (5 - tough) * 0.03f, 100, "weapons/othermz/machinegun");
 }
 
 /* After whatever moved them this time. */
@@ -278,11 +477,7 @@ SF_FollowVehicles(void)
 
 		if (!is)
 		{
-			if (ride->turret && turret->inuse)
-			{
-				G_FreeEdict(turret);
-			}
-
+			SF_FreeTurret(ride);
 			memset(ride, 0, sizeof(*ride));
 			continue;
 		}
@@ -343,10 +538,9 @@ SF_RideBlast(vec3_t point, const char *effect)
 static void
 SF_Wreck(edict_t *self, sf_ride_t *ride, const sf_vehicle_t *is)
 {
-	if (ride && ride->turret && g_edicts[ride->turret].inuse)
+	if (ride)
 	{
-		G_FreeEdict(&g_edicts[ride->turret]);
-		ride->turret = 0;
+		SF_FreeTurret(ride);
 	}
 
 	if (is->kind == RIDE_TANK)
@@ -413,30 +607,44 @@ SF_Drive(edict_t *self, const sf_vehicle_t *is, const vec3_t to, qboolean back)
 	return false;
 }
 
-/* The turret turns to a point, and the shell goes there and as far on as
- * there is nothing. True: that was it. */
+/* The turret turns to a point and its barrels tilt to it, as far as they go,
+ * and the shell goes where the cannon looks as far as there is nothing.
+ * True: that was it. */
 static qboolean
 SF_Cannon(edict_t *self, sf_ride_t *ride, const sf_vehicle_t *is, const vec3_t to, qboolean fire)
 {
-	static const vec3_t mouth = { 250, -1, 37 };
 	edict_t *turret = &g_edicts[ride->turret];
-	vec3_t v, start, end;
-	float off;
+	vec3_t v, at, start, end;
+	float yaw;
+	qboolean there;
 	trace_t tr;
 
-	if (!ride->turret || !turret->inuse)
+	if (!SF_Armed(ride))
 	{
 		return true;
 	}
 
 	if (ride->phase == 0)
 	{
-		VectorSubtract(to, turret->s.origin, v);
-		off = SF_YawOff(vectoyaw(v), turret->s.angles[YAW]);
-		turret->s.angles[YAW] = anglemod(turret->s.angles[YAW] +
-				((off > is->aim) ? is->aim : (off < -is->aim) ? -is->aim : off));
+		VectorCopy(to, at);
+		at[2] += 12;
+		there = SF_TurnTurret(turret, at, is->aim);
+		yaw = (float)fabs(SF_YawOff(turret->s.angles[YAW], self->s.angles[YAW]));
 
-		if (fabs(off) > is->aim)
+		if (is->kind == RIDE_TANK)
+		{
+			/* (over its hull it does not go down so far) */
+			there = SF_Tilt(turret, is, 0, at, 11.5f, ((yaw < 7.4f) || ((yaw > 46) && (yaw < 137))) ? 2.9f : 1.15f, 1.7f, true) && there;
+		}
+		else
+		{
+			SF_Tilt(turret, is, 0, at, 45, 17.2f, is->aim, true);
+			there = SF_Tilt(turret, is, 1, at, 45, 17.2f, is->aim, true) && there;
+		}
+
+		SF_PlaceTurret(self, turret, is);
+
+		if (!there)
 		{
 			return false;
 		}
@@ -446,9 +654,7 @@ SF_Cannon(edict_t *self, sf_ride_t *ride, const sf_vehicle_t *is, const vec3_t t
 			return true;
 		}
 
-		SF_PointOf(turret->s.origin, turret->s.angles, mouth, start);
-		VectorSubtract(to, start, v);
-		VectorNormalize(v);
+		SF_Muzzle(turret, is, 0, start, v);
 		SF_Effect(SF_EffectIndex("weapons/othermz/tank"), start, v, NULL);
 		gi.sound(self, CHAN_WEAPON, gi.soundindex("impact/explosion/exp1.wav"), 1, 0.5f, 0);
 		VectorMA(start, 4096, v, end);
@@ -459,7 +665,7 @@ SF_Cannon(edict_t *self, sf_ride_t *ride, const sf_vehicle_t *is, const vec3_t t
 			return true;
 		}
 
-		turret->s.frame = 1; /* (it goes back, and comes again) */
+		turret->s.frame = turret->mynoise->s.frame = 1; /* (it goes back, and comes again) */
 		VectorCopy(tr.endpos, ride->at);
 		ride->until = level.time + tr.fraction * 0.8f;
 		ride->phase = 1;
@@ -477,6 +683,83 @@ SF_Cannon(edict_t *self, sf_ride_t *ride, const sf_vehicle_t *is, const vec3_t t
 }
 
 /* ----------------------------------------------------------- helicopters */
+
+/* where they may fly, by what a script said */
+static void
+SF_FlyLimits(vec3_t least, vec3_t most)
+{
+	const sf_flight_t *flight = SF_Flight();
+
+	VectorSet(least, -10000, -10000, -10000);
+	VectorSet(most, 10000, 10000, 10000);
+
+	if (flight->least_set)
+	{
+		VectorCopy(flight->least, least);
+	}
+
+	if (flight->most_set)
+	{
+		VectorCopy(flight->most, most);
+	}
+}
+
+/* So far to its right, or as much of that as is within where it may fly and
+ * not behind something. False: nothing of it is. */
+static qboolean
+SF_ToSide(edict_t *self, float apart, qboolean whole, vec3_t to)
+{
+	vec3_t right, least, most;
+	trace_t tr;
+	int i, k;
+
+	SF_FlyLimits(least, most);
+	AngleVectors(self->s.angles, NULL, right, NULL);
+
+	for (i = 0; i <= 10; i++, apart /= 2)
+	{
+		VectorMA(self->s.origin, apart, right, to);
+
+		for (k = 0; (k < 3) && (to[k] >= least[k]) && (to[k] <= most[k]); k++)
+		{
+		}
+
+		if (k == 3)
+		{
+			tr = gi.trace(self->s.origin, whole ? self->mins : NULL, whole ? self->maxs : NULL, to, self, MASK_SOLID);
+			VectorCopy(tr.endpos, to);
+			return true;
+		}
+	}
+
+	return false;
+}
+
+/* one of the points it was told of, and of what is about that, any of it */
+static void
+SF_APoint(edict_t *self, sf_ride_t *ride, vec3_t to)
+{
+	int which = randk() % ride->numpoints, k;
+	const float *about = SF_RideZone(ride, which);
+	vec3_t least, most;
+	float lo, hi;
+
+	SF_FlyLimits(least, most);
+	VectorCopy(ride->points[which], to);
+
+	for (k = 0; k < 3; k++)
+	{
+		/* (all of it stays inside) */
+		lo = -about[k] - self->mins[k];
+		hi = about[k] - self->maxs[k];
+
+		if (about[k] && (lo < hi))
+		{
+			to[k] += lo + random() * (hi - lo);
+			to[k] = (to[k] < least[k]) ? least[k] : (to[k] > most[k]) ? most[k] : to[k];
+		}
+	}
+}
 
 static qboolean
 SF_Level(edict_t *self)
@@ -538,7 +821,7 @@ SF_Leg(edict_t *self, sf_ride_t *ride, qboolean face)
 static void
 SF_SetOff(edict_t *self, sf_ride_t *ride, const vec3_t to)
 {
-	vec3_t over, end;
+	vec3_t over, end, least, most;
 	trace_t tr;
 	int up;
 
@@ -550,10 +833,24 @@ SF_SetOff(edict_t *self, sf_ride_t *ride, const vec3_t to)
 	VectorCopy(to, end);
 	tr = gi.trace(self->s.origin, NULL, NULL, end, self, MASK_SOLID);
 
+	SF_FlyLimits(least, most);
+
 	for (up = 200; (tr.fraction < 1.0) && (up <= 1600); up *= 2)
 	{
 		VectorCopy(self->s.origin, over);
 		over[2] += up;
+
+		/* (as high as it may, and that is the last there is) */
+		if (over[2] > most[2])
+		{
+			over[2] = most[2];
+			up = 1600;
+
+			if (over[2] <= self->s.origin[2])
+			{
+				break;
+			}
+		}
 
 		if (gi.trace(self->s.origin, NULL, NULL, over, self, MASK_SOLID).fraction < 1.0)
 		{
@@ -711,21 +1008,17 @@ SF_Hover(edict_t *self, sf_ride_t *ride, qboolean fight)
 static void
 SF_HeliFights(edict_t *self, sf_ride_t *ride)
 {
-	vec3_t to, right;
-	trace_t tr;
+	vec3_t to;
 
 	if (ride->mode == 0)
 	{
 		if (ride->numpoints && (randk() % 3))
 		{
-			VectorCopy(ride->points[randk() % ride->numpoints], to);
+			SF_APoint(self, ride, to);
 		}
-		else
+		else if (!SF_ToSide(self, (randk() & 1) ? 400 : -400, true, to))
 		{
-			AngleVectors(self->s.angles, NULL, right, NULL);
-			VectorMA(self->s.origin, (randk() & 1) ? 400 : -400, right, to);
-			tr = gi.trace(self->s.origin, self->mins, self->maxs, to, self, MASK_SOLID);
-			VectorCopy(tr.endpos, to);
+			VectorCopy(self->s.origin, to);
 		}
 
 		SF_SetOff(self, ride, to);
@@ -817,8 +1110,7 @@ SF_HeliDoes(edict_t *self, sf_ride_t *ride, sf_told_t *told)
 {
 	qboolean new = !ride->begun;
 	edict_t *who = (told->target > 0) ? &g_edicts[told->target] : NULL;
-	vec3_t to, right;
-	trace_t tr;
+	vec3_t to;
 
 	ride->begun = 1;
 	VectorCopy(told->to, to);
@@ -918,10 +1210,11 @@ SF_HeliDoes(edict_t *self, sf_ride_t *ride, sf_told_t *told)
 
 			if (new)
 			{
-				AngleVectors(self->s.angles, NULL, right, NULL);
-				VectorMA(self->s.origin, (told->id == 22) ? fabs(told->number) : -fabs(told->number), right, to);
-				tr = gi.trace(self->s.origin, NULL, NULL, to, self, MASK_SOLID);
-				VectorCopy(tr.endpos, to);
+				if (!SF_ToSide(self, (told->id == 22) ? fabs(told->number) : -fabs(told->number), false, to))
+				{
+					return true;
+				}
+
 				SF_SetOff(self, ride, to);
 			}
 
@@ -1007,6 +1300,16 @@ SF_ToldNow(edict_t *self, sf_ride_t *ride, const sf_told_t *told)
 			ride->attack = 0;
 			return true;
 
+		case 35:
+			VectorCopy(told->to, SF_Flight()->least);
+			SF_Flight()->least_set = 1;
+			return true;
+
+		case 36:
+			VectorCopy(told->to, SF_Flight()->most);
+			SF_Flight()->most_set = 1;
+			return true;
+
 		case 42:
 
 			if (ride->numpoints < RIDE_POINTS)
@@ -1018,6 +1321,15 @@ SF_ToldNow(edict_t *self, sf_ride_t *ride, const sf_told_t *told)
 			return true;
 
 		case 43:
+
+			/* (not a point, but what is so far about it) */
+			if (ride->numpoints)
+			{
+				VectorCopy(told->to, SF_RideZone(ride, ride->numpoints - 1));
+			}
+
+			return true;
+
 		case 44:
 		case 45:
 			return true;
@@ -1108,6 +1420,12 @@ SF_VehicleThink(edict_t *self)
 
 	self->nextthink = level.time + FRAMETIME;
 
+	/* (in a game that was saved when they were of one piece with it) */
+	if (ride->turret && g_edicts[ride->turret].inuse && !g_edicts[ride->turret].mynoise)
+	{
+		SF_GiveBarrels(self, &g_edicts[ride->turret], is);
+	}
+
 	if (ride->flags & F_DOWN)
 	{
 		self->s.frame = (self->s.frame + 1) % 99;
@@ -1167,6 +1485,11 @@ SF_VehicleThink(edict_t *self)
 	if (ride->turret && turret->inuse && turret->s.frame)
 	{
 		turret->s.frame = (turret->s.frame + 1) % 5;
+
+		if (SF_Armed(ride) && (is->kind == RIDE_TANK))
+		{
+			turret->mynoise->s.frame = turret->s.frame;
+		}
 	}
 
 	SF_RideGun(self, ride, is);
@@ -1274,12 +1597,12 @@ SF_SpawnVehicle(edict_t *ent)
 		gi.soundindex("ambient/models/tank/tanklp.wav");
 		turret = G_Spawn();
 		turret->classname = "sf_turret";
-		SF_SetModel(turret, is->turret);
 		turret->s.renderfx |= RF_MINLIGHT;
 		turret->solid = SOLID_NOT;
 		turret->movetype = MOVETYPE_NONE;
 		turret->owner = ent;
 		VectorCopy(ent->s.angles, turret->s.angles);
+		SF_GiveBarrels(ent, turret, is);
 		SF_PlaceTurret(ent, turret, is);
 		SV_GhoulIndex((is->kind == RIDE_TANK) ? "ghoul/:tank_wreck" : (char *)is->model);
 
