@@ -18,6 +18,9 @@
 /* what somebody may lose */
 enum { LIMB_HEAD = 1, LIMB_ARM_L, LIMB_ARM_R, LIMB_FOREARM_L, LIMB_FOREARM_R, LIMB_LEG_L, LIMB_LEG_R, LIMB_CALF_L, LIMB_CALF_R };
 #define LIMBS			9
+/* and these are his two halves, when he is cut at the waist */
+#define HALF_UPPER		14
+#define HALF_LOWER		15
 
 typedef struct
 {
@@ -27,6 +30,7 @@ typedef struct
 	float		scale;
 	char		skin[GHOUL_NAME];	/* its picture, if not its own */
 	int			limb;			/* (a person's) it is on, or 0 */
+	qboolean	low;			/* and it is on the lower half of him */
 	qboolean	torn;			/* it is what is seen when that is gone */
 } ghoulpiece_t;
 
@@ -45,8 +49,10 @@ typedef struct
 	int			ground;			/* the node that is on the ground, or -1 */
 	/* (ghoulgore.c) */
 	byte		part[GHOUL_PARTS];	/* what a mesh is of a person */
-	unsigned	can;			/* 1 << limb: he may lose it */
-	short		stump[LIMBS + 1], end[LIMBS + 1];	/* nodes where it is cut: his, its own */
+	byte		low[GHOUL_PARTS/8];	/* the meshes of his lower half */
+	unsigned	can;			/* 1 << limb: he may lose it; 1: he may be cut in two */
+	short		stump[LIMBS + 1], end[LIMBS + 1];	/* nodes where it is cut: his, its own;
+									 * and the lower half's and the upper's, first */
 } ghoulkit_t;
 
 extern float	ghoul_xyz[GHOUL_MAX_CORNERS][3];
@@ -71,8 +77,8 @@ const byte *GhoulKit_PersonOff (const char *name);		/* of one opened before, or 
 #define PERSON_NOWEAPON	1
 #define PERSON_DEAD		2		/* the face's */
 #define PERSON_PAIN		4
-/* then a bit for each limb that is gone; the limb that is all there is of
- * him; and how bad he is hurt in ten places: 0 to 3, the arms and legs but
+/* then a bit for each limb that is gone; the limb, or half, that is all there
+ * is of him; and how bad he is hurt in ten places: 0 to 3, the arms and legs but
  * whether */
 #define PERSON_LOST(limb)	(1u << ((limb) + 2))
 #define PERSON_LOSS			0xff8u	/* any */

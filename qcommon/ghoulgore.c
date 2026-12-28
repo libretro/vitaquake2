@@ -18,6 +18,7 @@
 #define PART_STUMP		0x10			/* of him, where that limb was */
 #define PART_END		0x20			/* of that limb, where it was on him */
 #define PART_WOUND		0x40			/* a place of them; and 0x10: it is on the */
+#define PART_WAIST		0x0f			/* with PART_STUMP: of either half */
 #define PART_FAR		0x10			/* lower half of the arm or the leg */
 
 /* (each is on another, or 0: the body) */
@@ -33,9 +34,17 @@ static qboolean limb_gone (unsigned skin, int limb)
 	return false;
 }
 
-/* is it that one, or on it */
-static qboolean limb_within (int limb, int root)
+static qboolean limb_low (int limb)
 {
+	return limb >= LIMB_LEG_L;
+}
+
+/* is it that one, or on it; or on that half, 0 being the body's own that is
+ * @low or not */
+static qboolean limb_within (int limb, int root, qboolean low)
+{
+	if (root >= HALF_UPPER)
+		return (limb ? limb_low (limb) : low) == (root == HALF_LOWER);
 	for ( ; limb ; limb=limb_on[limb])
 		if (limb == root)
 			return true;
@@ -139,6 +148,26 @@ static int worn_there (const ghoulkit_t *k, const char *what, qboolean upper, qb
 	return -1;
 }
 
+/* Not everything that is worn has a stump for all that is on it: a chest in
+ * armor keeps the arms, one under a gas mask the head, and what is under the
+ * skirt of a coat or a dress stays there as well. */
+static qboolean has_stump (const ghoulkit_t *k, int limb)
+{
+	static const struct { const char *worn; unsigned keeps; }	whole[] = {
+		{ "_ARMORCHEST", 1 << LIMB_ARM_L | 1 << LIMB_ARM_R },
+		{ "_MASKCHEST", 1 << LIMB_HEAD },
+		{ "_DRESSHIPS", 1 << LIMB_LEG_L | 1 << LIMB_LEG_R },
+		{ "_COATHIPS", 1 << LIMB_LEG_L | 1 << LIMB_LEG_R } };
+	const ghoul_t	*g = k->pieces[0].g;
+	int				i, j;
+
+	for (i=0 ; i<g->nummeshes ; i++)
+		for (j=0 ; j<4 ; j++)
+			if ((whole[j].keeps & (1u << limb)) && mesh_on (k, i) && !strcmp (g->meshes[i].name, whole[j].worn))
+				return false;
+	return true;
+}
+
 /* "_CAP_<what>_<towards>[_<cut>]" */
 static byte read_cap (const ghoulkit_t *k, const char *name, qboolean woman, unsigned *can)
 {
@@ -168,11 +197,19 @@ static byte read_cap (const ghoulkit_t *k, const char *name, qboolean woman, uns
 	}
 	a = limb_named (what, woman);
 	b = limb_named (to, woman);
+	if (!a && !b && ((strstr (what, "CHEST") && strstr (to, "HIPS")) || (strstr (what, "HIPS") && strstr (to, "CHEST"))))
+	{
+		/* (he is cut in two there) */
+		is = worn_there (k, what, strstr (what, "HIPS") != NULL, false);
+		return is >= 0 && (is == cut || (is == 0 && cut == 1)) ? (byte)(PART_STUMP | PART_WAIST) : PART_OFF;
+	}
 	if (a == b)
 		return PART_OFF;
 	sided = a > LIMB_HEAD;
-	is = worn_there (k, what, limb_on[a] == b && a, sided);
-	if (is < 0)
+	/* (a jacket's sleeves are at the end of it that a chest's cut is told
+	 * by first) */
+	is = worn_there (k, what, a ? limb_on[a] == b : b == LIMB_ARM_L || b == LIMB_ARM_R, sided);
+	if (is < 0 || (!a && !has_stump (k, b)))
 		return PART_OFF;
 	if (a == LIMB_HEAD || b == LIMB_HEAD)
 		is = is == 3 ? 3 : 0;
@@ -249,15 +286,20 @@ void GhoulKit_Gore (ghoulkit_t *k, qboolean woman)
 {
 	static const char	*bodies[] = { "NECK", "CHEST", "HIPS" };
 	const ghoul_t		*g = k->pieces[0].g;
-	int					i, j;
+	int					i, j, ends = 0;
 
 	k->can = 0;
+	memset (k->low, 0, sizeof(k->low));
 	for (i=0 ; i<g->nummeshes && i<GHOUL_PARTS ; i++)
 	{
 		const char	*name = g->meshes[i].name;
 
 		k->part[i] = !strncmp (name, "_CAP_", 5) ? read_cap (k, name, woman, &k->can) :
 			!strncmp (name, "GZ_", 3) ? read_wound (k, name) : (byte)limb_named (name, woman);
+		if (!strncmp (name, "_CAP_HIPS", 9) || !strncmp (name, "_CAP_COATHIPS", 13) || (name[0] == '_' && strncmp (name, "_CAP_", 5) && strstr (name, "HIPS")))
+			k->low[i >> 3] |= 1 << (i & 7);
+		if (k->part[i] == (PART_STUMP | PART_WAIST))
+			ends |= k->low[i >> 3] & (1 << (i & 7)) ? 2 : 1;
 	}
 	for (i=1 ; i<=LIMBS ; i++)
 	{
@@ -279,6 +321,10 @@ void GhoulKit_Gore (ghoulkit_t *k, qboolean woman)
 		if (k->stump[i] < 0 || (k->end[i] < 0 && i != LIMB_HEAD))
 			k->can &= ~(1u << i);
 	}
+	k->stump[0] = find_cut (g, "HIPS", "CHEST");
+	k->end[0] = find_cut (g, "CHEST", "HIPS");
+	if (ends == 3 && k->stump[0] >= 0 && k->end[0] >= 0)
+		k->can |= 1;
 }
 
 /*
@@ -292,15 +338,20 @@ qboolean GhoulKit_Shown (const ghoulkit_t *k, int piece, int mesh, unsigned skin
 {
 	const ghoulpiece_t	*p = &k->pieces[piece];
 	int					root = PERSON_ROOT (skin), limb, part;
+	qboolean			low;
 
 	if (piece)
 	{
 		/* (bone and torn flesh is where something was) */
+		if (p->torn && !p->limb)
+			return root == HALF_UPPER || root == HALF_LOWER;
 		if (p->torn)
-			return !root && (skin & PERSON_LOST (p->limb)) && !limb_gone (skin, limb_on[p->limb]);
-		return !limb_gone (skin, p->limb) && (!root || limb_within (p->limb, root));
+			return (!root || (root >= HALF_UPPER && limb_within (p->limb, root, false)))
+				&& (skin & PERSON_LOST (p->limb)) && !limb_gone (skin, limb_on[p->limb]);
+		return !limb_gone (skin, p->limb) && (!root || limb_within (p->limb, root, p->low));
 	}
 	part = mesh < GHOUL_PARTS ? k->part[mesh] : 0;
+	low = mesh < GHOUL_PARTS && (k->low[mesh >> 3] & (1 << (mesh & 7)));
 	limb = part & 15;
 	if (part & PART_WOUND)
 	{
@@ -308,22 +359,27 @@ qboolean GhoulKit_Shown (const ghoulkit_t *k, int piece, int mesh, unsigned skin
 
 		if (limb >= WOUNDS || !PERSON_WOUND (skin, limb))
 			return false;
+		low = limb == WOUND_GUT_F || limb == WOUND_GUT_B;
 		limb = on[limb];
 		if (part & PART_FAR)
 			limb += 2;
-		return !limb_gone (skin, limb) && (!root || limb_within (limb, root));
+		return !limb_gone (skin, limb) && (!root || limb_within (limb, root, low));
 	}
 	switch (part & 0x30)
 	{
 	case PART_OFF:
 		return false;
 	case PART_STUMP:
+		if (limb == PART_WAIST)
+			return root >= HALF_UPPER && limb_within (0, root, low);
+		if (root >= HALF_UPPER)
+			return (skin & PERSON_LOST (limb)) && !limb_gone (skin, limb_on[limb]) && limb_within (limb, root, false);
 		return (skin & PERSON_LOST (limb)) && !limb_gone (skin, limb_on[limb])
-			&& (!root || (limb_on[limb] && limb_within (limb_on[limb], root)));
+			&& (!root || (limb_on[limb] && limb_within (limb_on[limb], root, false)));
 	case PART_END:
 		return limb == root;
 	default:
-		return mesh_on (k, mesh) && !limb_gone (skin, limb) && (!root || limb_within (limb, root));
+		return mesh_on (k, mesh) && !limb_gone (skin, limb) && (!root || limb_within (limb, root, low));
 	}
 }
 

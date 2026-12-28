@@ -93,7 +93,8 @@ SF_Blood(const char *name, vec3_t at, vec3_t dir)
 void
 SF_LimbTouch(edict_t *self, edict_t *other, cplane_t *plane, csurface_t *surf)
 {
-	if (other == self->owner)
+	/* (without a plane somebody walks over it) */
+	if ((other == self->owner) || !plane)
 	{
 		return;
 	}
@@ -103,18 +104,27 @@ SF_LimbTouch(edict_t *self, edict_t *other, cplane_t *plane, csurface_t *surf)
 		gi.sound(self, CHAN_AUTO, gi.soundindex("impact/gore/limbfall.wav"), 0.6f, ATTN_NORM, 0);
 	}
 
+	/* (half of somebody is too much to stand on its end; he lies when what
+	 * is left of a bounce is what SV_Physics_Toss stops) */
+	if ((plane->normal[2] > 0.7f) && (self->velocity[2] > -120) &&
+		(PERSON_ROOT(self->s.skinnum) == HALF_UPPER))
+	{
+		self->s.angles[PITCH] = (sin(self->s.angles[PITCH] * M_PI / 180) > 0) ? 88 : -88;
+		self->s.angles[ROLL] = 0;
+	}
+
 	if (VectorLength(self->velocity) < 40)
 	{
 		VectorClear(self->avelocity);
 	}
-	else if (plane && (self->count < 4))
+	else if (self->count < 4)
 	{
 		SF_Blood("gore/danglyblood", self->s.origin, plane->normal);
 	}
 }
 
 /* what is cut off flies the way of the blow */
-static void
+static edict_t *
 SF_ThrowLimb(edict_t *who, int limb, vec3_t dir)
 {
 	edict_t *it = NULL, *first = NULL;
@@ -122,9 +132,9 @@ SF_ThrowLimb(edict_t *who, int limb, vec3_t dir)
 	vec3_t v;
 	int i, count = 0;
 
-	if (!GhoulKit_Cut(who->model, limb, true, who->s.frame, cut))
+	if (!GhoulKit_Cut(who->model, (limb == HALF_UPPER) ? 0 : limb, true, who->s.frame, cut))
 	{
-		return;
+		return NULL;
 	}
 
 	while ((it = G_Find(it, FOFS(classname), "sf_limb")) != NULL)
@@ -147,8 +157,8 @@ SF_ThrowLimb(edict_t *who, int limb, vec3_t dir)
 	it->s.modelindex = who->s.modelindex;
 	it->s.modelindex2 = who->s.modelindex2;
 	it->s.frame = who->s.frame;
-	it->s.skinnum = (int)(((unsigned)who->s.skinnum & ~PERSON_LOST(limb)) | ((unsigned)limb << PERSON_ROOT_SHIFT) |
-			PERSON_NOWEAPON);
+	it->s.skinnum = (int)(((unsigned)who->s.skinnum & ~((limb <= LIMBS) ? PERSON_LOST(limb) : 0)) |
+			((unsigned)limb << PERSON_ROOT_SHIFT) | PERSON_NOWEAPON);
 	VectorCopy(who->s.angles, it->s.angles);
 	SF_OfHim(who, cut, it->s.origin);
 	VectorCopy(it->s.origin, it->s.old_origin);
@@ -163,15 +173,22 @@ SF_ThrowLimb(edict_t *who, int limb, vec3_t dir)
 
 	it->velocity[2] += 100;
 	it->movetype = MOVETYPE_BOUNCE;
-	it->solid = SOLID_NOT;
+	it->solid = SOLID_TRIGGER; /* (it is told when it hits something) */
 	it->clipmask = MASK_SOLID;
 	VectorSet(it->mins, -3, -3, -3);
 	VectorSet(it->maxs, 3, 3, 3);
+
+	if (limb == HALF_UPPER)
+	{
+		it->mins[2] = -7;
+	}
+
 	it->touch = SF_LimbTouch;
 	it->think = G_FreeEdict;
 	it->nextthink = level.time + 40 + random() * 20;
 	gi.linkentity(it);
 	SF_EffectOn(SF_EffectIndex("gore/stumpblood"), it);
+	return it;
 }
 
 /* He loses it. False: he cannot, or has already. */
@@ -321,6 +338,13 @@ SF_TearApart(edict_t *who, vec3_t from)
 		}
 	}
 
+	/* (what is left of him above the waist) */
+	if ((flown < 2) && (sf_bursts <= 2) && !(randk() % 3))
+	{
+		VectorSet(d, dir[0] + crandom() * 1.5f, dir[1] + crandom() * 1.5f, dir[2] + 1 + random());
+		SF_ThrowLimb(who, HALF_UPPER, d);
+	}
+
 	SF_Chunks(who->s.origin, up, 6, 1, KIND_FLESH, 35, vec3_origin);
 	SF_Effect(SF_EffectIndex("gore/gibbody"), who->s.origin, up, NULL);
 
@@ -333,6 +357,37 @@ SF_TearApart(edict_t *who, vec3_t from)
 	who->think = G_FreeEdict;
 	who->nextthink = level.time + 1;
 	gi.linkentity(who);
+}
+
+/* He is cut in two at the waist, and his legs stay where they were. False: he
+ * cannot be. */
+qboolean
+SF_CutInTwo(edict_t *who, vec3_t dir)
+{
+	vec3_t up = { 0, 0, 1 };
+	edict_t *half;
+
+	if (PERSON_ROOT(who->s.skinnum))
+	{
+		return true; /* (he is already) */
+	}
+
+	if (gi.cvar("lock_sever", "0", 0)->value)
+	{
+		return false;
+	}
+
+	half = SF_ThrowLimb(who, HALF_UPPER, dir);
+
+	if (!half)
+	{
+		return false;
+	}
+
+	who->s.skinnum = (int)((unsigned)who->s.skinnum | ((unsigned)HALF_LOWER << PERSON_ROOT_SHIFT) | PERSON_NOWEAPON);
+	SF_Blood("gore/hugeburst2", half->s.origin, up);
+	SF_Chunks(half->s.origin, up, 6, 1, KIND_FLESH, 35, vec3_origin);
+	return true;
 }
 
 void

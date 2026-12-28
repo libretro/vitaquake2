@@ -1246,6 +1246,7 @@ qboolean SF_Spared(const edict_t *targ, const edict_t *attacker);
 void SF_Wound(edict_t *who, const char *part, int damage, vec3_t dir, vec3_t point, qboolean heavy);
 void SF_SplitUse(edict_t *self, edict_t *other, edict_t *activator);
 void SF_TearApart(edict_t *who, vec3_t from);
+qboolean SF_CutInTwo(edict_t *who, vec3_t dir);
 void SF_PrecacheGore(void);
 void SF_Chunks(vec3_t at, vec3_t dir, int count, int size, int kind, int surface, const vec3_t room);
 void SF_Middle(edict_t *ent, vec3_t at);

@@ -2130,7 +2130,7 @@ void
 SF_SplitUse(edict_t *self, edict_t *other, edict_t *activator)
 {
 	edict_t *who = NULL;
-	vec3_t from;
+	vec3_t from, up = { 0, 0, 1 };
 
 	while ((who = G_Find(who, FOFS(classname), "m_x_mraiderboss2")) != NULL)
 	{
@@ -2138,7 +2138,21 @@ SF_SplitUse(edict_t *self, edict_t *other, edict_t *activator)
 		{
 			VectorCopy(who->s.origin, from);
 			from[2] += 40;
-			SF_TearApart(who, from);
+
+			/* (his death may be what asks for this: he is not killed again) */
+			if ((who->deadflag != DEAD_DEAD) && (who->health > 0))
+			{
+				who->health = 1;
+				who->takedamage = DAMAGE_YES;
+				T_Damage(who, self, self, up, who->s.origin, vec3_origin, 1000, 0, DAMAGE_NO_KNOCKBACK, MOD_UNKNOWN);
+			}
+
+			/* (what cannot be cut in two is torn to pieces) */
+			if (who->inuse && !SF_CutInTwo(who, up))
+			{
+				SF_TearApart(who, from);
+			}
+
 			return;
 		}
 	}

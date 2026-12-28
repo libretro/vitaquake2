@@ -26,8 +26,8 @@ import struct
 import sys
 
 # (Soldier of Fortune's layout)
-SOF_MODES = ('sof', 'sofbare', 'sofman', 'sofpast', 'soffoe', 'sofscene', 'sofsound', 'sofeffect', 'sofequip', 'sofmission', 'sofdog', 'sofmenu', 'sofpage', 'sofhead', 'sofarm', 'sofblown', 'sofgren', 'sofbreak', 'soflamp', 'sofgun', 'sofdekker', 'sofuse', 'sofgone',
-             'soforder', 'sofkill', 'sofhostage', 'sofhostages', 'sofmonitor', 'sofbang', 'sofsides', 'sofbody', 'sofshine', 'sofaim', 'sofaims', 'sofglass')
+SOF_MODES = ('sof', 'sofbare', 'sofman', 'sofpast', 'soffoe', 'sofscene', 'sofsound', 'sofeffect', 'sofequip', 'sofmission', 'sofdog', 'sofmenu', 'sofpage', 'sofhead', 'sofarm', 'sofsleeve', 'sofmask', 'sofblown', 'sofgren', 'sofbreak', 'soflamp', 'sofgun', 'sofdekker', 'sofuse', 'sofgone',
+             'soforder', 'sofkill', 'sofhostage', 'sofhostages', 'sofmonitor', 'sofbang', 'sofsides', 'sofbody', 'sofshine', 'sofaim', 'sofaims', 'sofglass', 'sofhalf')
 
 
 def pcx(width, height, pixels, palette):
@@ -740,7 +740,7 @@ def box_map(mode=''):
         entities = entities.replace(b'"origin" "-64 -100 -30"', b'"origin" "-120 -100 40"')
         entities = entities.replace(b'"classname" "misc_teleporter_dest"', b'"classname" "item_ammo_sp_pistol"')
         entities = entities.replace(b'"angle" "20"', b'"angle" "0"')
-        if mode in ('sofman', 'sofpast', 'soffoe', 'sofhead', 'sofarm', 'sofgren', 'sofshine'):
+        if mode in ('sofman', 'sofpast', 'soffoe', 'sofhead', 'sofarm', 'sofsleeve', 'sofmask', 'sofgren', 'sofshine'):
             # (somebody before the player, whose death is told of: with his
             # back to him, or - soffoe - facing him, and he has seen him)
             entities = entities.replace(b'"classname" "misc_iraq_pottery"\n"origin" "40 30 -40"',
@@ -757,7 +757,7 @@ def box_map(mode=''):
             entities = entities.replace(b'"classname" "m_irq_msoldier2b"\n"origin" "40 0 -30"', b'"classname" "m_irq_mrepguard1b"\n"origin" "108 0 -26"')
             entities = entities.replace(b'"origin" "-64 0 -40"\n"angle" "0"', b'"origin" "-108 0 -40"\n"angle" "0"')
             assert b'-108 0 -40' in entities
-        if mode in ('sofhead', 'sofarm'):
+        if mode in ('sofhead', 'sofarm', 'sofsleeve', 'sofmask'):
             # (at the player's feet: what takes a limb off)
             entities = entities.rstrip(b'\0') + b'{\n"classname" "item_weapon_pistol2"\n"origin" "-64 0 -40"\n}\n\0'
         if mode == 'sofblown':
@@ -813,6 +813,13 @@ def box_map(mode=''):
                 b'{\n"classname" "m_x_chopper_green"\n"origin" "60 -60 0"\n"spawnflags" "1"\n"targetname" "heli"\n}\n'
                 b'{\n"classname" "script_runner"\n"origin" "0 0 0"\n"targetname" "begin"\n"script" "rhitest/aim"\n}\n'
                 b'{\n"classname" "trigger_always"\n"origin" "0 0 0"\n"target" "begin"\n"delay" "1"\n}\n\0')
+        if mode == 'sofhalf':
+            # (the last of them, who is cut in two after a second)
+            entities = entities.replace(b'"classname" "misc_iraq_pottery"\n"origin" "40 30 -40"',
+                                        b'"classname" "m_x_mraiderboss2"\n"origin" "120 20 -30"\n"angle" "180"')
+            entities = entities.rstrip(b'\0') + (
+                b'{\n"classname" "func_Dekker_split"\n"origin" "0 0 0"\n"targetname" "split"\n}\n'
+                b'{\n"classname" "trigger_always"\n"origin" "0 0 0"\n"target" "split"\n"delay" "1"\n}\n\0')
         if mode == 'sofglass':
             # (a helicopter in a box that is half holes, with a gun that a
             # script tells to look up; and a crate that leans to one side)
@@ -929,7 +936,7 @@ def box_map(mode=''):
                 b'{\n"classname" "script_runner"\n"origin" "0 0 0"\n"targetname" "begin"\n"script" "rhitest/cut"\n}\n'
                 b'{\n"classname" "trigger_always"\n"origin" "0 0 0"\n"target" "begin"\n"delay" "1"\n}\n\0')
             assert b'm_x_msam' in entities
-    if mode in ('sofhead', 'sofarm', 'sofdekker'):
+    if mode in ('sofhead', 'sofarm', 'sofsleeve', 'sofmask', 'sofdekker'):
         # (he looks down a little: what he shoots is not to be their heads)
         entities = entities.replace(b'"origin" "-64 0 -40"\n"angle" "0"', b'"origin" "-64 0 -40"\n"angles" "7 0 0"')
         assert b'"angles" "7 0 0"' in entities
@@ -1537,7 +1544,7 @@ def main():
                 files['sound/weapons/gren/throw.wav'] = wav(22050, 0.4, 230)
                 files['ghoul/items/projectiles/grenade.ghb'] = ghb('BOX', 4.0)
                 files['ghoul/items/projectiles/box.tga'] = tga(32, 32, lambda x, y: (90, 90, 90))
-            if mode in ('sofhead', 'sofarm'):
+            if mode in ('sofhead', 'sofarm', 'sofsleeve', 'sofmask'):
                 files['ghoul/weapon/inview/pistol2/pistol2.ghb'] = files[gun + '.ghb']
                 files['ghoul/weapon/inview/pistol2/pistol1.tga'] = tga(32, 32, lambda x, y: (200, 200, 60))
                 files['ghoul/enemy/bolt/w_pistol2.ghb'] = ghb('B', 4.0)
@@ -1602,16 +1609,30 @@ def main():
             man = 'ghoul/enemy/meso/'
             bolts = [('QUAKE_GROUND', (0.0, 0.0, -24.0)), ('QUAKE_ORIGIN', (0.0, 0.0, 0.0)), ('WBOLT_HAND_R', (0.0, -28.0, 0.0))]
             parts = None
-            if mode in ('sofhead', 'sofarm', 'sofblown'):
+            if mode in ('sofhead', 'sofarm', 'sofsleeve', 'sofmask', 'sofblown'):
                 # (what is shot at is a head, or an arm where one would be:
-                # its stump is red, the arm's own end blue)
-                limb, cut = ('LBICEP', '_T') if mode == 'sofarm' else ('HEAD', '')
-                parts = [('_CHEST', 'B', (0, 0, 0), (1, 1, 0.7)), ('_' + limb + cut, 'LIMB', (0.2, 0.2, 0.75), (0.8, 0.8, 1)),
+                # its stump is red, the arm's own end blue. sofsleeve: a
+                # jacket, with stumps for two kinds of sleeve; the other's is
+                # green. sofmask: a chest that keeps the head)
+                limb, cut = ('LBICEP', {'sofarm': '_T', 'sofsleeve': '_BULKY'}[mode]) if mode in ('sofarm', 'sofsleeve') else ('HEAD', '')
+                parts = [({'sofsleeve': '_CHEST_B_T', 'sofmask': '_MASKCHEST'}.get(mode, '_CHEST'), 'B', (0, 0, 0), (1, 1, 0.7)), ('_LBICEP_B_T' if mode == 'sofsleeve' else '_' + limb + cut, 'LIMB', (0.2, 0.2, 0.75), (0.8, 0.8, 1)),
                          ('_CAP_CHEST_' + limb + cut, 'STUMP', (0.3, 0.3, 0.7), (0.7, 0.7, 0.74)),
                          ('_CAP_%s_CHEST%s' % (limb, cut), 'END', (0.2, 0.2, 0.7), (0.8, 0.8, 0.74))]
+                if mode == 'sofsleeve':
+                    parts.append(('_CAP_CHEST_LBICEP_TIGHT', 'LIMB2', (0.3, 0.3, 0.7), (0.7, 0.7, 0.74)))
                 bolts += [('GBOLT_CAP_CHEST_' + limb, (0.0, 0.0, 10.0)), ('GBOLT_CAP_%s_CHEST' % limb, (0.0, 0.0, 10.0))]
+                for name, colour in (('limb', (230, 200, 40)), ('limb2', (0, 255, 0)), ('stump', (255, 0, 0)), ('end', (0, 0, 255))):
+                    files[man + name + '.tga'] = tga(32, 32, lambda x, y: colour)
+            if mode == 'sofhalf':
+                # (his legs are yellow and red where he was cut, the rest of
+                # him green and blue there)
+                parts = [('_TIGHTCHEST', 'B', (0, 0, 0.5), (1, 1, 1)), ('_TIGHTHIPS', 'LIMB', (0, 0, 0), (1, 1, 0.5)),
+                         ('_CAP_HIPS_CHEST_TIGHT', 'STUMP', (0.1, 0.1, 0.45), (0.9, 0.9, 0.6)),
+                         ('_CAP_CHEST_HIPS_TIGHT', 'END', (0.1, 0.1, 0.4), (0.9, 0.9, 0.55))]
+                bolts += [('GBOLT_CAP_CHEST_HIPS_TIGHT', (0.0, 0.0, 0.0)), ('GBOLT_CAP_HIPS_CHEST_TIGHT', (0.0, 0.0, 0.0))]
                 for name, colour in (('limb', (230, 200, 40)), ('stump', (255, 0, 0)), ('end', (0, 0, 255))):
                     files[man + name + '.tga'] = tga(32, 32, lambda x, y: colour)
+                files['sound/impact/gore/limbfall.wav'] = wav(22050, 0.3, 230)
             files[man + 'meso.ghb'] = ghb('B', 48.0, bolts, parts=parts, shine=(1, 0.1, 1) if mode == 'sofshine' else (0, 0, 0), sequences=(
                 ('STD_ISTAND_N_MRS_2', ()), ('STD_R_N_MRS_2', ()), ('STD_A_FWD_MS_2', ()),
                 ('STD_F_FWD_M_2', ((0.0, 'fire', ''),)),

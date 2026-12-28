@@ -342,17 +342,17 @@ static int piece_limb (const char *place)
 }
 
 /* bone, and what hangs about it */
-static void add_torn (ghoulkit_t *k, int limb)
+static void add_torn (ghoulkit_t *k, int limb, qboolean own_end)
 {
 	ghoulpiece_t	*p = &k->pieces[k->numpieces];
-	const char		*file = limb == LIMB_HEAD ? "g_neck_torn_anim2" : limb <= LIMB_ARM_R ? "g_arm_torn_anim1" : "g_bone_anim1";
-	const char		*own = limb == LIMB_HEAD ? "TO_GBOLT_CAP_CHEST_HEAD" : limb == LIMB_ARM_L ? "TO_GBOLT_CAP_CHEST_LBICEP" :
+	const char		*file = !limb ? "g_guts_lrg" : limb == LIMB_HEAD ? "g_neck_torn_anim2" : limb <= LIMB_ARM_R ? "g_arm_torn_anim1" : "g_bone_anim1";
+	const char		*own = !limb ? "TO_GBOLT_CAP_CHEST_HIPS" : limb == LIMB_HEAD ? "TO_GBOLT_CAP_CHEST_HEAD" : limb == LIMB_ARM_L ? "TO_GBOLT_CAP_CHEST_LBICEP" :
 		limb == LIMB_ARM_R ? "TO_GBOLT_CAP_CHEST_RBICEP" : "TO_GBOLT";
 
 	if (k->numpieces == GHOUL_PIECES)
 		return;
 	memset (p, 0, sizeof(*p));
-	p->host = k->stump[limb];
+	p->host = own_end ? k->end[limb] : k->stump[limb];
 	p->g = Ghoul_Load (va ("ghoul/enemy/bolt/%s.ghb", file));
 	p->own = p->g ? Ghoul_FindNode (p->g, own) : -1;
 	if (p->own < 0)
@@ -438,10 +438,19 @@ qboolean GhoulKit_OpenPerson (ghoulkit_t *k, const char *name)
 			add_piece (k, word + 1, woman || strstr (path, "/ecto/") ? 1.125f : 1.14286f);
 	}
 	for (i=1 ; i<k->numpieces ; i++)
-		k->pieces[i].limb = piece_limb (k->pieces[0].g->nodes[k->pieces[i].host].name);
+	{
+		const char	*place = k->pieces[0].g->nodes[k->pieces[i].host].name;
+
+		k->pieces[i].limb = piece_limb (place);
+		k->pieces[i].low = strstr (place, "HIP") != NULL;
+	}
 	for (i=1 ; i<=LIMBS ; i++)
 		if (k->can & (1u << i))
-			add_torn (k, i);
+			add_torn (k, i, false);
+	/* (what is seen of him at the waist is as well on the one half as the
+	 * other) */
+	if (k->can & 1)
+		add_torn (k, 0, true);
 	return true;
 }
 

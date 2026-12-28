@@ -744,8 +744,11 @@ the end of `sf_items`: a saved game knows them by their place.
 What somebody has lost and where he is hurt is in his skin number
 (`PERSON_LOST`, `PERSON_WOUND` in `ghoulkit.h`): his model has a stump for
 every end of a limb and wounds over all of it, and `ghoulgore.c` tells by
-their names which go with what he wears. A limb that flies is an entity with
-his model and the limb as its root. `lock_gorezones`, `lock_sever` and
+their names which go with what he wears. Clothes without a stump keep the
+limb (armor the arms, a mask the head, a coat or a dress the legs). A limb
+that flies is an entity with his model and the limb as its root; so is his
+upper half (`HALF_UPPER`), and he is `HALF_LOWER` from then on. It is a
+trigger, or it would not be told that it lands. `lock_gorezones`, `lock_sever` and
 `lock_blood` leave it all out. What breaks - a pane, a crate, the things in
 `sf_breaks` - is one message too (`SF_Chunks`): the client has the pieces
 (`client/cl_chunks.c`), in room set aside, and nothing knows of them.

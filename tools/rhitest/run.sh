@@ -811,7 +811,7 @@ linux() {
    # (what is shot off somebody: his head is gone, and red where it was;
    # an arm flies, blue where it was on him; a grenade leaves nothing of him; and one of
    # them throws one, which is heard)
-   for m in sofhead sofarm sofblown sofgren sofbreak; do python3 $T/make_pak.py "$WORK/$m" $m || fails=$((fails + 1)); done
+   for m in sofhead sofarm sofsleeve sofmask sofhalf sofblown sofgren sofbreak; do python3 $T/make_pak.py "$WORK/$m" $m || fails=$((fails + 1)); done
    sof_seen() { # sof_seen MODE PAD FRAMES R G B LEAST [MOST]...: so much of these colours is there
       mode=$1 pad=$2 frames=$3; shift 3
       rm -rf "$WORK/$mode/base/save"
@@ -824,6 +824,11 @@ linux() {
    check "core in software: Soldier of Fortune's people: one with his head on" sof_seen sofhead 1:7:1 119 255 206 49 14000 16000 255 0 0 0 0
    check "core in software: ...it is shot off him" sof_seen sofhead 150:13:20 300 255 206 49 0 0 255 0 0 2000 3500 156 207 99 90000 120000
    check "core in software: ...an arm flies" sof_seen sofarm 150:13:20 170 255 206 49 6000 9000 0 0 255 800 2000 255 0 0 1700 3500
+   check "core in software: ...one out of a jacket: that sleeve's stump" sof_seen sofsleeve 150:13:20 170 255 0 0 1700 3500 0 255 0 0 0
+   check "core in software: ...and a gas mask keeps the head on" sof_seen sofmask 150:13:20 300 255 206 49 12000 27000 255 0 0 0 0
+   check "core in software: somebody who is cut in two: the upper half flies" sof_seen sofhalf 1:7:1 44 156 207 99 3500 6500
+   check "core in software: ...and the legs stay, with a stump" sof_seen sofhalf 1:7:1 300 255 0 0 1500 2500 156 207 99 0 0
+   check "core's sound: ...and it is heard to land" env RHITEST_PAD=1:7:1 RHITEST_AUDIO=1500 RHITEST_TONES=230:150 "$WORK/host_soft" "$CORE" "$WORK/sofhalf/base/pak0.pak" 200 320x240 320 240
    check "core in software: ...a grenade leaves nothing of him" sof_seen sofblown 120:7:4 420 156 207 99 0 100 255 206 49 0 0
    check "core in software: ...one stands where none was thrown" sof_seen sofblown 1:7:1 420 156 207 99 21000 25000
    # (one who shines, with a shadow, and without either)

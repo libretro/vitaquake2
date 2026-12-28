@@ -303,6 +303,9 @@ static qboolean R_GhoulEnd (const rghoul_t *r, int limb, int frame, float *at)
 	float			m[4][3], n[4][3];
 	int				j;
 
+	/* (he who was cut in two has his origin where it was) */
+	if (limb == HALF_UPPER)
+		limb = 0;
 	if (limb > LIMBS || r->kit.end[limb] < 0 || !GhoulKit_Place (&r->kit, 0, frame, m))
 		return false;
 	Ghoul_NodeMatrix (g, &g->nodes[r->kit.end[limb]], frame, n);
