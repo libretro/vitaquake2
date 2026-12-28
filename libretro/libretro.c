@@ -43,7 +43,9 @@
 #endif
 
 static bool first_boot = true;
+#ifdef HAVE_REF_GL
 static qboolean gl_set = false;
+#endif
 bool is_soft_render = false;
 /* Software renderer: composite a truecolor RGB565 sky over the paletted
  * frame when env/<sky><suffix>.tga skies are present. Toggled by the
@@ -72,7 +74,9 @@ bool cdaudio_enabled = true;
 float libretro_hud_scale = 0.5f;
 #ifdef HAVE_REF_GL
 extern cvar_t *gl_shadows;
+#ifdef HAVE_OPENGL
 static bool libretro_shared_context = false;
+#endif
 /* A hardware renderer (ref_gl) draws, on OpenGL or through hw_backend */
 static bool enable_opengl = true;
 float libretro_gl_modulate = 2.0f;
@@ -899,22 +903,22 @@ static void core_gl_unbind(void)
 
 extern bool shutdown_core;
 
-static void context_destroy(void) 
+bool first_reset = true;
+
+#ifdef HAVE_REF_GL
+static void context_destroy(void)
 {
 #ifdef HAVE_RHI
    if (hw_backend)
       rhi_context_destroy();
 #endif
-#ifdef HAVE_REF_GL
    GL_GpuContext(NULL, NULL);
-#endif
    context_needs_reinit = true;
 }
 
 extern void restore_textures(void);
 extern void GL_RestoreLightmaps(void);
 extern void GL_ContextRestored(void);
-bool first_reset = true;
 
 static void context_reset(void)
 {
@@ -958,13 +962,9 @@ static void context_reset(void)
 #endif
    context_needs_reinit = false;
 }
+#endif
 
 #ifdef HAVE_OPENGL
-static bool context_framebuffer_lock(void *data)
-{
-   return false;
-}
-
 bool initialize_opengl(void)
 {
    memset(&hw_render, 0, sizeof(hw_render));
@@ -1481,7 +1481,7 @@ static unsigned game_module_for_content(const char *path, const char *dir)
 {
    unsigned i       = game_module_for_dir(path_basename(dir));
    const char *file = path_basename(path);
-   if (i == GAME_MODULE_HERETIC2 && strncasecmp(file, "htic2", 5))
+   if (i == GAME_MODULE_HERETIC2 && !string_starts_with_case_insensitive(file, "htic2"))
       i = GAME_MODULE_SOF;
    return i;
 }
@@ -2325,7 +2325,9 @@ void Sys_SetAutoRun (int on)
 static void update_variables(bool startup)
 {
    struct retro_variable var;
+#ifdef HAVE_REF_GL
    struct retro_core_option_display option_display;
+#endif
 
    var.key = "vitaquakeii_framerate";
    var.value = NULL;

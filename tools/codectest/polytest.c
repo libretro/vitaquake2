@@ -49,7 +49,7 @@ void CrossProduct(vec3_t a, vec3_t b, vec3_t out)
    out[2] = a[0] * b[1] - a[1] * b[0];
 }
 
-void VectorScale(vec3_t in, vec_t scale, vec3_t out)
+void VectorScale(const vec3_t in, vec_t scale, vec3_t out)
 {
    out[0] = in[0] * scale;
    out[1] = in[1] * scale;

@@ -33,6 +33,22 @@ jobs:
           make clean && make -j$(nproc) HAVE_VULKAN=0
           make clean && make -j$(nproc) HAVE_OPENGL=0 HAVE_VULKAN=0
           make clean
+      - name: No warnings, on any compiler
+        # (-std=c99 on the web's compiler: a function that is not in C99 is
+        # an error there, and nothing else here is so strict)
+        run: |
+          sudo apt-get install -y --no-install-recommends emscripten
+          if grep -rnwE "str(n?)(casecmp|icmp)|_str(n?)icmp" --include=*.c --include=*.h . | grep -vE "^(\./)?(libretro-common|deps)/"; then
+            echo "string_is_equal_case_insensitive (libretro-common), or the games' Q_stricmp"; exit 1
+          fi
+          make clean && make -j$(nproc) CC="gcc -Werror"
+          make clean && make -j$(nproc) CC="clang -Werror" CXX=clang++
+          make clean && make -j$(nproc) platform=emscripten CC="emcc -Werror" AR=emar
+          make clean platform=emscripten
+          make clean && make -j$(nproc) platform=win CC="x86_64-w64-mingw32-gcc -Werror"
+          make clean && make -j$(nproc) CC="gcc -Werror" HAVE_OPENGL=0
+          make clean && make -j$(nproc) CC="gcc -Werror" HAVE_OPENGL=0 HAVE_VULKAN=0
+          make clean
       - name: New code is C89
         run: |
           C89="-std=c89 -ansi -pedantic -Werror=pedantic -Werror=declaration-after-statement -Wno-long-long -Wno-variadic-macros -Wall -D__LIBRETRO__ -Ilibretro-common/include -Ideps/vulkan-headers/include"

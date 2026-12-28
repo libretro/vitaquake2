@@ -406,7 +406,6 @@ void M_Main_Draw (void)
 	int ystart;
 	int	xoffset;
 	int widest = -1;
-	int totalheight = 0;
 	char litname[80];
 	float scale = SCR_GetMenuScale();
 	char *names[] =
@@ -437,7 +436,6 @@ void M_Main_Draw (void)
 
 		if ( w > widest )
 			widest = w;
-		totalheight += ( h + 12 );
 	}
 
 	ystart = ( viddef.height / (2 * scale) - 110 );

@@ -589,7 +589,7 @@ void SV_WriteServerFile (qboolean autosave)
 		Com_sprintf (comment,sizeof(comment), "%2i:%i%i:%i%i  ", (played / 3600) % 100,
 			(played / 60) % 60 / 10, (played / 60) % 10,
 			played % 60 / 10, played % 10);
-		strncat (comment, sv.configstrings[CS_NAME], sizeof(comment)-1-strlen(comment) );
+		Q_strlcat (comment, sv.configstrings[CS_NAME], sizeof(comment));
 	}
 	else
 	{	// autosaved

@@ -576,7 +576,6 @@ void SpawnEntities (const char *mapname, char *entities, const char *spawnpoint)
 	const char	*com_token;
 	int			i;
 	float		skill_level;
-	int oldmaxent;
 
 	skill_level = floor (skill->value);
 	if (skill_level < 0)
@@ -683,7 +682,6 @@ void SpawnEntities (const char *mapname, char *entities, const char *spawnpoint)
 		ED_CallSpawn (ent);
 	}	
 
-	oldmaxent = globals.num_edicts;
 
 	gi.dprintf("%i entities created\n", globals.num_edicts);
 	gi.dprintf ("%i entities inhibited\n", inhibit);
@@ -876,10 +874,10 @@ void SP_worldspawn (edict_t *ent)
 	if (ent->message && ent->message[0])
 	{
 		gi.configstring (CS_NAME, ent->message);
-		strncpy (level.level_name, ent->message, sizeof(level.level_name));
+		Com_sprintf (level.level_name, sizeof(level.level_name), "%s", ent->message);
 	}
 	else
-		strncpy (level.level_name, level.mapname, sizeof(level.level_name));
+		Com_sprintf (level.level_name, sizeof(level.level_name), "%s", level.mapname);
 
 	if (st.sky && st.sky[0])
 		gi.configstring (CS_SKY, st.sky);

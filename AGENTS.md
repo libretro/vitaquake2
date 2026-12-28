@@ -493,6 +493,24 @@ New files are C89 that MSVC compiles: declarations at the top of a block,
 `/* */` comments, no designated initializers, compound literals or VLAs.
 `ref_gl/rhi` and `tools/` build with `-std=c89 -pedantic`.
 
+## Only functions every platform has
+
+No `strcasecmp`, `strncasecmp`, `stricmp` or `_stricmp`: they are not in
+C, their header differs, and compilers for the web and for consoles take
+a function they do not know for an error. The core compares with
+libretro-common's `string_is_equal_case_insensitive` and
+`string_starts_with_case_insensitive` (`string/stdstring.h`, true when
+they are equal), the engine and the games with `Q_stricmp`. The same goes
+for anything else that is not in C89: take it from libretro-common.
+
+## No warnings
+
+Every build is free of warnings under `-Wall`: gcc, clang, emscripten and
+mingw, and with `HAVE_OPENGL=0` and `HAVE_VULKAN=0`. CI builds with
+`-Werror`. A warning is mended where it comes from - a `const` that was
+missing, a variable nothing reads taken out - not with a cast or a
+`-Wno-`: some have been faults. Older code is held to this as well.
+
 ## No abort, exit or stdio
 
 Core code reports through the frontend's log callback (`Com_Printf`) and

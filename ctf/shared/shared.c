@@ -297,10 +297,7 @@ R_ConcatTransforms(const float in1[3][4], const float in2[3][4], float out[3][4]
 float
 Q_fabs(float f)
 {
-	int tmp = *(int *)&f;
-
-	tmp &= 0x7FFFFFFF;
-	return *(float *)&tmp;
+	return (float)fabs(f);
 }
 
 float
@@ -1131,11 +1128,7 @@ Com_PageInMemory(const byte *buffer, int size)
 int
 Q_stricmp(const char *s1, const char *s2)
 {
-#ifdef _MSC_VER
-	return stricmp(s1, s2);
-#else
-	return strcasecmp(s1, s2);
-#endif
+	return Q_strncasecmp(s1, s2, 99999);
 }
 
 int

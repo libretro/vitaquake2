@@ -32,6 +32,7 @@
 #include <file/file_path.h>
 #include <retro_dirent.h>
 #include <streams/file_stream.h>
+#include <string/stdstring.h>
 #include <vfs/vfs_implementation.h>
 #ifdef HAVE_RAR
 #include <rar/rrar_archive.h>
@@ -544,7 +545,7 @@ static bool Name_Ends(const char *name, const char *end)
 {
 	const size_t n = strlen(name), m = strlen(end);
 
-	return n >= m && !strcasecmp(name + n - m, end);
+	return n >= m && string_is_equal_case_insensitive(name + n - m, end);
 }
 
 /* ------------------------------------------- InstallShield's cabinet */
@@ -1055,26 +1056,26 @@ static int Cue_Read(const char *path, char *text, track_t *tracks)
 		if (!strncmp(line, "\357\273\277", 3))	/* (a mark some editors make) */
 			line += 3;
 		rest = Cue_Word(line, word, sizeof(word));
-		if (!strcasecmp(word, "FILE"))
+		if (string_is_equal_case_insensitive(word, "FILE"))
 		{
 			rest = Cue_Word(rest, name, sizeof(name));
 			Cue_Word(rest, word, sizeof(word));
-			image = strcasecmp(word, "BINARY") ? -1 : Cue_Open(path, name);
-			if (image < 0 && !count && !strcasecmp(word, "BINARY"))
+			image = string_is_equal_case_insensitive(word, "BINARY") ? Cue_Open(path, name) : -1;
+			if (image < 0 && !count && string_is_equal_case_insensitive(word, "BINARY"))
 				image = Cue_Namesake(path);
 			if (image < 0)
 				Disc_Say("not found, or not to be played", name);
 			t = NULL;
 			at = from = 0;
 		}
-		else if (!strcasecmp(word, "TRACK") && image >= 0 && count < MAX_TRACKS)
+		else if (string_is_equal_case_insensitive(word, "TRACK") && image >= 0 && count < MAX_TRACKS)
 		{
 			t = &tracks[count++];
 			memset(t, 0, sizeof(*t));
 			rest = Cue_Word(rest, word, sizeof(word));
 			t->number = atoi(word);
 			Cue_Word(rest, word, sizeof(word));
-			t->audio = !strcasecmp(word, "AUDIO");
+			t->audio = string_is_equal_case_insensitive(word, "AUDIO");
 			slash = strchr(word, '/');
 			t->sector = !t->audio && slash ? atoi(slash + 1) : RAW_SECTOR;
 			if (t->sector < SECTOR || t->sector > RAW_SECTOR)
@@ -1082,7 +1083,7 @@ static int Cue_Read(const char *path, char *text, track_t *tracks)
 			t->image = image;
 			t->begin = -1;
 		}
-		else if (!strcasecmp(word, "INDEX") && t && t->begin < 0
+		else if (string_is_equal_case_insensitive(word, "INDEX") && t && t->begin < 0
 			&& sscanf(rest, "%d %d:%d:%d", &index, &m, &s, &fr) == 4
 			&& m >= 0 && m < 1000 && s >= 0 && s < 60 && fr >= 0 && fr < 75)
 		{
@@ -1260,10 +1261,10 @@ static int Rar_Volumes(const char *path)
 
 	for (p = path ; *p ; p++)
 	{
-		if (strncasecmp(p, "part", 4))
+		if (!string_starts_with_case_insensitive(p, "part"))
 			continue;
 		n = strspn(p + 4, "0123456789");
-		if (n && n < 5 && !strcasecmp(p + 4 + n, ".rar"))
+		if (n && n < 5 && string_is_equal_case_insensitive(p + 4 + n, ".rar"))
 		{
 			part = p + 4;
 			digits = (int)n;
@@ -2039,9 +2040,9 @@ static int Pack_Game(int i)
 			{
 				memcpy(name, list + k, 56);
 				name[56] = 0;
-				if (Name_Ends(name, ".ghb") || !strcasecmp(name, "sound/sound.ams"))
+				if (Name_Ends(name, ".ghb") || string_is_equal_case_insensitive(name, "sound/sound.ams"))
 					game = 2;
-				else if (!strcasecmp(name, "pics/colormap.pcx"))
+				else if (string_is_equal_case_insensitive(name, "pics/colormap.pcx"))
 					game = 0;
 			}
 	}
@@ -2065,7 +2066,7 @@ static int Game_Guess(const char *ask)
 
 	for (i = 0 ; i < last && first < 0 ; i++)
 		if (!strcmp(Name_Base(files[i].name), "pak0.pak") && (game = Pack_Game(i)) >= 0
-			&& (!ask[0] || !strcasecmp(ask, games[game].ask)))
+			&& (!ask[0] || string_is_equal_case_insensitive(ask, games[game].ask)))
 			first = i;
 	if (first < 0)
 		return -1;
@@ -2182,7 +2183,7 @@ bool Disc_IsImage(const char *path)
 	{
 		const size_t m = strlen(ends[i]);
 
-		if (n > m && path[n - m - 1] == '.' && !strncasecmp(path + n - m, ends[i], m))
+		if (n > m && path[n - m - 1] == '.' && string_starts_with_case_insensitive(path + n - m, ends[i]))
 			return true;
 	}
 	return false;
@@ -2575,7 +2576,7 @@ bool Disc_Mount(const char *path, const struct retro_vfs_interface_info *fronten
 	if (!Disc_AnyGame())
 		Gzips_List();
 	for (i = 0 ; i < NUM_GAMES && found < 0 ; i++)
-		if (!ask[0] || !strcasecmp(ask, games[i].ask))
+		if (!ask[0] || string_is_equal_case_insensitive(ask, games[i].ask))
 		{
 			game = i;
 			found = Game_Find(i);

@@ -531,7 +531,8 @@ void CL_ParseConfigString (void)
 	if (i < 0 || i >= MAX_CONFIGSTRINGS)
 		Com_Error (ERR_DROP, "configstring > MAX_CONFIGSTRINGS");
 	s = MSG_ReadString(&net_message);
-	strcpy (cl.configstrings[i], s);
+	/* (a long one goes on into the next ones, but not past the last) */
+	Q_strlcpy ((char *)cl.configstrings + i * MAX_QPATH, s, sizeof(cl.configstrings) - i * MAX_QPATH);
 
 	// do something apropriate 
 

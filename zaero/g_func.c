@@ -489,8 +489,6 @@ void plat_blocked (edict_t *self, edict_t *other)
 		if (other)
 		{
 			/* Hack for entity without it's origin near the model */
-			vec3_t save;
-			VectorCopy(other->s.origin,save);
 			VectorMA (other->absmin, 0.5, other->size, other->s.origin);
 
 			BecomeExplosion1(other);
@@ -1272,8 +1270,6 @@ void door_blocked  (edict_t *self, edict_t *other)
 		if (other)
 		{
 			/* Hack for entitiy without their origin near the model */
-			vec3_t save;
-			VectorCopy(other->s.origin,save);
 			VectorMA (other->absmin, 0.5, other->size, other->s.origin);
 
 			BecomeExplosion1(other);
@@ -1673,8 +1669,6 @@ void train_blocked (edict_t *self, edict_t *other)
 		if (other)
 		{
 			/* Hack for entity without an origin near the model */			
-			vec3_t save;
-			VectorCopy(other->s.origin,save);
 			VectorMA (other->absmin, 0.5, other->size, other->s.origin);
 
 			BecomeExplosion1(other);
@@ -2245,8 +2239,6 @@ void door_secret_blocked  (edict_t *self, edict_t *other)
 		if (other)
 		{
 			/* Hack for entities without their origin near the model */
-			vec3_t save;
-			VectorCopy(other->s.origin,save);
 			VectorMA (other->absmin, 0.5, other->size, other->s.origin);
 
 			BecomeExplosion1(other);

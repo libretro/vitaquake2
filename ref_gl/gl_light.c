@@ -31,6 +31,7 @@ static int	r_dlightframecount;
 
 #define	DLIGHT_CUTOFF	64
 
+#undef Q_ftol
 #define Q_ftol (int)
 
 /*

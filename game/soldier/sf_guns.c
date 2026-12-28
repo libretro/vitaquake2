@@ -440,7 +440,7 @@ SF_GunPart(edict_t *self, const char *model, const sf_gun_t *is)
 qboolean
 SF_SpawnGun(edict_t *ent)
 {
-	static const char *sounds[] = { "enemy/mgun/trnslow.wav", "enemy/mgun/trnstop.wav", "enemy/mgun/wake.wav",
+	static char *sounds[] = { "enemy/mgun/trnslow.wav", "enemy/mgun/trnstop.wav", "enemy/mgun/wake.wav",
 		"enemy/mgun/wake2.wav", "weapons/autoshot/fire.wav", NULL };
 	static const char *effects[] = { "weapons/othermz/autogun", "weapons/world/autogundeath", "weapons/world/airexplode",
 		"environ/quickfireburst", NULL };

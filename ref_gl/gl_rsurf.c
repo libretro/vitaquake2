@@ -475,7 +475,7 @@ static void R_RenderBrushPoly (msurface_t *fa)
 	}
 
 	/* dynamic this frame or dynamic previously */
-	if ( ( fa->dlightframe == r_refgl_framecount ) )
+	if ( fa->dlightframe == r_refgl_framecount )
 	{
 dynamic:
 		if ( gl_dynamic->value )

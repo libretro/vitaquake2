@@ -28,7 +28,7 @@
 
 /* What the two files under test take from the rest of the core */
 refimport_t ri;
-void Com_sprintf (char *dest, int size, char *fmt, ...)
+void Com_sprintf (char *dest, int size, const char *fmt, ...)
 {
    va_list args;
 
