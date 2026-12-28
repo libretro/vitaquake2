@@ -90,6 +90,7 @@ static int R_GhoulWounds (char (*names)[MAX_QPATH], int max)
 
 qboolean R_GhoulOpen (rghoul_t *r, const char *name)
 {
+	static char		*glass[] = { "GLASS", "CANOPY", "ROTOR_DISC", "BEAM", "BLUECONE", "REDCONE" };
 	char		dir[MAX_QPATH], *slash;
 	const char	*texture;
 	int			i, j, k, m = 0;
@@ -98,7 +99,8 @@ qboolean R_GhoulOpen (rghoul_t *r, const char *name)
 	if (!GhoulKit_Open (&r->kit, name))
 		return false;
 	r->police = strstr (name, "/car_american/") != NULL;
-	r->casts = r->kit.person || strstr (r->kit.pieces[0].g->name, "/enemy/");
+	/* (a pilot's head is in his cockpit) */
+	r->casts = r->kit.person || (strstr (r->kit.pieces[0].g->name, "/enemy/") && !strstr (r->kit.pieces[0].g->name, "/chopper/head"));
 	VectorSet (r->mins, 99999, 99999, 99999);
 	VectorSet (r->maxs, -99999, -99999, -99999);
 	for (i=0 ; i<r->kit.numpieces ; i++)
@@ -112,6 +114,10 @@ qboolean R_GhoulOpen (rghoul_t *r, const char *name)
 		for (j=0 ; j<g->nummats && m<RGHOUL_MATERIALS ; j++, m++)
 		{
 			r->shine[m] = -1;
+			r->glass[m] = g->mats[j].additive;
+			for (k=0 ; k<(int)(sizeof(glass)/sizeof(glass[0])) && g->mats[j].alpha ; k++)
+				if (!Q_stricmp ((char *)g->mats[j].name, glass[k]))
+					r->glass[m] = true;
 			r->first[m] = r->numimages;
 			texture = g->mats[j].texture;
 			for (k=0 ; k<r->kit.numskins ; k++)
@@ -128,14 +134,14 @@ qboolean R_GhoulOpen (rghoul_t *r, const char *name)
 				r->count[m] = R_GhoulList (dir, texture, r->names + r->numimages, RGHOUL_IMAGES - r->numimages);
 			for (k=0 ; k<r->count[m] ; k++)
 			{
-				r->added[r->numimages] = g->mats[j].additive;
+				r->colors[r->numimages] = g->mats[j].additive || g->mats[j].alpha;
 				r->solid[r->numimages++] = !g->mats[j].alpha;
 			}
 			if (g->mats[j].gloss && g->mats[j].shine[0] && r->numimages < RGHOUL_IMAGES
 				&& R_GhoulList (dir, g->mats[j].shine, r->names + r->numimages, 1))
 			{
 				r->shine[m] = r->numimages;
-				r->added[r->numimages] = true;
+				r->colors[r->numimages] = true;
 				r->solid[r->numimages++] = true;
 			}
 		}
@@ -149,8 +155,8 @@ qboolean R_GhoulOpen (rghoul_t *r, const char *name)
 				r->solid[i] = r->solid[j] = false;
 	for (i=0 ; i<r->numimages ; i++)
 		for (j=0 ; j<i ; j++)
-			if (r->added[i] != r->added[j] && !strcmp (r->names[i], r->names[j]))
-				r->added[i] = r->added[j] = true;
+			if (r->colors[i] != r->colors[j] && !strcmp (r->names[i], r->names[j]))
+				r->colors[i] = r->colors[j] = true;
 	return true;
 }
 
@@ -429,6 +435,24 @@ static const short *R_LampsAt (const bsplamp_t *lamps, int numlamps, const float
 	return own;
 }
 
+void R_GhoulMiddle (const rghoul_t *r, const float *origin, vec3_t angles, float scale, vec3_t out)
+{
+	vec3_t	axis[3];
+	float	middle[3];
+	int		i;
+
+	VectorCopy (origin, out);
+	for (i=0 ; i<3 && r->mins[i] <= 0 && r->maxs[i] >= 0 ; i++)
+		;
+	if (i == 3)
+		return;
+	AngleVectors (angles, axis[0], axis[1], axis[2]);
+	for (i=0 ; i<3 ; i++)
+		middle[i] = (r->mins[i] + r->maxs[i])*0.5f*(scale > 0 ? scale : 1);
+	for (i=0 ; i<3 ; i++)
+		out[i] += axis[0][i]*middle[0] - axis[1][i]*middle[1] + axis[2][i]*middle[2];
+}
+
 void R_GhoulLight (const rghoul_t *r, int piece, const void *lamps, int numlamps, const float *origin,
 	vec3_t axis[3], const float *move, const float *light)
 {
@@ -606,7 +630,7 @@ void R_ShadowPiece (const rghoul_t *r, int piece, int frame, int skin, const flo
 {
 	const ghoul_t	*g = r->kit.pieces[piece].g;
 	const float		*p;
-	int				i, j;
+	int				i, j, before = shadow_indexes;
 
 	if (shadow_points + g->numcorners > SHADOW_POINTS)
 		return;
@@ -621,13 +645,15 @@ void R_ShadowPiece (const rghoul_t *r, int piece, int frame, int skin, const flo
 	{
 		const ghoulsurf_t	*s = &g->surfs[i];
 
-		if (g->mats[s->material].additive || g->mats[s->material].opacity < 0.5f
+		/* (nor has what is mostly holes, as the disc its blades make) */
+		if (g->mats[s->material].additive || g->mats[s->material].alpha || g->mats[s->material].opacity < 0.5f
 			|| shadow_indexes + s->numindexes > SHADOW_INDEXES || !R_GhoulSeen (r, piece, s->mesh, frame, skin))
 			continue;
 		for (j=0 ; j<s->numindexes ; j++)
 			shadow_index[shadow_indexes++] = (unsigned short)(shadow_points + g->indexes[s->firstindex + j]);
 	}
-	shadow_points += g->numcorners;
+	if (shadow_indexes > before)
+		shadow_points += g->numcorners;
 }
 
 /* a triangle, and its corners however small it is */

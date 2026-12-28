@@ -27,7 +27,7 @@ import sys
 
 # (Soldier of Fortune's layout)
 SOF_MODES = ('sof', 'sofbare', 'sofman', 'sofpast', 'soffoe', 'sofscene', 'sofsound', 'sofeffect', 'sofequip', 'sofmission', 'sofdog', 'sofmenu', 'sofpage', 'sofhead', 'sofarm', 'sofblown', 'sofgren', 'sofbreak', 'soflamp', 'sofgun', 'sofdekker', 'sofuse', 'sofgone',
-             'soforder', 'sofkill', 'sofhostage', 'sofhostages', 'sofmonitor', 'sofbang', 'sofsides', 'sofbody', 'sofshine', 'sofaim', 'sofaims')
+             'soforder', 'sofkill', 'sofhostage', 'sofhostages', 'sofmonitor', 'sofbang', 'sofsides', 'sofbody', 'sofshine', 'sofaim', 'sofaims', 'sofglass')
 
 
 def pcx(width, height, pixels, palette):
@@ -116,12 +116,14 @@ def md2_to_fm(data):
 
 
 def tga(width, height, pixel):
-    """An uncompressed 24-bit TGA, top row first; pixel(x, y) gives (r, g, b)."""
-    out = bytearray(struct.pack('<BBBHHBHHHHBB', 0, 0, 2, 0, 0, 0, 0, 0, width, height, 24, 0x20))
+    """An uncompressed TGA, top row first; pixel(x, y) gives (r, g, b), or
+    (r, g, b, a) for one of 32 bits."""
+    bits = 8 * len(pixel(0, 0))
+    out = bytearray(struct.pack('<BBBHHBHHHHBB', 0, 0, 2, 0, 0, 0, 0, 0, width, height, bits, 0x20 | (8 if bits == 32 else 0)))
     for y in range(height):
         for x in range(width):
-            r, g, b = pixel(x, y)
-            out += bytes((b, g, r))
+            r, g, b, *a = pixel(x, y)
+            out += bytes((b, g, r, *a))
     return bytes(out)
 
 
@@ -811,6 +813,15 @@ def box_map(mode=''):
                 b'{\n"classname" "m_x_chopper_green"\n"origin" "60 -60 0"\n"spawnflags" "1"\n"targetname" "heli"\n}\n'
                 b'{\n"classname" "script_runner"\n"origin" "0 0 0"\n"targetname" "begin"\n"script" "rhitest/aim"\n}\n'
                 b'{\n"classname" "trigger_always"\n"origin" "0 0 0"\n"target" "begin"\n"delay" "1"\n}\n\0')
+        if mode == 'sofglass':
+            # (a helicopter in a box that is half holes, with a gun that a
+            # script tells to look up; and a crate that leans to one side)
+            entities = entities.replace(b'"classname" "misc_iraq_pottery"\n"origin" "40 30 -40"',
+                                        b'"classname" "misc_iraq_pottery"\n"origin" "40 60 -30"\n"angles" "0 0 40"')
+            entities = entities.rstrip(b'\0') + (
+                b'{\n"classname" "m_x_chopper_green"\n"origin" "120 10 20"\n"angle" "180"\n"spawnflags" "1"\n"targetname" "heli"\n}\n'
+                b'{\n"classname" "script_runner"\n"origin" "0 0 0"\n"targetname" "begin"\n"script" "rhitest/look"\n}\n'
+                b'{\n"classname" "trigger_always"\n"origin" "0 0 0"\n"target" "begin"\n"delay" "1"\n}\n\0')
         if mode == 'sofmission':
             # (two seconds, and what comes of them; a tank and a helicopter
             # that a script has something for; and something new to do)
@@ -1148,13 +1159,14 @@ def sof_menus():
     return files
 
 
-def ghb(texture, size, bolts=(), sequences=(('BOX', ()),), place=(0.0, 0.0, 0.0), parts=None, shine=(0, 0, 0)):
+def ghb(texture, size, bolts=(), sequences=(('BOX', ()),), place=(0.0, 0.0, 0.0), parts=None, shine=(0, 0, 0), holes=False):
     """A model of Soldier of Fortune's: a box that grows by half over the
     second half of a sequence, one frame to a chunk; with a node for each of
     the bolts. A sequence is a name and what happens in it, and when; what
     goes by STD_W in it goes 5 units a frame, by its QUAKE_ORIGIN. Its parts,
     if it is not one box: a name, a texture and two corners of each, 0 to 1. What
-    shines of it: how red it is, how narrow, and how much."""
+    shines of it: how red it is, how narrow, and how much. With holes, its
+    picture's alpha counts."""
     parts = parts or (('BOX', texture, (0, 0, 0), (1, 1, 1)),)
     def string(text):
         return struct.pack('<I', len(text)) + text.encode()
@@ -1206,7 +1218,7 @@ def ghb(texture, size, bolts=(), sequences=(('BOX', ()),), place=(0.0, 0.0, 0.0)
         a += struct.pack('<II', number * 4, 4)
     a += struct.pack('<I', len(parts))
     for name, picture, _, _ in parts:
-        a += string(name) + bytes(6) + struct.pack('<I', 2)
+        a += string(name) + bytes((0, holes, 0, 0, 0, 0)) + struct.pack('<I', 2)
         a += string(picture) + string('') + bytes((1, 0, 1, 1)) + const(b'\0') + const(unit) + b'\x01'
         a += string('') + string('') + bytes(4) + const(b'\0') + const(unit) + b'\x01'
         a += const(struct.pack('<3f', 1, 1, 1)) + const(struct.pack('<3f', shine[0], 0, 0))
@@ -1468,6 +1480,10 @@ def main():
         if mode == 'sofuse':
             files['strip/box.sp'] = (b'VERSION 1\r\nID 200\r\nREFERENCE BOX\r\n'
                                      b'INDEX 1\r\n{\r\n   REFERENCE L1\r\n   TEXT_ENGLISH "It is unlocked."\r\n}\r\n')
+        if mode == 'sofglass':
+            files['ds/rhitest/look.os'] = script(
+                (2, b'heli\0' + bytes([3]) + struct.pack('<i', 0)), ('push', 'heli'), (17, b'\x07\x00'), ('var', 0), (7,),
+                ('var', 0), ('push', 30), ('push', (-500.0, 0.0, 500.0)), ('push', 1000.0), (0x28, b'\x06'), (20,))
         if mode in ('sofaim', 'sofaims'):
             files['ds/rhitest/aim.os'] = sof_aim(mode == 'sofaim')
         if mode == 'sofmission':
@@ -1557,6 +1573,16 @@ def main():
                     files['ghoul/objects/generic/gun_big/%s.ghb' % name] = ghb('GUN', 20.0)
                 files['ghoul/objects/generic/gun_big/gun.tga'] = tga(32, 32, lambda x, y: (40, 230, 230))
                 files['sound/enemy/mgun/wake2.wav'] = wav(22050, 0.4, 230)
+            if mode == 'sofglass':
+                box = 'ghoul/enemy/chopper/'
+                files[box + 'cobrass.ghb'] = ghb('BOX', 30.0, [('ROTOR_MAIN', (0.0, 0.0, 0.0))])
+                files[box + 'box.tga'] = tga(32, 32, lambda x, y: (90, 90, 90))
+                files[box + 'rotor_anim.ghb'] = ghb('BLADES', 36.0, [('TO_ROTOR', (0.0, 0.0, 0.0))], holes=True)
+                files[box + 'blades.tga'] = tga(32, 32, lambda x, y: (230, 40, 40, 255 if y < 16 else 0))
+                files[box + 'barrel.ghb'] = ghb('BARREL', 10.0, place=(0.0, 158.0, 27.0))
+                files[box + 'head.ghb'] = ghb('BARREL', 4.0)
+                files[box + 'barrel.tga'] = tga(32, 32, lambda x, y: (40, 230, 230))
+                files['ghoul/objects/iraq/pottery/pottery.ghb'] = ghb('POTTERY', 12.0, place=(0.0, 0.0, 18.0))
             if mode in ('sofmission', 'sofaim', 'sofaims'):
                 for name in ('chopper/cobrass', 'tank/tank', 'tank/turret'):
                     files['ghoul/enemy/%s.ghb' % name] = ghb('BOX', 30.0, [('BOLT_CANON', (20.0, 0.0, 0.0)), ('ROTOR_MAIN', (0.0, 0.0, 20.0))])

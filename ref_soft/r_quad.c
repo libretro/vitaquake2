@@ -14,6 +14,7 @@
 #define QUAD_NEAREST	4.0f
 #define QUAD_RUN		16
 #define QUAD_ONFLOOR	0x10000	/* it lies on what is there: as near, or a little less */
+#define QUAD_DEPTH		(1<<20)	/* where there is most of it, it is in the way */
 
 /* what is lost of a color as it goes into 16 bits, or into the palette, is
  * spread over the pixels next to each other: with many layers of what is
@@ -39,7 +40,7 @@ typedef struct
 static void R_QuadRun (const quadpaint_t *p, int x, int y, int count, const quadvert_t *at, const quadvert_t *dx)
 {
 	pixel_t			*dest = d_viewbuffer + d_scantable[y] + x;
-	const short		*depth = d_pzbuffer + d_zwidth*y + x;
+	short			*depth = d_pzbuffer + d_zwidth*y + x;
 	unsigned short	*over = sw_sky_overlay && d_viewbuffer == vid.buffer ? sw_sky_overlay + (dest - vid.buffer) : NULL;
 	const byte		*add = spread[y & 3];
 	float			zi = at->zi, szi = at->szi, tzi = at->tzi, light = at->light;
@@ -109,6 +110,8 @@ static void R_QuadRun (const quadpaint_t *p, int x, int y, int count, const quad
 				a = (c[3]*(la >> 16)) >> 8;
 				if (a < 2)
 					continue;
+				if ((p->flags & QUAD_DEPTH) && c[3] > 127)
+					depth[i] = (short)((izi - (izi >> 7)) >> 16);
 				r = r > 65535 ? 255 : r >> 8;
 				g = g > 65535 ? 255 : g >> 8;
 				b = b > 65535 ? 255 : b >> 8;
@@ -244,11 +247,13 @@ static void R_Quad (const quadpaint_t *paint, const float (*xyz)[3], const float
 		R_QuadTriangle (paint, &out[0], &out[i-1], &out[i]);
 }
 
-/* A triangle of a figure that is added to what is there: @at has where each
- * corner is on the screen and 1 over how far off, @uv where on the picture
- * (NULL: it is white), @light how much there is of @color. Seen from behind
- * there is none of it, but with @twosided. */
-void SWR_AddTriangle (const image_t *image, float at[3][3], float uv[3][2], const float *light, const float *color, qboolean twosided)
+/* A triangle of a figure that is mixed with what is there, as much as its
+ * picture and @opacity say, or added to it (@opacity is 0). With an @opacity
+ * under 0 it is in the way of what is drawn after it. @at has where
+ * each corner is on the screen and 1 over how far off, @uv where on the
+ * picture (NULL: it is white), @light how much there is of @color when it is
+ * added. Seen from behind there is none of it, but with @twosided. */
+void SWR_AddTriangle (const image_t *image, float at[3][3], float uv[3][2], const float *light, const float *color, float opacity, qboolean twosided)
 {
 	static const unsigned	white = 0xffffffff;
 	quadpaint_t		paint;
@@ -266,7 +271,8 @@ void SWR_AddTriangle (const image_t *image, float at[3][3], float uv[3][2], cons
 	paint.g = (int)(color[1]*256);
 	paint.b = (int)(color[2]*256);
 	paint.a = 256;
-	paint.flags = QUAD_ADD | QUAD_ONFLOOR;
+	paint.flags = opacity < 0 ? QUAD_ONFLOOR | QUAD_DEPTH : opacity ? QUAD_ONFLOOR : QUAD_ADD | QUAD_ONFLOOR;
+	opacity = (float)fabs (opacity);
 	/* (a picture that is laid out more than once is drawn from where the
 	 * triangle begins on it) */
 	for (i=0 ; i<2 ; i++)
@@ -281,7 +287,7 @@ void SWR_AddTriangle (const image_t *image, float at[3][3], float uv[3][2], cons
 		v[i].zi = at[i][2];
 		v[i].szi = (uv[i][0] - low[0])*v[i].zi;
 		v[i].tzi = (uv[i][1] - low[1])*v[i].zi;
-		v[i].light = light[i];
+		v[i].light = opacity ? opacity : light[i];
 	}
 	R_QuadTriangle (&paint, &v[0], &v[1], &v[2]);
 }

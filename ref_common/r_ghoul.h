@@ -18,10 +18,11 @@ typedef struct
 	int				firstmat[GHOUL_PIECES], numimages;
 	short			first[RGHOUL_MATERIALS], count[RGHOUL_MATERIALS];	/* a material's */
 	short			shine[RGHOUL_MATERIALS];	/* its picture of what shines, or -1 */
+	qboolean		glass[RGHOUL_MATERIALS];	/* what is behind it is seen, whenever that is drawn */
 	qboolean		casts;		/* a shadow */
 	struct image_s	*images[RGHOUL_IMAGES];
 	qboolean		solid[RGHOUL_IMAGES];	/* (R_LoadSolid) */
-	qboolean		added[RGHOUL_IMAGES];	/* to what is there: its own colors are wanted */
+	qboolean		colors[RGHOUL_IMAGES];	/* mixed with what is there: its own are wanted */
 	char			names[RGHOUL_IMAGES][MAX_QPATH];
 } rghoul_t;
 
@@ -52,6 +53,10 @@ void R_GhoulScale (const rghoul_t *r, int piece, float scale);
  * is no person's may be of one mesh, times 256 and from 1.) */
 qboolean R_GhoulAny (const rghoul_t *r, int piece, int skin);
 qboolean R_GhoulSeen (const rghoul_t *r, int piece, int mesh, int frame, int skin);
+
+/* Where the light on a figure is taken: at its origin, but in the middle of
+ * it if that is not in it at all and may be in a wall. */
+void R_GhoulMiddle (const rghoul_t *r, const float *origin, vec3_t angles, float scale, vec3_t out);
 
 /* How a figure is lit, a corner at a time: by the light where it is (@light),
  * and by the lamps of the level that are nearest it, at most three.

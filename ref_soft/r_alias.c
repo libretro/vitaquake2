@@ -548,7 +548,12 @@ void R_AliasSetupLighting (void)
 	}
 	else
 	{
-		SWR_LightPoint (refsoft_currententity->origin, light);
+		vec3_t	at;
+
+		VectorCopy (refsoft_currententity->origin, at);
+		if (refsoft_currentmodel->type == mod_ghoul)
+			R_GhoulMiddle ((rghoul_t *)refsoft_currentmodel->extradata, refsoft_currententity->origin, refsoft_currententity->angles, refsoft_currententity->scale, at);
+		SWR_LightPoint (at, light);
 	}
 
 	// save off light value for server to look at (BIG HACK!)
@@ -719,10 +724,12 @@ void SWR_InitGhouls (void)
 	R_ShadowsClear ();
 }
 
-/* What of a surface is added to what is there, which the palette has no way
- * to: all of it, as light as it is, or what of it shines. */
+/* What of a surface is added to what is there or, with an opacity (less than
+ * nothing: and is in the way of what is behind it, where there is most of it),
+ * mixed with it, which the palette has no way to: all of it, as light as it is, or
+ * what of it shines. */
 static void R_AliasAddSurface (const ghoul_t *g, const ghoulsurf_t *s, const finalvert_t *verts, const image_t *image,
-	const float *shineviewer, qboolean left)
+	const float *shineviewer, float opacity, qboolean left)
 {
 	const ghoulmat_t		*m = &g->mats[s->material];
 	const unsigned short	*index = g->indexes + s->firstindex;
@@ -764,10 +771,12 @@ static void R_AliasAddSurface (const ghoul_t *g, const ghoulsurf_t *s, const fin
 			float	most = color[0] > color[1] ? color[0] : color[1];
 
 			most = color[2] > most ? color[2] : most;
+			if (opacity)
+				most = 3;
 			for (j=0 ; j<3 ; j++)
 				color[j] = color[j]/most*(image || shineviewer ? 1 : m->color[j]);
 		}
-		SWR_AddTriangle (image, at, uv, light, color, m->twosided);
+		SWR_AddTriangle (image, at, uv, light, color, opacity, m->twosided);
 	}
 }
 
@@ -775,6 +784,7 @@ static void R_AliasDrawGhoulPiece (const rghoul_t *r, int piece)
 {
 	extern void	(*d_pdrawspans)(void *);
 	extern void R_PolysetDrawSpans8_Opaque( void * );
+	extern void R_PolysetDrawSpans8_Holes( void * );
 	extern void R_PolysetDrawSpans8_33( void * );
 	extern void R_PolysetDrawSpans8_66( void * );
 	static finalvert_t	verts[GHOUL_MAX_CORNERS];
@@ -853,7 +863,12 @@ static void R_AliasDrawGhoulPiece (const rghoul_t *r, int piece)
 		image = R_GhoulImage (r, piece, s->mesh, s->material, frame, refsoft_currententity->skinnum);
 		if (m->additive && !over && (!image || image->rgb))
 		{
-			R_AliasAddSurface (g, s, verts, image, NULL, left);
+			R_AliasAddSurface (g, s, verts, image, NULL, 0, left);
+			continue;
+		}
+		if (m->alpha && !over && image && image->rgb)
+		{
+			R_AliasAddSurface (g, s, verts, image, NULL, r->glass[r->firstmat[piece] + s->material] ? a : -a, left);
 			continue;
 		}
 		if (image)
@@ -875,7 +890,7 @@ static void R_AliasDrawGhoulPiece (const rghoul_t *r, int piece)
 		R_PolysetUpdateTables ();
 		if (m->additive && a > 0.5f)
 			a = 0.5f;
-		d_pdrawspans = a > 0.66f ? R_PolysetDrawSpans8_Opaque : a > 0.33f ? R_PolysetDrawSpans8_66 : R_PolysetDrawSpans8_33;
+		d_pdrawspans = a > 0.66f ? (image && image->transparent ? R_PolysetDrawSpans8_Holes : R_PolysetDrawSpans8_Opaque) : a > 0.33f ? R_PolysetDrawSpans8_66 : R_PolysetDrawSpans8_33;
 
 		for (n=0 ; n<s->numindexes ; n+=3, index+=3)
 		{
@@ -941,7 +956,7 @@ static void R_AliasDrawGhoulPiece (const rghoul_t *r, int piece)
 		{
 			image = R_GhoulShineImage (r, piece, s->material);
 			if (!image || image->rgb)
-				R_AliasAddSurface (g, s, verts, image, viewer, left);
+				R_AliasAddSurface (g, s, verts, image, viewer, 0, left);
 		}
 	}
 }

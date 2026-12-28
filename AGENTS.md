@@ -765,9 +765,11 @@ its end, so that older saved games are read. A turret is an entity of its
 own, put in its place once a frame after all that may have moved what it is
 on (`SF_FollowVehicles`), and the two barrels on it are two more
 (`sf_barrel_t`: where each turns, and where it ends); a shot goes where its
-barrel looks, which only goes so far up and down. Where helicopters may fly
-is for all of a level's (`sf_flight_t`). Their models are kits with a size to
-a piece and a picture for a material (`kits` in `ghoulkit.c`).
+barrel looks, which only goes so far up and down. A helicopter's gun and its
+crew's heads are such parts too (`SF_LookAt`). Where helicopters may fly is
+for all of a level's (`sf_flight_t`), and they need room for their blades
+(`SF_Way`). Their models are kits with a size to a piece and a picture for a
+material (`kits` in `ghoulkit.c`).
 
 Guns that nobody holds (`sf_guns.c`) are a base that is hit and parts that
 turn on it, each an entity placed by what it is on. Who is not a player hurts
@@ -788,7 +790,10 @@ of a material shines in those lamps is added over it (`R_GhoulShine`), in
 software in 16 bits (`SWR_AddTriangle`), as any surface that is added is. Who
 is under `ghoul/enemy/` has a shadow, a small mask that is filled as he is
 drawn (`R_ShadowBegin`) and laid on the floor under him. The game's own
-settings turn both off: `ghl_specular`, `ghl_shadows`. Its
+settings turn both off: `ghl_specular`, `ghl_shadows`. A material with holes
+or glass is mixed with what is behind it, in software in 16 bits as well; 255
+in an 8-bit picture is a hole, never a color to draw. A model leans as
+`AngleVectors` has it, unlike Quake II's on OpenGL. Its
 water has no light samples and is as light as what is under it, which is
 looked for as the level is loaded (`R_FindWaterLight`).
 Both renderers have to agree on all of this: tools/rhitest has the numbers.

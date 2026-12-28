@@ -443,7 +443,7 @@ linux() {
    python3 $T/make_pak.py "$WORK/sofarm" sofarm || fails=$((fails + 1))
    check "core on OpenGL: an arm flies" env RHITEST_PAD=150:13:20 RHITEST_RENDERER=opengl "$WORK/host_gl" "$WORK/arm_gl.rgba" 170 "$CORE" "$WORK/sofarm/base/pak0.pak"
    check "core on OpenGL: ...his stump is seen" colour "$WORK/arm_gl.rgba" 960 544 224 0 0 1900 3500
-   check "core on OpenGL: ...and the arm's own end" colour "$WORK/arm_gl.rgba" 960 544 0 0 255 2100 4500
+   check "core on OpenGL: ...and the arm's own end" colour "$WORK/arm_gl.rgba" 960 544 0 0 255 800 2000
    check "core on Vulkan: an arm flies" env RHITEST_PAD=150:13:20 "$WORK/host_vulkan" "$WORK/arm_vk.rgba" 170 plain "$CORE" "$WORK/sofarm/base/pak0.pak"
    check "core on Vulkan: ...as on OpenGL" same "$WORK/arm_gl.rgba" "$WORK/arm_vk.rgba" 960 544 1.0 0.01
    # (somebody whom a lamp behind him shines on, in red, and his shadow
@@ -459,6 +459,15 @@ linux() {
    check "core on OpenGL: neither of them" env RHITEST_RENDERER=opengl "$WORK/host_gl" "$WORK/dull_gl.rgba" 120 "$CORE" "$WORK/sofshine/base/pak0.pak"
    check "core on OpenGL: ...he does not shine" colour "$WORK/dull_gl.rgba" 960 544 154 124 92 0 0
    check "core on OpenGL: ...nor has he a shadow" colour "$WORK/dull_gl.rgba" 960 544 31 25 0 0 0 360 512 240 32
+   # (a hull in a box that is half holes, a gun that looks up from it, its
+   # origin in a wall, and a crate that leans to one side)
+   python3 $T/make_pak.py "$WORK/sofglass" sofglass || fails=$((fails + 1))
+   check "core on OpenGL: a helicopter and what is on it" env RHITEST_RENDERER=opengl "$WORK/host_gl" "$WORK/glass_gl.rgba" 200 "$CORE" "$WORK/sofglass/base/pak0.pak"
+   check "core on OpenGL: ...its gun is where it is, and lit" colour "$WORK/glass_gl.rgba" 960 544 41 186 247 6800 8000
+   check "core on OpenGL: ...the hull is seen through the holes" colour "$WORK/glass_gl.rgba" 960 544 104 78 104 2000 2500 400 200 100 34
+   check "core on OpenGL: ...the crate leans as the game has it" colour "$WORK/glass_gl.rgba" 960 544 214 51 218 8000 9200 170 260 160 135
+   check "core on Vulkan: a helicopter and what is on it" "$WORK/host_vulkan" "$WORK/glass_vk.rgba" 200 plain "$CORE" "$WORK/sofglass/base/pak0.pak"
+   check "core on Vulkan: ...as on OpenGL" same "$WORK/glass_gl.rgba" "$WORK/glass_vk.rgba" 960 544 1.0 0.01
    # (a page of Soldier of Fortune's menus, before and after the context is
    # lost)
    python3 $T/make_pak.py "$WORK/sofpage" sofpage || fails=$((fails + 1))
@@ -996,6 +1005,13 @@ open(sys.argv[1] + '/h2film/base/autoexec.cfg', 'w').write('alias d1 \"map intro
    check "core's sound: ...and not before" dekker_waits
    python3 $T/make_pak.py "$WORK/sofmission" sofmission || fails=$((fails + 1))
    check "core in software: Soldier of Fortune's missions: a helicopter, a tank and a countdown" sof_says sofmission 1:7:1 400 "It is up there" "The tank is gone" "Time is up"
+   # (a hull in a box that is half holes, a gun that looks up from it, its
+   # origin in a wall, and a crate that leans to one side)
+   python3 $T/make_pak.py "$WORK/sofglass" sofglass || fails=$((fails + 1))
+   check "core in software: a helicopter's gun is where it is, and lit" sof_seen sofglass 1:7:1 200 49 255 255 7000 8300
+   check "core in software: ...the hull is seen through the holes" colour "$WORK/seen.rgba" 960 544 107 105 107 2000 2500 400 200 100 34
+   check "core in software: ...and what is no hole is there" colour "$WORK/seen.rgba" 960 544 255 62 62 4600 5600
+   check "core in software: ...the crate leans as the game has it" colour "$WORK/seen.rgba" 960 544 255 48 206 8000 9200 170 260 160 135
    # (a tank's cannon tilts up to what it aims at; and a helicopter that is
    # told to go to its right goes no further than it may)
    for m in sofaim sofaims; do python3 $T/make_pak.py "$WORK/$m" $m || fails=$((fails + 1)); done

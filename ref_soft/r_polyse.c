@@ -143,6 +143,7 @@ void	(*d_pdrawspans)(spanpackage_t *pspanpackage);
 void R_PolysetDrawSpans8_33 (spanpackage_t *pspanpackage);
 void R_PolysetDrawSpans8_66 (spanpackage_t *pspanpackage);
 void R_PolysetDrawSpans8_Opaque (spanpackage_t *pspanpackage);
+void R_PolysetDrawSpans8_Holes (spanpackage_t *pspanpackage);
 
 void R_PolysetDrawThreshSpans8 (spanpackage_t *pspanpackage);
 void R_PolysetCalcGradients (int skinwidth);
@@ -836,6 +837,71 @@ void R_PolysetDrawSpans8_Opaque (spanpackage_t *pspanpackage)
 					else
 					*lpdest = ((byte *)vid.colormap)[TEXEL (lptex) + (llight & 0xFF00)];
 //PGM
+					*lpz = lzi >> 16;
+				}
+				lpdest++;
+				ADD_WRAP(lzi, r_zistepx);
+				lpz++;
+				ADD_WRAP(llight, r_lstepx);
+				lptex += a_ststepxwhole;
+				lsfrac += a_sstepxfrac;
+				lptex += lsfrac >> 16;
+				lsfrac &= 0xFFFF;
+				ltfrac += a_tstepxfrac;
+				if (ltfrac & 0x10000)
+				{
+					lptex += r_affinetridesc.skinwidth;
+					ltfrac &= 0xFFFF;
+				}
+			} while (--lcount);
+		}
+
+		pspanpackage++;
+	} while (pspanpackage->count != -999999);
+}
+
+/* (a picture with holes in it: there it is as if it were not there) */
+void R_PolysetDrawSpans8_Holes (spanpackage_t *pspanpackage)
+{
+	int		lcount;
+
+	do
+	{
+		lcount = d_aspancount - pspanpackage->count;
+
+		errorterm += erroradjustup;
+		if (errorterm >= 0)
+		{
+			d_aspancount += d_countextrastep;
+			errorterm -= erroradjustdown;
+		}
+		else
+		{
+			d_aspancount += ubasestep;
+		}
+
+		if (lcount)
+		{
+			int		lsfrac, ltfrac;
+			byte	*lpdest;
+			byte	*lptex;
+			int		llight;
+			int		lzi;
+			short	*lpz;
+
+			lpdest = pspanpackage->pdest;
+			lptex = pspanpackage->ptex;
+			lpz = pspanpackage->pz;
+			lsfrac = pspanpackage->sfrac;
+			ltfrac = pspanpackage->tfrac;
+			llight = pspanpackage->light;
+			lzi = pspanpackage->zi;
+
+			do
+			{
+				if ((lzi >> 16) >= *lpz && TEXEL (lptex) != 255)
+				{
+					*lpdest = ((byte *)vid.colormap)[TEXEL (lptex) + (llight & 0xFF00)];
 					*lpz = lzi >> 16;
 				}
 				lpdest++;

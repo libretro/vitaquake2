@@ -439,7 +439,10 @@ boxed:
 	** rotate the bounding box
 	*/
 	VectorCopy( e->angles, angles );
-	angles[YAW] = -angles[YAW];
+	/* (below is right for what only turns; one of these leans as well, and
+	 * its box may be all to one side of its origin) */
+	if (currentmodel->type != mod_ghoul)
+		angles[YAW] = -angles[YAW];
 	AngleVectors( angles, vectors[0], vectors[1], vectors[2] );
 
 	for ( i = 0; i < 8; i++ )
@@ -447,6 +450,14 @@ boxed:
 		vec3_t tmp;
 
 		VectorCopy( bbox[i], tmp );
+		if (currentmodel->type == mod_ghoul)
+		{
+			int	j;
+
+			for (j=0 ; j<3 ; j++)
+				bbox[i][j] = e->origin[j] + vectors[0][j]*tmp[0] - vectors[1][j]*tmp[1] + vectors[2][j]*tmp[2];
+			continue;
+		}
 
 		bbox[i][0] = DotProduct( vectors[0], tmp );
 		bbox[i][1] = -DotProduct( vectors[1], tmp );
@@ -706,10 +717,9 @@ static void GL_DrawGhoul (const rghoul_t *r, int piece, float backlerp)
 		if (blend)
 			qglEnable (GL_BLEND);
 		if (m->additive)
-		{
 			qglBlendFunc (GL_ONE, GL_ONE);
+		if (r->glass[r->firstmat[piece] + s->material])
 			qglDepthMask (GL_FALSE);
-		}
 		if (m->twosided)
 			qglDisable (GL_CULL_FACE);
 
@@ -760,10 +770,9 @@ static void GL_DrawGhoul (const rghoul_t *r, int piece, float backlerp)
 		if (m->twosided)
 			qglEnable (GL_CULL_FACE);
 		if (m->additive)
-		{
 			qglBlendFunc (GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+		if (r->glass[r->firstmat[piece] + s->material])
 			qglDepthMask (GL_TRUE);
-		}
 		if (blend && !(currententity->flags & RF_TRANSLUCENT))
 			qglDisable (GL_BLEND);
 		if (!image)
@@ -884,7 +893,12 @@ void R_DrawAliasModel (entity_t *e)
 	}
 	else
 	{
-		R_LightPoint (currententity->origin, shadelight);
+		vec3_t	at;
+
+		VectorCopy (currententity->origin, at);
+		if (currentmodel->type == mod_ghoul)
+			R_GhoulMiddle ((rghoul_t *)currentmodel->extradata, currententity->origin, currententity->angles, currententity->scale, at);
+		R_LightPoint (at, shadelight);
 
 		/* player lighting hack for communication back to server
 		 * big hack! */
@@ -1005,11 +1019,11 @@ void R_DrawAliasModel (entity_t *e)
     qglPushMatrix ();
 	e->angles[PITCH] = -e->angles[PITCH];	/* sigh. */
 	/* (it leans the other way than AngleVectors has it, always did; a
-	 * menu's are put together by that) */
-	if ( r_newrefdef.rdflags & RDF_OVER )
+	 * menu's are put together by that, and Soldier of Fortune's lean so) */
+	if ( (r_newrefdef.rdflags & RDF_OVER) || (r_look == LOOK_SOF) )
 		e->angles[ROLL] = -e->angles[ROLL];
 	R_RotateForEntity (e);
-	if ( r_newrefdef.rdflags & RDF_OVER )
+	if ( (r_newrefdef.rdflags & RDF_OVER) || (r_look == LOOK_SOF) )
 		e->angles[ROLL] = -e->angles[ROLL];
 	e->angles[PITCH] = -e->angles[PITCH];	/* sigh. */
 

@@ -580,7 +580,7 @@ extern  float   xscaleshrink, yscaleshrink;
 
 void SWR_DrawQuads (void);
 void SWR_DrawGhoulShadows (void);
-void SWR_AddTriangle (const image_t *image, float at[3][3], float uv[3][2], const float *light, const float *color, qboolean twosided);
+void SWR_AddTriangle (const image_t *image, float at[3][3], float uv[3][2], const float *light, const float *color, float opacity, qboolean twosided);
 extern void TransformVector (vec3_t in, vec3_t out);
 extern void SetUpForLineScan(fixed8_t startvertu, fixed8_t startvertv,
 	fixed8_t endvertu, fixed8_t endvertv);
