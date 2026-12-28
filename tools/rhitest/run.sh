@@ -490,6 +490,17 @@ linux() {
    check "core on OpenGL: ...the crate leans as the game has it" colour "$WORK/glass_gl.rgba" 960 544 214 51 218 8000 9200 170 260 160 135
    check "core on Vulkan: a helicopter and what is on it" "$WORK/host_vulkan" "$WORK/glass_vk.rgba" 200 plain "$CORE" "$WORK/sofglass/base/pak0.pak"
    check "core on Vulkan: ...as on OpenGL" same "$WORK/glass_gl.rgba" "$WORK/glass_vk.rgba" 960 544 1.0 0.01
+   # (a room in a fog: what is near is seen through it, a crate stands in it,
+   # and the wall it would end at is none)
+   python3 $T/make_pak.py "$WORK/soffog" soffog && python3 $T/make_pak.py "$WORK/sofedge" sofedge || fails=$((fails + 1))
+   check "core on OpenGL: Soldier of Fortune's fog" env RHITEST_RENDERER=opengl "$WORK/host_gl" "$WORK/fog_gl.rgba" 60 "$CORE" "$WORK/soffog/base/pak0.pak"
+   check "core on OpenGL: ...hides what is far, and what stands there" colour "$WORK/fog_gl.rgba" 960 544 200 0 200 340000 420000
+   check "core on OpenGL: ...less so what is near" colour "$WORK/fog_gl.rgba" 960 544 207 22 209 27000 34000
+   check "core on Vulkan: Soldier of Fortune's fog" "$WORK/host_vulkan" "$WORK/fog_vk.rgba" 60 plain "$CORE" "$WORK/soffog/base/pak0.pak"
+   check "core on Vulkan: ...as on OpenGL" same "$WORK/fog_gl.rgba" "$WORK/fog_vk.rgba" 960 544 1.0 0.01
+   check "core on OpenGL: where a fog ends is no wall" env RHITEST_RENDERER=opengl "$WORK/host_gl" "$WORK/edge_gl.rgba" 60 "$CORE" "$WORK/sofedge/base/pak0.pak"
+   check "core on OpenGL: ...what is behind it is seen" colour "$WORK/edge_gl.rgba" 960 544 255 0 128 120000 150000
+   check "core on OpenGL: damaged levels with a fog" damaged "$WORK/host_gl" maps/box.bsp 24 soffog base
    # (a page of Soldier of Fortune's menus, before and after the context is
    # lost)
    python3 $T/make_pak.py "$WORK/sofpage" sofpage || fails=$((fails + 1))
@@ -1035,6 +1046,8 @@ open(sys.argv[1] + '/h2film/base/autoexec.cfg', 'w').write('alias d1 \"map intro
    # (a hull in a box that is half holes, a gun that looks up from it, its
    # origin in a wall, and a crate that leans to one side)
    python3 $T/make_pak.py "$WORK/sofglass" sofglass || fails=$((fails + 1))
+   python3 $T/make_pak.py "$WORK/sofedge" sofedge || fails=$((fails + 1))
+   check "core in software: where a fog ends is no wall" sof_seen sofedge 1:7:1 60 0 48 206 30000 50000
    check "core in software: a helicopter's gun is where it is, and lit" sof_seen sofglass 1:7:1 200 49 255 255 7000 8300
    check "core in software: ...the hull is seen through the holes" colour "$WORK/seen.rgba" 960 544 107 105 107 2000 2500 400 200 100 34
    check "core in software: ...and what is no hole is there" colour "$WORK/seen.rgba" 960 544 255 62 62 4600 5600

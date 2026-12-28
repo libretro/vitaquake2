@@ -651,18 +651,54 @@ void GL_DrawGhoulShadows (void)
 	R_ShadowsClear ();
 }
 
+/* the fog it stands in, over what has been drawn of a piece */
+static void GL_DrawGhoulFog (const rghoul_t *r, int piece, int frame, const float *move, vec3_t *axis, int fog, float thick)
+{
+	const ghoul_t	*g = r->kit.pieces[piece].g;
+	rfogs_t			*f = GL_Fogs ();
+	const float		*color = R_FogColor (f, fog);
+	int				i, j, k;
+
+	GL_FogBegin ();
+	for (i=0 ; i<g->numsurfs ; i++)
+	{
+		const ghoulsurf_t		*s = &g->surfs[i];
+		const ghoulmat_t		*m = &g->mats[s->material];
+		const unsigned short	*index = g->indexes + s->firstindex;
+
+		if (m->additive || m->opacity < 1 || (m->alpha && R_GhoulImage (r, piece, s->mesh, s->material, frame, currententity->skinnum)) || r->glass[r->firstmat[piece] + s->material]
+			|| !R_GhoulSeen (r, piece, s->mesh, frame, currententity->skinnum))
+			continue;
+		for (j=0 ; j<s->numindexes ; j++)
+		{
+			vec3_t	at;
+
+			for (k=0 ; k<3 ; k++)
+				at[k] = r_ghoulxyz[index[j]][k] + move[k];
+			if (!(j % 3))
+				GL_FogTriangle ();
+			GL_FogPoint (at, color, thick*R_FogSinks (f, fog, currententity->origin[2]
+				+ at[0]*axis[0][2] - at[1]*axis[1][2] + at[2]*axis[2][2]));
+		}
+	}
+	GL_FogEnd ();
+}
+
 static void GL_DrawGhoul (const rghoul_t *r, int piece, float backlerp)
 {
 	static const vec3_t	one = { 1, 1, 1 };
 	const ghoul_t		*g = r->kit.pieces[piece].g;
 	vec3_t				move, delta, viewer, vectors[3];
-	int					frame, i, j, n, bound = -1;
+	int					frame, i, j, n, bound = -1, fog = -1;
+	float				thick = 0;
 	float				alpha = (currententity->flags & RF_TRANSLUCENT) ? currententity->alpha : 1.0f;
 	qboolean			over = (r_newrefdef.rdflags & (RDF_OVER|RDF_NOWORLDMODEL)) != 0;
 	qboolean			bright = (currententity->flags & RF_FULLBRIGHT) != 0;
 
 	if (!R_GhoulAny (r, piece, currententity->skinnum))
 		return;
+	if (!over && !(currententity->flags & RF_WEAPONMODEL))
+		thick = GL_FogAt (currententity->origin, &fog);
 	AngleVectors (currententity->angles, vectors[0], vectors[1], vectors[2]);
 	VectorSubtract (r_newrefdef.vieworg, currententity->origin, delta);
 	viewer[0] = DotProduct (delta, vectors[0]);
@@ -679,7 +715,7 @@ static void GL_DrawGhoul (const rghoul_t *r, int piece, float backlerp)
 		R_GhoulLight (r, piece, r_worldmodel ? r_worldmodel->lamps : NULL, !r_worldmodel || bright ? 0 : r_worldmodel->numlamps,
 			currententity->origin, vectors, move, shadelight);
 	if (!ghoul_casts && !over && r_worldmodel && shadow_texture && ghl_shadows->value > 0 && !(currententity->flags & (RF_WEAPONMODEL | RF_NOSHADOW))
-		&& R_ShadowBegin (r, currententity->origin, vectors, alpha))
+		&& R_ShadowBegin (r, currententity->origin, vectors, alpha*(1 - thick)))
 		ghoul_casts = 1;
 	if (!ghoul_casts)
 		ghoul_casts = -1;
@@ -700,9 +736,12 @@ static void GL_DrawGhoul (const rghoul_t *r, int piece, float backlerp)
 		if (!R_GhoulSeen (r, piece, s->mesh, frame, currententity->skinnum) || a <= 0)
 			continue;
 		image = R_GhoulImage (r, piece, s->mesh, s->material, frame, currententity->skinnum);
+		/* (what is seen through is seen less in a fog) */
+		if (thick > 0 && !m->additive && (a < 1 || (m->alpha && image) || r->glass[r->firstmat[piece] + s->material]))
+			a *= 1 - thick;
 		for (j=0 ; j<3 ; j++)
 		{
-			light[j] = over ? shadelight[j] + m->glow : 1;
+			light[j] = over ? shadelight[j] + m->glow : m->additive ? 1 - thick : 1;
 			if (!image)
 				light[j] *= m->color[j];
 		}
@@ -784,6 +823,8 @@ static void GL_DrawGhoul (const rghoul_t *r, int piece, float backlerp)
 		}
 	}
 	qglDisableClientState (GL_COLOR_ARRAY);
+	if (thick >= 0.01f && !(currententity->flags & RF_TRANSLUCENT))
+		GL_DrawGhoulFog (r, piece, frame, move, vectors, fog, thick);
 }
 
 /*

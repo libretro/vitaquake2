@@ -727,6 +727,29 @@ typedef struct
 {
 	float	origin[3], radius, color[3];
 } bsplamp_t;
+/* a volume of fog: how thick it gets at most (to 1), where it starts and in
+ * how much more it is a 255th thicker, both of a distance times itself */
+typedef struct
+{
+	float	thick, stir, start, range, color[3];
+	int		flags;
+	float	speed;
+	int		wall;		/* nothing is seen past 2000 units */
+} bspfog_t;
+#define FOG_STIRS	1
+#define FOG_SINKS	2		/* less of it higher up */
+/* What a level of Soldier of Fortune's has more than another, in LUMP_POP.
+ * A face in a fog is cut to pieces for it. */
+typedef struct
+{
+	int				numlamps, numfogs, numpieces, numfaces, numleafs;	/* (0 of the last three without a fog) */
+	const bsplamp_t	*lamps;
+	const bspfog_t	*fogs;
+	const int		*pieces;	/* the first surfedge and how many */
+	const int		*faces;		/* the fog or -1, the first piece, how many */
+	const int		*leafs;		/* the fog or -1 */
+} bspmore_t;
+qboolean	BSP46_More (const void *lump, int len, bspmore_t *more);
 
 int		FS_LoadFile (char *path, void **buffer);
 // a null buffer will just return the file length without loading

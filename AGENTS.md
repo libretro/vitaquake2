@@ -691,11 +691,21 @@ software.
 ## Soldier of Fortune's files
 
 Its levels are brought to Quake II's version as they are loaded
-(`qcommon/bsp46.c`). Its models (`.ghb`) are read by `qcommon/ghoul.c`, one
+(`qcommon/bsp46.c`); what they have more, lamps and fogs, goes into
+`LUMP_POP` (`bspmore_t`). Its models (`.ghb`) are read by `qcommon/ghoul.c`, one
 copy for the game, the client and the renderers; what is put together of
 several is a kit (`ghoulkit.c`), and somebody of the people is one as well
 (`ghoulpeople.c`: his parts, skins, clothes and weapon, by the names in his
 level's model). `ref_common/r_ghoul.c` has a kit's pictures and poses it.
+
+A fog is a part of a level that has a number: its faces are cut to pieces,
+and a hardware renderer draws those once more over what is there, in the
+fog's color, each corner as thick as it is from the eye to there
+(`ref_common/r_fog.c`, `ref_gl/gl_fog.c`). They lie a little nearer than the
+face does, since their corners are not its own. What stands in a fog has one
+thickness, by its origin. A face with `SURF_FOG_EDGE` is where one ends and
+never drawn. The levels count on it: behind a fog there may be nothing.
+`gl_fogmode 2` is without. The software renderer has none yet.
 
 What is its own in the game is in `game/soldier/`, used when `sof_active`.
 A weapon or a person does what a sequence of his model's says, when it says
@@ -806,7 +816,7 @@ light make them so; their pictures go through the curve the game shipped with
 as they are read, and Soldier of Fortune's lightmaps do too. The player's
 gamma, brightness and contrast come on top. Soldier of Fortune's figures are
 lit by the light where they stand and the three nearest lamps of the level
-(`BSP46_Convert` has them in `LUMP_POP`; `R_GhoulLight`, `R_GhoulShade`). What
+(`R_GhoulLight`, `R_GhoulShade`). What
 of a material shines in those lamps is added over it (`R_GhoulShine`), in
 software in 16 bits (`SWR_AddTriangle`), as any surface that is added is. Who
 is under `ghoul/enemy/` has a shadow, a small mask that is filled as he is

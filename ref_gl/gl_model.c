@@ -371,21 +371,29 @@ static void Mod_LoadLighting (lump_t *l)
 
 /*
 =================
-Mod_LoadLamps
+Mod_LoadMore
 
-What shines on Soldier of Fortune's figures (no other game's level has them)
+What shines on Soldier of Fortune's figures, and its fog (no other game's
+level has them)
 =================
 */
-static void Mod_LoadLamps (lump_t *l)
+static void Mod_LoadMore (const dheader_t *header)
 {
+	bspmore_t	more;
+
+	refgl_loadmodel->fogs = NULL;
 	refgl_loadmodel->lamps = NULL;
 	refgl_loadmodel->numlamps = 0;
 	R_GhoulForgetLamps ();
-	if (r_look != LOOK_SOF || l->filelen < (int)sizeof(bsplamp_t))
+	if (r_look != LOOK_SOF || !BSP46_More (mod_base + header->lumps[LUMP_POP].fileofs,
+		header->lumps[LUMP_POP].filelen, &more))
 		return;
-	refgl_loadmodel->numlamps = l->filelen / (int)sizeof(bsplamp_t);
-	refgl_loadmodel->lamps = Hunk_Alloc (l->filelen);
-	memcpy (refgl_loadmodel->lamps, mod_base + l->fileofs, l->filelen);
+	refgl_loadmodel->fogs = R_FogLoad (mod_base, header, &more, Hunk_Alloc);
+	if (!more.numlamps)
+		return;
+	refgl_loadmodel->numlamps = more.numlamps;
+	refgl_loadmodel->lamps = Hunk_Alloc (more.numlamps*sizeof(bsplamp_t));
+	memcpy (refgl_loadmodel->lamps, more.lamps, more.numlamps*sizeof(bsplamp_t));
 }
 
 /*
@@ -1155,7 +1163,7 @@ static void Mod_LoadBrushModel (model_t *mod, void *buffer)
 	Mod_LoadEdges (&header->lumps[LUMP_EDGES]);
 	Mod_LoadSurfedges (&header->lumps[LUMP_SURFEDGES]);
 	Mod_LoadLighting (&header->lumps[LUMP_LIGHTING]);
-	Mod_LoadLamps (&header->lumps[LUMP_POP]);
+	Mod_LoadMore (header);
 	Mod_LoadPlanes (&header->lumps[LUMP_PLANES]);
 	Mod_LoadTexinfo (&header->lumps[LUMP_TEXINFO]);
 	Mod_LoadFaces (&header->lumps[LUMP_FACES]);

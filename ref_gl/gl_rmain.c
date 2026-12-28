@@ -540,7 +540,8 @@ static void R_DrawQuads (void)
 		for ( ; q < end && q->image == first->image && (q->flags | QUAD_ALIKE) == (first->flags | QUAD_ALIKE)
 			&& count < AT_ONCE && (q == first || (q->flags & (QUAD_LIT | QUAD_ALIKE)) != QUAD_LIT) ; q++, count++)
 		{
-			float	a = q->rgba[3]/255.0f, by = (q->flags & QUAD_ADD ? a : 1)/255.0f;
+			int		fog;
+			float	a = q->rgba[3]/255.0f*(q->flags & QUAD_NODEPTH || !GL_Fogs () ? 1 : 1 - GL_FogAt (q->xyz[0], &fog)), by = (q->flags & QUAD_ADD ? a : 1)/255.0f;
 
 			for (i=0 ; i<6 ; i++)
 			{
@@ -673,7 +674,7 @@ R_SetupFrame
 void R_SetupFrame (void)
 {
 	int i;
-	mleaf_t	*leaf;
+	mleaf_t	*leaf, *at;
 
 	r_refgl_framecount++;
 
@@ -687,7 +688,7 @@ void R_SetupFrame (void)
 	{
 		r_oldviewcluster = r_viewcluster;
 		r_oldviewcluster2 = r_viewcluster2;
-		leaf = Mod_PointInLeaf (r_origin, r_worldmodel);
+		leaf = at = Mod_PointInLeaf (r_origin, r_worldmodel);
 		r_viewcluster = r_viewcluster2 = leaf->cluster;
 
 		/* check above and below so crossing solid water doesn't draw wrong */
@@ -715,6 +716,10 @@ void R_SetupFrame (void)
                (leaf->cluster != r_viewcluster2) )
             r_viewcluster2 = leaf->cluster;
       }
+		/* (the eye is in the fog that is just under it) */
+		if (r_worldmodel->fogs)
+			R_FogView (r_worldmodel->fogs, r_origin, (int)((r_viewcluster2 != r_viewcluster ? leaf : at) - r_worldmodel->leafs),
+				r_newrefdef.time);
 	}
 
 	for (i=0 ; i<4 ; i++)
@@ -985,6 +990,7 @@ void R_Register( void )
 	r_refgl_lerpmodels = ri.Cvar_Get ("r_lerpmodels", "1", 0);
 
 	r_lightlevel = ri.Cvar_Get ("r_lightlevel", "0", 0);
+	GL_FogRegister ();
 
 	gl_nosubimage = ri.Cvar_Get( "gl_nosubimage", "0", 0 );
 	gl_allow_software = ri.Cvar_Get( "gl_allow_software", "0", 0 );

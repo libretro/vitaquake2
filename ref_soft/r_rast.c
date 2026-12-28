@@ -22,6 +22,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include <assert.h>
 
 #include "r_local.h"
+#include "../ref_common/r_image_common.h"
 
 #define MAXLEFTCLIPEDGES		100
 
@@ -533,6 +534,9 @@ void R_RenderFace (msurface_t *fa, int clipflags)
 	medge_t		*pedges, tedge;
 	clipplane_t	*pclip;
 
+	if (r_look == LOOK_SOF && (fa->texinfo->flags & SURF_FOG_EDGE))
+		return;		/* (no wall: a fog ends there) */
+
 	// translucent surfaces are not drawn by the edge renderer
 	if (fa->texinfo->flags & SURF_SEEN_THROUGH)
 	{
@@ -745,6 +749,8 @@ void R_RenderBmodelFace (bedge_t *pedges, msurface_t *psurf)
 	static medge_t		tedge;
 	clipplane_t	*pclip;
 
+	if (r_look == LOOK_SOF && (psurf->texinfo->flags & SURF_FOG_EDGE))
+		return;
 	if (psurf->texinfo->flags & SURF_SEEN_THROUGH)
 	{
 		psurf->alphaentity = insubmodel ? refsoft_currententity : NULL;

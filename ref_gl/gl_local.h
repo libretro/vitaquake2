@@ -107,6 +107,7 @@ typedef enum
 
 #include "gl_gpu.h"
 #include "gl_model.h"
+#include "../ref_common/r_fog.h"
 
 #ifdef HAVE_RHI
 #include "rhi/rhi.h"
@@ -248,6 +249,17 @@ void GL_EnableMultitexture( qboolean enable );
 void GL_SelectTexture( GLenum );
 
 void R_LightPoint (vec3_t p, vec3_t color);
+
+/* gl_fog.c */
+void		GL_FogRegister (void);
+rfogs_t		*GL_Fogs (void);
+void		GL_FogBegin (void);
+void		GL_FogTriangle (void);
+void		GL_FogPoint (const float *at, const float *color, float alpha);
+void		GL_FogEnd (void);
+void		GL_DrawFogs (void);
+void		GL_DrawModelFog (const entity_t *e, const float *eye);
+float		GL_FogAt (const float *at, int *fog);
 void R_PushDlights (void);
 /* (before the level they were found in goes) */
 void R_ForgetLightPoints (void);

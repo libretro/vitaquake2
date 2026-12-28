@@ -275,7 +275,7 @@ typedef struct
 #define	LUMP_MODELS			13
 #define	LUMP_BRUSHES		14
 #define	LUMP_BRUSHSIDES		15
-#define	LUMP_POP			16		/* (of a level of Soldier of Fortune's: bsp46.c's lamps, bsplamp_t) */
+#define	LUMP_POP			16		/* (of a level of Soldier of Fortune's: what else it has, bspmore_t) */
 #define	LUMP_AREAS			17
 #define	LUMP_AREAPORTALS	18
 #define	HEADER_LUMPS		19
@@ -375,6 +375,7 @@ typedef struct
 #define	SURF_FLOWING	0x40	// scroll towards angle
 #define	SURF_NODRAW		0x80	// don't bother referencing the texture
 #define	SURF_CUTOUT		0x40000000	/* (bsp46.c gives it) what its picture leaves out is seen through */
+#define	SURF_FOG_EDGE	0x10000		/* (Soldier of Fortune) where a volume of fog ends: not drawn itself */
 #define	SURF_SEEN_THROUGH	(SURF_TRANS33|SURF_TRANS66|SURF_CUTOUT)
 #define	SURF_TALL_WALL	0x400	/* Heretic II: a face of any size, with no light samples of its own */
 

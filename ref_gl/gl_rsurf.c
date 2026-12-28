@@ -736,6 +736,8 @@ static void R_DrawInlineBModel (void)
       if (((psurf->flags & SURF_PLANEBACK) && (dot < -BACKFACE_EPSILON)) ||
             (!(psurf->flags & SURF_PLANEBACK) && (dot > BACKFACE_EPSILON)))
       {
+         if (currentmodel->fogs && (psurf->texinfo->flags & SURF_FOG_EDGE))
+            continue;
          if (psurf->texinfo->flags & SURF_SEEN_THROUGH)
          {
             /* add to the translucent chain */
@@ -825,6 +827,7 @@ void R_DrawBrushModel (entity_t *e)
    GL_TexEnv( GL_MODULATE );
 
    R_DrawInlineBModel ();
+   GL_DrawModelFog (e, modelorg);
 
    qglPopMatrix ();
 }
@@ -930,6 +933,12 @@ void R_RecursiveWorldNode (mnode_t *node)
 		if ( (surf->flags & SURF_PLANEBACK) != sidebit )
 			continue;		/* wrong side */
 
+		if (r_worldmodel->fogs)
+		{
+			R_FogFace (r_worldmodel->fogs, (int)(surf - r_worldmodel->surfaces));
+			if (surf->texinfo->flags & SURF_FOG_EDGE)
+				continue;
+		}
 		if (surf->texinfo->flags & SURF_SKY)
 		{	/* just adds to visible sky bounds */
 			R_AddSkySurface (surf);
@@ -997,6 +1006,7 @@ void R_DrawWorld (void)
 	R_BlendLightmaps ();
 	
 	R_DrawSkyBox ();
+	GL_DrawFogs ();
 
 	R_DrawTriangleOutlines ();
 }

@@ -27,7 +27,7 @@ import sys
 
 # (Soldier of Fortune's layout)
 SOF_MODES = ('sof', 'sofbare', 'sofman', 'sofpast', 'soffoe', 'sofscene', 'sofsound', 'sofeffect', 'sofequip', 'sofmission', 'sofdog', 'sofmenu', 'sofpage', 'sofhead', 'sofarm', 'sofsleeve', 'sofmask', 'sofblown', 'sofgren', 'sofbreak', 'soflamp', 'sofgun', 'sofdekker', 'sofuse', 'sofgone',
-             'soforder', 'sofkill', 'sofhostage', 'sofhostages', 'sofmonitor', 'sofbang', 'sofsides', 'sofbody', 'sofshine', 'sofaim', 'sofaims', 'sofglass', 'sofhalf')
+             'soforder', 'sofkill', 'sofhostage', 'sofhostages', 'sofmonitor', 'sofbang', 'sofsides', 'sofbody', 'sofshine', 'sofaim', 'sofaims', 'sofglass', 'sofhalf', 'soffog', 'sofedge')
 
 
 def pcx(width, height, pixels, palette):
@@ -1078,22 +1078,31 @@ def eft(*parts):
     return out + floats(5000, 5000)
 
 
-def bsp46(data, lamps=()):
+def bsp46(data, lamps=(), fog=None, edge=False):
     """The level as Soldier of Fortune has it: version 46, faces that say how
     their light samples lie and have one for every 32 texels where they can,
     leafs with a volume of fog, and three lumps more, of which one has the
-    lamps (an origin, a color, how far, a kind)."""
+    lamps (an origin, a color, how far, a kind). All of it is in a fog, if there
+    is one, and the wall farthest along x is where it ends with an edge."""
     lumps = []
     for i in range(19):
         at, size = struct.unpack('<ii', data[8 + i * 8:16 + i * 8])
         lumps.append(data[at:at + size])
     points = [struct.unpack('<3f', lumps[2][i:i + 12]) for i in range(0, len(lumps[2]), 12)]
     edges = [struct.unpack('<2H', lumps[11][i:i + 4]) for i in range(0, len(lumps[11]), 4)]
-    faces, lighting = bytearray(), bytearray()
+    faces, lighting, pieces = bytearray(), bytearray(), bytearray()
+    end = max(p[0] for p in points)
     for i in range(0, len(lumps[6]), 20):
         plane, side, first, count, tex = struct.unpack('<Hhihh', lumps[6][i:i + 12])
         styles, light_at = lumps[6][i + 12:i + 16], struct.unpack('<i', lumps[6][i + 16:i + 20])[0]
+        if edge and all(points[edges[abs(e)][e < 0]][0] == end for e in struct.unpack('<%di' % count, lumps[12][first * 4:(first + count) * 4])):
+            old = lumps[5][tex * 76:tex * 76 + 76]
+            tex = len(lumps[5]) // 76
+            lumps[5] += old[:32] + struct.pack('<i', 0x10000) + old[36:]
         out = struct.pack('<HhihhhHiH', plane, side, first, count, tex, -1, 0, -1, 0)
+        if fog:
+            out = struct.pack('<HhihhhHiH', plane, side, first, count, tex, 0, 0, len(pieces) // 8, 1)
+            pieces += struct.pack('<ii', first, count)
         if light_at < 0:
             faces += out + bytes(22)
             continue
@@ -1121,9 +1130,9 @@ def bsp46(data, lamps=()):
             light_at += samples[0] * samples[1] * 3
         faces += out
     lumps[6], lumps[7] = bytes(faces), bytes(lighting)
-    lumps[8] = b''.join(lumps[8][i:i + 8] + struct.pack('<h', -1) + lumps[8][i + 8:i + 28] + bytes(2)
+    lumps[8] = b''.join(lumps[8][i:i + 8] + struct.pack('<h', 0 if fog else -1) + lumps[8][i + 8:i + 28] + bytes(2)
                         for i in range(0, len(lumps[8]), 28))
-    lumps += [b'', b''.join(struct.pack('<7f2i', *lamp, 0) for lamp in lamps), b'']
+    lumps += [bytes(pieces), b''.join(struct.pack('<7f2i', *lamp, 0) for lamp in lamps), fog or b'']
     header, body = b'IBSP' + struct.pack('<i', 46), bytearray()
     for lump in lumps:
         header += struct.pack('<ii', 8 + 22 * 8 + len(body), len(lump))
@@ -1445,7 +1454,10 @@ def main():
                 (40.0 + x, 30.0 + y, -40.0 + z, 0.0, 0.0, 1.0, 200.0, 1)
                 for x, y, z in ((60.0, 0.0, 0.0), (-60.0, 0.0, 0.0), (0.0, 0.0, 90.0))] + [
                 (40.0, 30.0, 0.0, 0.0, 1.0, 0.0, 200.0, 3), (40.0, 30.0, 0.0, 1.0, 0.0, 0.0, 1600.0, 0)
-            ] if mode == 'soflamp' else [(120.0, 0.0, 56.0, 0.3, 0.3, 0.3, 400.0, 1)] if mode == 'sofshine' else ())
+            ] if mode == 'soflamp' else [(120.0, 0.0, 56.0, 0.3, 0.3, 0.3, 400.0, 1)] if mode == 'sofshine' else (),
+                # (a fog from 0 on, all there is of it 160 units away)
+                struct.pack('<i5f4Bi3f32x', 0, 0.0 if mode == 'sofedge' else 1.0, 0.0, 0.0, 100.0, 0.0, 200, 0, 200, 255, 0, 1.0, 0.0, 0.0)
+                if mode in ('soffog', 'sofedge') else None, mode == 'sofedge')
         for name in list(files):
             if name.startswith('textures/') and name.endswith('.wal'):
                 wall = files.pop(name)
