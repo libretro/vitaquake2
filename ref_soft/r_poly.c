@@ -19,6 +19,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 */
 #include <assert.h>
 #include "r_local.h"
+#include "../ref_common/r_image_common.h"
 
 #define AFFINE_SPANLET_SIZE      16
 #define AFFINE_SPANLET_SIZE_BITS 4
@@ -112,6 +113,69 @@ static void R_DrawSpanletCutout( void )
 
 		SPAN_STEP(s_spanletvars.izi, s_spanletvars.izistep);
 		s_spanletvars.pdest++;
+		s_spanletvars.pz++;
+		SPAN_STEP(s_spanletvars.s, s_spanletvars.sstep);
+		SPAN_STEP(s_spanletvars.t, s_spanletvars.tstep);
+	} while (--s_spanletvars.spancount > 0);
+}
+
+/*
+** R_DrawSpanletMixed
+**
+** ...of water or glass, in 16 bits: the palette of a dark game has nothing
+** near what most of it comes to.
+*/
+static int		s_mix;			/* how much of it is seen, of 256 */
+static qboolean	s_mixwater;
+
+static void R_DrawSpanletMixed( void )
+{
+	unsigned short	*over = sw_sky_overlay + (s_spanletvars.pdest - vid.buffer);
+	unsigned		x = (unsigned)((s_spanletvars.pdest - vid.buffer) % vid.rowbytes);
+	const byte		*spill = r_spread[((s_spanletvars.pdest - vid.buffer) / vid.rowbytes) & 3];
+
+	do
+	{
+		if ( *s_spanletvars.pz <= ( s_spanletvars.izi >> 16 ) )
+		{
+			int		at, r, g, b;
+
+			if ( s_mixwater )
+			{
+				int		s = ((s_spanletvars.s + r_turb_turb[(s_spanletvars.t>>16)&(CYCLE-1)])>>16)&63;
+				int		t = ((s_spanletvars.t + r_turb_turb[(s_spanletvars.s>>16)&(CYCLE-1)])>>16)&63;
+
+				at = s + (t << 6);
+			}
+			else
+				at = (s_spanletvars.s >> 16) + (s_spanletvars.t >> 16) * cachewidth;
+			if ( s_mixwater || s_spanletvars.pbase[at] != 255 )
+			{
+				if ( r_polydesc.pixels565 && !s_mixwater )
+				{
+					r = r_polydesc.pixels565[at] >> 11;
+					g = (r_polydesc.pixels565[at] >> 5) & 63;
+					b = r_polydesc.pixels565[at] & 31;
+					r = (r << 3) | (r >> 2);
+					g = (g << 2) | (g >> 4);
+					b = (b << 3) | (b >> 2);
+				}
+				else
+				{
+					const byte	*c = (const byte *)&d_refsoft_8to24table[s_spanletvars.pbase[at]];
+
+					r = c[0];
+					g = c[1];
+					b = c[2];
+				}
+				SWR_MixPixel (s_spanletvars.pdest, over, r, g, b, s_mix, spill[x & 3]);
+			}
+		}
+
+		SPAN_STEP(s_spanletvars.izi, s_spanletvars.izistep);
+		s_spanletvars.pdest++;
+		over++;
+		x++;
 		s_spanletvars.pz++;
 		SPAN_STEP(s_spanletvars.s, s_spanletvars.sstep);
 		SPAN_STEP(s_spanletvars.t, s_spanletvars.tstep);
@@ -984,7 +1048,13 @@ void R_ClipAndDrawPoly( float alpha, qboolean isturbulent, qboolean textured )
 		}
 		else
 		{
-			if ( sw_stipplealpha->value )
+			if ( r_look == LOOK_SOF && sw_sky_overlay && d_viewbuffer == vid.buffer )
+			{
+				r_polydesc.drawspanlet = R_DrawSpanletMixed;
+				s_mix = alpha > 0.33 ? 168 : 84;
+				s_mixwater = isturbulent;
+			}
+			else if ( sw_stipplealpha->value )
 			{
 				if ( isturbulent )
 				{
@@ -1298,6 +1368,35 @@ static void R_DrawPoly( qboolean iswater )
 	R_PolygonScanRightEdge ();
 
 	R_PolygonDrawSpans( s_polygon_spans, iswater );
+}
+
+/*
+** SWR_DrawCutouts
+**
+** Those of the alpha surfaces that have only holes, now: a fog comes over
+** them.
+*/
+void SWR_DrawCutouts( void )
+{
+	msurface_t **last = &r_alpha_surfaces, *s;
+
+	refsoft_currentmodel = r_refsoft_worldmodel;
+
+	modelorg[0] = -r_refsoft_origin[0];
+	modelorg[1] = -r_refsoft_origin[1];
+	modelorg[2] = -r_refsoft_origin[2];
+
+	while ( ( s = *last ) != NULL )
+	{
+		if (s->texinfo->flags & (SURF_TRANS33|SURF_TRANS66|SURF_WARP))
+		{
+			last = &s->nextalphasurface;
+			continue;
+		}
+		*last = s->nextalphasurface;
+		R_BuildPolygonFromSurface( s );
+		R_ClipAndDrawPoly( 1.0f, false, true );
+	}
 }
 
 /*

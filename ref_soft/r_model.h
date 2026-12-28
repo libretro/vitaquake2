@@ -233,6 +233,7 @@ typedef struct model_s
 	dvis_t		*vis;
 
 	byte		*lightdata;
+	struct rfogs_s	*fogs;		/* (Soldier of Fortune's, r_fog.h) */
 	void		*lamps;		/* (Soldier of Fortune's: bsplamp_t) */
 	int			numlamps;
 	byte		*lightdata_rgb;	/* original 24bit RGB lightmap, for colored lighting */

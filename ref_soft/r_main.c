@@ -175,6 +175,7 @@ pixel_t			*cacheblock;
 int				cachewidth;
 pixel_t			*d_viewbuffer;
 short			*d_pzbuffer;
+byte			*d_fogbuffer;
 unsigned int	d_zrowbytes;
 unsigned int	d_zwidth;
 
@@ -381,6 +382,8 @@ static void SWR_Shutdown (void)
 		free (d_pzbuffer);
 		d_pzbuffer = NULL;
 	}
+	free (d_fogbuffer);
+	d_fogbuffer = NULL;
 	/* free surface cache */
 	if (sc_base)
 	{
@@ -1033,6 +1036,12 @@ static void SWR_RenderFrame (refdef_t *fd)
 
 	R_EdgeDrawing ();
 
+	if (r_refsoft_worldmodel && r_refsoft_worldmodel->fogs && !(r_refsoft_newrefdef.rdflags & RDF_NOWORLDMODEL))
+	{
+		SWR_DrawCutouts ();
+		SWR_DrawFogs (r_drawentities->value != 0);
+	}
+
 	SWR_DrawEntitiesOnList ();
 
 	SWR_DrawGhoulShadows ();
@@ -1086,6 +1095,8 @@ void R_InitGraphics( int width, int height )
 	/* (nothing, where nothing was drawn yet: what the heap had there would be
 	 * in the picture) */
 	d_pzbuffer = calloc(vid.width*vid.height, 2);
+	free (d_fogbuffer);
+	d_fogbuffer = malloc (vid.width*vid.height*3);
 
 	R_InitCaches ();
 

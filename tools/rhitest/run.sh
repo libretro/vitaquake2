@@ -903,7 +903,7 @@ linux() {
       colour "$WORK/walls.rgba" 960 544 $2 $3 $4 20000
    }
    check "core in software: Soldier of Fortune's walls are as light as it has them" sof_walls sof/base/pak0.pak 55 0 55
-   check "core in software: ...and so is their water" sof_walls sof/base/pak0.pak 0 48 49
+   check "core in software: ...and so is their water" sof_walls sof/base/pak0.pak 4 38 70
    check "core in software: ...and Heretic II's" sof_walls h2out/base/Htic2-0.pak 40 0 40
    python3 $T/make_pak.py "$WORK/sofequip" sofequip || fails=$((fails + 1))
    # (the same games on a disc and out of archives: disctest has the many
@@ -1047,6 +1047,10 @@ open(sys.argv[1] + '/h2film/base/autoexec.cfg', 'w').write('alias d1 \"map intro
    # origin in a wall, and a crate that leans to one side)
    python3 $T/make_pak.py "$WORK/sofglass" sofglass || fails=$((fails + 1))
    python3 $T/make_pak.py "$WORK/sofedge" sofedge || fails=$((fails + 1))
+   python3 $T/make_pak.py "$WORK/soffog" soffog || fails=$((fails + 1))
+   check "core in software: a fog hides what is far" sof_seen soffog 1:7:1 60 200 0 200 340000 420000
+   check "core in software: ...and half of a crate that stands in it" colour "$WORK/seen.rgba" 960 544 229 24 200 24000 32000
+   check "core in software: damaged levels with a fog" damaged "$WORK/host_soft" maps/box.bsp 24 soffog base
    check "core in software: where a fog ends is no wall" sof_seen sofedge 1:7:1 60 0 48 206 30000 50000
    check "core in software: a helicopter's gun is where it is, and lit" sof_seen sofglass 1:7:1 200 49 255 255 7000 8300
    check "core in software: ...the hull is seen through the holes" colour "$WORK/seen.rgba" 960 544 107 105 107 2000 2500 400 200 100 34

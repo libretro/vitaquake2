@@ -30,6 +30,9 @@ byte palmap2[64][64][64];
 cvar_t *sw_stipplealpha;
 unsigned short *sw_sky_overlay;
 vec3_t vec3_origin;
+unsigned d_refsoft_8to24table[256];
+const byte r_spread[4][4];
+int r_look;
 
 static vec3_t axis[3];	/* right, up, forward */
 static byte picture[(HEIGHT + 2 * GUARD) * WIDTH], sprite[64 * 64];
@@ -86,6 +89,10 @@ byte *SWR_LitWater(const msurface_t *surf, byte *pixels, int count)
    (void)surf;
    (void)count;
    return pixels;
+}
+
+void SWR_MixPixel(pixel_t *dest, unsigned short *over, int r, int g, int b, int a, int spill)
+{
 }
 
 static unsigned seed = 2463534242u;

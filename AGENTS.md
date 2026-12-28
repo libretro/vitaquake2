@@ -699,13 +699,18 @@ several is a kit (`ghoulkit.c`), and somebody of the people is one as well
 level's model). `ref_common/r_ghoul.c` has a kit's pictures and poses it.
 
 A fog is a part of a level that has a number: its faces are cut to pieces,
-and a hardware renderer draws those once more over what is there, in the
+and those are drawn once more over what is there, in the
 fog's color, each corner as thick as it is from the eye to there
 (`ref_common/r_fog.c`, `ref_gl/gl_fog.c`). They lie a little nearer than the
 face does, since their corners are not its own. What stands in a fog has one
 thickness, by its origin. A face with `SURF_FOG_EDGE` is where one ends and
 never drawn. The levels count on it: behind a fog there may be nothing.
-`gl_fogmode 2` is without. The software renderer has none yet.
+`gl_fogmode 2` is without. The software renderer mixes the same pieces over
+the picture in 16 bits (`SWR_DrawFogs`). Its figures are not drawn a second
+time, which would not cover the same pixels: what was there is kept, and the
+fog goes over what they changed (`SWR_FogKeep`, `SWR_FogKept`). Water and
+glass are mixed in 16 bits too, and walls lose less of what is dark, as the
+palette has little near it; Quake II's picture has to stay as it is.
 
 What is its own in the game is in `game/soldier/`, used when `sof_active`.
 A weapon or a person does what a sequence of his model's says, when it says

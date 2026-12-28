@@ -719,6 +719,7 @@ void SWR_InitGhouls (void)
 {
 	int		keep = r_look == LOOK_SOF ? CVAR_ARCHIVE : 0;
 
+	SWR_FogRegister ();
 	ghl_shadows = ri.Cvar_Get ("ghl_shadows", "2", keep);
 	ghl_specular = ri.Cvar_Get ("ghl_specular", "1", keep);
 	R_ShadowsClear ();
@@ -729,7 +730,7 @@ void SWR_InitGhouls (void)
  * mixed with it, which the palette has no way to: all of it, as light as it is, or
  * what of it shines. */
 static void R_AliasAddSurface (const ghoul_t *g, const ghoulsurf_t *s, const finalvert_t *verts, const image_t *image,
-	const float *shineviewer, float opacity, qboolean left)
+	const float *shineviewer, float opacity, float part, qboolean left)
 {
 	const ghoulmat_t		*m = &g->mats[s->material];
 	const unsigned short	*index = g->indexes + s->firstindex;
@@ -757,7 +758,7 @@ static void R_AliasAddSurface (const ghoul_t *g, const ghoulsurf_t *s, const fin
 			else
 				VectorCopy (R_GhoulShade (index[i]), one);
 			for (j=0 ; j<3 ; j++)
-				one[j] += shineviewer ? 0 : m->glow;
+				one[j] = (one[j] + (shineviewer ? 0 : m->glow))*part;
 			light[to] = one[0] > one[1] ? one[0] : one[1];
 			light[to] = one[2] > light[to] ? one[2] : light[to];
 			VectorAdd (color, one, color);
@@ -792,7 +793,8 @@ static void R_AliasDrawGhoulPiece (const rghoul_t *r, int piece)
 	const ghoul_t	*g = r->kit.pieces[piece].g;
 	finalvert_t		*fv, *p[3];
 	vec3_t			delta, move, viewer, axis[3];
-	int				frame, i, j, n;
+	int				frame, i, j, n, fog = -1;
+	float			thick = 0, most[4];		/* (left, up, right, down) */
 	qboolean		over = !r_refsoft_worldmodel || (r_refsoft_newrefdef.rdflags & (RDF_OVER|RDF_NOWORLDMODEL));
 	qboolean		left = (refsoft_currententity->flags & RF_WEAPONMODEL) && r_refsoft_lefthand->value == 1.0F;
 	float			alpha = (refsoft_currententity->flags & RF_TRANSLUCENT) ? refsoft_currententity->alpha : 1.0f;
@@ -811,6 +813,8 @@ static void R_AliasDrawGhoulPiece (const rghoul_t *r, int piece)
 	move[0] = DotProduct (delta, s_alias_forward) * refsoft_currententity->backlerp;
 	move[1] = -DotProduct (delta, s_alias_right) * refsoft_currententity->backlerp;
 	move[2] = DotProduct (delta, s_alias_up) * refsoft_currententity->backlerp;
+	if (!over && !(refsoft_currententity->flags & RF_WEAPONMODEL))
+		thick = SWR_FogAt (refsoft_currententity->origin, &fog);
 	if (!over)
 	{
 		VectorCopy (s_alias_forward, axis[0]);
@@ -819,13 +823,15 @@ static void R_AliasDrawGhoulPiece (const rghoul_t *r, int piece)
 		R_GhoulLight (r, piece, r_refsoft_worldmodel->lamps, (refsoft_currententity->flags & RF_FULLBRIGHT) ? 0 : r_refsoft_worldmodel->numlamps,
 			refsoft_currententity->origin, axis, move, ghoul_light);
 		if (!ghoul_casts && ghl_shadows->value > 0 && !(refsoft_currententity->flags & (RF_WEAPONMODEL | RF_NOSHADOW))
-			&& R_ShadowBegin (r, refsoft_currententity->origin, axis, alpha))
+			&& R_ShadowBegin (r, refsoft_currententity->origin, axis, alpha*(1 - thick)))
 			ghoul_casts = 1;
 		if (!ghoul_casts)
 			ghoul_casts = -1;
 		if (ghoul_casts > 0)
 			R_ShadowPiece (r, piece, frame, refsoft_currententity->skinnum, move);
 	}
+	most[0] = most[1] = 1e6;
+	most[2] = most[3] = -1e6;
 	for (i=0, fv=verts ; i<g->numcorners ; i++, fv++)
 	{
 		vec3_t	v;
@@ -845,10 +851,25 @@ static void R_AliasDrawGhoulPiece (const rghoul_t *r, int piece)
 				fv->l = 0;
 		}
 		if (fv->xyz[2] < ALIAS_Z_CLIP_PLANE)
+		{
 			fv->flags |= ALIAS_Z_CLIP;
+			most[0] = most[1] = 0;		/* (it may be anywhere) */
+			most[2] = most[3] = 1e6;
+		}
 		else
 			R_AliasProjectAndClipTestFinalVert (fv);
+		if (thick > 0 && !(fv->flags & ALIAS_Z_CLIP))
+		{
+			float	x = fv->xyz[0]*aliasxscale/fv->xyz[2] + aliasxcenter, y = fv->xyz[1]*aliasyscale/fv->xyz[2] + aliasycenter;
+
+			most[0] = x - 2 < most[0] ? x - 2 : most[0];
+			most[1] = y - 2 < most[1] ? y - 2 : most[1];
+			most[2] = x + 2 > most[2] ? x + 2 : most[2];
+			most[3] = y + 2 > most[3] ? y + 2 : most[3];
+		}
 	}
+	if (thick > 0)
+		SWR_FogKeep (fog, thick, most[0], most[1], most[2], most[3]);
 
 	for (i=0 ; i<g->numsurfs ; i++)
 	{
@@ -863,12 +884,12 @@ static void R_AliasDrawGhoulPiece (const rghoul_t *r, int piece)
 		image = R_GhoulImage (r, piece, s->mesh, s->material, frame, refsoft_currententity->skinnum);
 		if (m->additive && !over && (!image || image->rgb))
 		{
-			R_AliasAddSurface (g, s, verts, image, NULL, 0, left);
+			R_AliasAddSurface (g, s, verts, image, NULL, 0, 1 - thick, left);
 			continue;
 		}
 		if (m->alpha && !over && image && image->rgb)
 		{
-			R_AliasAddSurface (g, s, verts, image, NULL, r->glass[r->firstmat[piece] + s->material] ? a : -a, left);
+			R_AliasAddSurface (g, s, verts, image, NULL, r->glass[r->firstmat[piece] + s->material] ? a*(1 - thick) : -a, 1, left);
 			continue;
 		}
 		if (image)
@@ -956,9 +977,11 @@ static void R_AliasDrawGhoulPiece (const rghoul_t *r, int piece)
 		{
 			image = R_GhoulShineImage (r, piece, s->material);
 			if (!image || image->rgb)
-				R_AliasAddSurface (g, s, verts, image, viewer, 0, left);
+				R_AliasAddSurface (g, s, verts, image, viewer, 0, 1, left);
 		}
 	}
+	if (thick > 0)
+		SWR_FogKept (refsoft_currententity->origin);
 }
 
 static void R_AliasDrawGhoul (const rghoul_t *r)

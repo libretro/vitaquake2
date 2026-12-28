@@ -138,6 +138,7 @@ typedef struct
 extern oldrefdef_t      r_refdef;
 
 #include "r_model.h"
+#include "../ref_common/r_fog.h"
 
 #define CACHE_SIZE      32
 
@@ -578,7 +579,18 @@ extern  float   xscale, yscale;
 extern  float   xscaleinv, yscaleinv;
 extern  float   xscaleshrink, yscaleshrink;
 
+/* 0 is no color of the overlay's: the least that is seen of another */
+#define OVER_BLACK	0x20
+extern const byte	r_spread[4][4];
+
 void SWR_DrawQuads (void);
+void SWR_FogRegister (void);
+void SWR_DrawFogs (qboolean things);
+void SWR_MixPixel (pixel_t *dest, unsigned short *over, int r, int g, int b, int a, int spill);
+float SWR_FogAt (const float *at, int *fog);
+void SWR_FogKeep (int fog, float thick, float left, float up, float right, float down);
+void SWR_FogKept (const float *at);
+extern byte	*d_fogbuffer;	/* what was there before a figure in a fog */
 void SWR_DrawGhoulShadows (void);
 void SWR_AddTriangle (const image_t *image, float at[3][3], float uv[3][2], const float *light, const float *color, float opacity, qboolean twosided);
 extern void TransformVector (vec3_t in, vec3_t out);
@@ -656,6 +668,7 @@ void R_DrawPolyList (void);
 extern  qboolean                insubmodel;
 
 void SWR_DrawAlphaSurfaces( void );
+void SWR_DrawCutouts( void );
 
 void R_DrawSprite (void);
 

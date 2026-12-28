@@ -6,7 +6,10 @@
 /* The quads of a scene (client/ref.h): smoke, fire, marks. Each is cut off
  * where it is too near, and what is left drawn a triangle at a time, mixed
  * in its true colours with what is there: the picture's 8 bits a pixel, or
- * the overlay's 16 over them (sw_sky_overlay), which it goes into. */
+ * the overlay's 16 over them (sw_sky_overlay), which it goes into. The fog
+ * of a level of Soldier of Fortune's (r_fog.h) is mixed with it alike. */
+
+#include <retro_inline.h>
 
 #include "r_local.h"
 #include "../ref_common/r_ghoul.h"
@@ -15,12 +18,13 @@
 #define QUAD_RUN		16
 #define QUAD_ONFLOOR	0x10000	/* it lies on what is there: as near, or a little less */
 #define QUAD_DEPTH		(1<<20)	/* where there is most of it, it is in the way */
+#define QUAD_FOG		(1<<21)
 
 /* what is lost of a color as it goes into 16 bits, or into the palette, is
  * spread over the pixels next to each other: with many layers of what is
  * barely there, all of it would be lost each time, and more of some colors
  * than of others */
-static const byte	spread[4][4] = { { 0, 4, 1, 5 }, { 6, 2, 7, 3 }, { 1, 5, 0, 4 }, { 7, 3, 6, 2 } };
+const byte	r_spread[4][4] = { { 0, 4, 1, 5 }, { 6, 2, 7, 3 }, { 1, 5, 0, 4 }, { 7, 3, 6, 2 } };
 
 typedef struct
 {
@@ -42,7 +46,7 @@ static void R_QuadRun (const quadpaint_t *p, int x, int y, int count, const quad
 	pixel_t			*dest = d_viewbuffer + d_scantable[y] + x;
 	short			*depth = d_pzbuffer + d_zwidth*y + x;
 	unsigned short	*over = sw_sky_overlay && d_viewbuffer == vid.buffer ? sw_sky_overlay + (dest - vid.buffer) : NULL;
-	const byte		*add = spread[y & 3];
+	const byte		*add = r_spread[y & 3];
 	float			zi = at->zi, szi = at->szi, tzi = at->tzi, light = at->light;
 
 	while (count > 0)
@@ -128,10 +132,117 @@ static void R_QuadRun (const quadpaint_t *p, int x, int y, int count, const quad
 				to = ((dr >> 3) << 11) | ((dg >> 2) << 5) | (db >> 3);
 
 				dest[i] = SKY_SENTINEL_INDEX;
-				over[i] = (unsigned short)(to ? to : 1);
+				over[i] = (unsigned short)(to ? to : OVER_BLACK);
 			}
 			else
 				dest[i] = palmap2[dr >> 2][dg >> 2][db >> 2];
+		}
+		dest += n;
+		depth += n;
+		if (over)
+			over += n;
+		x += n;
+		count -= n;
+	}
+}
+
+/* @a of 256 of a color is mixed with a pixel, of the overlay if there is one */
+static INLINE void R_MixPixel (pixel_t *dest, unsigned short *over, int r, int g, int b, int a, int spill)
+{
+	int		dr, dg, db, to;
+
+	if (a >= 256)
+	{
+		dr = r;
+		dg = g;
+		db = b;
+	}
+	else
+	{
+		if (over && *dest == SKY_SENTINEL_INDEX && *over)
+		{
+			dr = *over >> 11;
+			dg = (*over >> 5) & 63;
+			db = *over & 31;
+			dr = (dr << 3) | (dr >> 2);
+			dg = (dg << 2) | (dg >> 4);
+			db = (db << 3) | (db >> 2);
+		}
+		else
+		{
+			const byte	*d = (const byte *)&d_refsoft_8to24table[*dest];
+
+			dr = d[0];
+			dg = d[1];
+			db = d[2];
+		}
+		dr += ((r - dr)*a + 128) >> 8;
+		dg += ((g - dg)*a + 128) >> 8;
+		db += ((b - db)*a + 128) >> 8;
+	}
+	if (over)
+	{
+		dr += spill - (dr >> 5);
+		dg += (spill >> 1) - (dg >> 6);
+		db += spill - (db >> 5);
+		to = ((dr >> 3) << 11) | ((dg >> 2) << 5) | (db >> 3);
+		*dest = SKY_SENTINEL_INDEX;
+		*over = (unsigned short)(to ? to : OVER_BLACK);
+	}
+	else
+		*dest = palmap2[dr >> 2][dg >> 2][db >> 2];
+}
+
+void SWR_MixPixel (pixel_t *dest, unsigned short *over, int r, int g, int b, int a, int spill)
+{
+	R_MixPixel (dest, over, r, g, b, a, spill);
+}
+
+/* a fog's color over what is there: as thick (to 1) at a place as szi says */
+static void R_FogRun (const quadpaint_t *p, int x, int y, int count, const quadvert_t *at, const quadvert_t *dx)
+{
+	pixel_t			*dest = d_viewbuffer + d_scantable[y] + x;
+	short			*depth = d_pzbuffer + d_zwidth*y + x;
+	unsigned short	*over = sw_sky_overlay && d_viewbuffer == vid.buffer ? sw_sky_overlay + (dest - vid.buffer) : NULL;
+	const byte		*add = r_spread[y & 3];
+	float			zi = at->zi, szi = at->szi;
+	unsigned short	all[4];			/* (where nothing else is seen) */
+	int				i;
+
+	for (i=0 ; i<4 && over ; i++)
+	{
+		pixel_t	none;
+
+		R_MixPixel (&none, &all[i], p->r, p->g, p->b, 256, add[i]);
+	}
+	while (count > 0)
+	{
+		int		n = count < QUAD_RUN ? count : QUAD_RUN;
+		int		a = (int)(szi/zi*0x1000000), da;
+		int		izi = (int)(zi*0x8000*0x10000), dizi;
+
+		zi += dx->zi*n;
+		szi += dx->szi*n;
+		da = zi > 0.00001f ? ((int)(szi/zi*0x1000000) - a)/n : 0;
+		dizi = ((int)(zi*0x8000*0x10000) - izi)/n;
+		/* (a step nearer than what it lies on, which is as coarse) */
+		izi += (izi >> 7) + 0x10000;
+
+		if (over && a >= 0xff8000 && a + da*n >= 0xff8000)
+		{
+			for (i=0 ; i<n ; i++, izi+=dizi)
+				if (depth[i] <= (izi >> 16))
+				{
+					dest[i] = SKY_SENTINEL_INDEX;
+					over[i] = all[(x + i) & 3];
+				}
+		}
+		else if (a > 0 || da > 0) for (i=0 ; i<n ; i++, a+=da, izi+=dizi)
+		{
+			int		much = (a + 0x8000) >> 16;
+
+			if (much > 0 && depth[i] <= (izi >> 16))
+				R_MixPixel (&dest[i], over ? &over[i] : NULL, p->r, p->g, p->b, much, add[(x + i) & 3]);
 		}
 		dest += n;
 		depth += n;
@@ -198,7 +309,11 @@ static void R_QuadTriangle (const quadpaint_t *p, const quadvert_t *a, const qua
 		at.szi = a->szi + (left - a->x)*dx.szi + (y - a->y)*dy.szi;
 		at.tzi = a->tzi + (left - a->x)*dx.tzi + (y - a->y)*dy.tzi;
 		at.light = a->light + (left - a->x)*dx.light + (y - a->y)*dy.light;
-		if (at.zi > 0.00001f)
+		if (at.zi <= 0.00001f)
+			continue;
+		if (p->flags & QUAD_FOG)
+			R_FogRun (p, left, y, right - left, &at, &dx);
+		else
 			R_QuadRun (p, left, y, right - left, &at, &dx);
 	}
 }
@@ -344,7 +459,287 @@ void SWR_DrawQuads (void)
 		paint.g = (int)((q->rgba[1] + 1)*light[1]);
 		paint.b = (int)((q->rgba[2] + 1)*light[2]);
 		paint.a = q->rgba[3] + 1;
+		if (r_refsoft_worldmodel && r_refsoft_worldmodel->fogs && !(q->flags & QUAD_NODEPTH))
+		{
+			int		fog;
+
+			paint.a = (int)(paint.a*(1 - SWR_FogAt (q->xyz[0], &fog)));
+		}
 		paint.flags = q->flags;
 		R_Quad (&paint, (const float (*)[3])q->xyz, q->flags & QUAD_PART ? q->part : NULL);
 	}
+}
+
+/*
+=============================================================================
+
+SOLDIER OF FORTUNE'S FOG
+
+=============================================================================
+*/
+
+static cvar_t	*gl_fogmode;	/* (the game's own: 2 is without) */
+static struct
+{
+	int			x, y, width, height;	/* what of the screen was kept, or 0 */
+	int			fog;
+	float		thick;
+} fog_kept;
+
+void SWR_FogRegister (void)
+{
+	gl_fogmode = ri.Cvar_Get ("gl_fogmode", "0", 0);
+}
+
+/* the level's, if any of it is to be drawn */
+static rfogs_t *SWR_Fogs (void)
+{
+	if ((r_refsoft_newrefdef.rdflags & RDF_NOWORLDMODEL) || !r_refsoft_worldmodel || (gl_fogmode && gl_fogmode->value == 2))
+		return NULL;
+	return r_refsoft_worldmodel->fogs;
+}
+
+static void R_FogPaint (const rfogs_t *f, int fog, quadpaint_t *paint)
+{
+	const float	*color = R_FogColor (f, fog);
+
+	memset (paint, 0, sizeof(*paint));
+	paint->r = (int)(color[0]*255);
+	paint->g = (int)(color[1]*255);
+	paint->b = (int)(color[2]*255);
+	paint->flags = QUAD_FOG;
+}
+
+/* @in: where each corner is from the eye, and how thick the fog is there */
+static void R_FogTriangle (const quadpaint_t *paint, float (*in)[4])
+{
+	quadvert_t	out[4];
+	int			i, j, count = 0;
+
+	if (in[0][3] <= 0 && in[1][3] <= 0 && in[2][3] <= 0)
+		return;
+	for (i=0 ; i<3 ; i++)
+	{
+		const float	*a = in[i], *b = in[i == 2 ? 0 : i+1];
+		int			both = (a[2] >= QUAD_NEAREST) != (b[2] >= QUAD_NEAREST), k;
+
+		for (k=(a[2] >= QUAD_NEAREST ? 0 : 1) ; k<=both ; k++)
+		{
+			float	f = k ? (QUAD_NEAREST - a[2])/(b[2] - a[2]) : 0, v[4];
+
+			for (j=0 ; j<4 ; j++)
+				v[j] = a[j] + (b[j] - a[j])*f;
+			memset (&out[count], 0, sizeof(out[0]));
+			out[count].zi = 1/v[2];
+			out[count].x = xcenter + xscale*v[0]*out[count].zi;
+			out[count].y = ycenter - yscale*v[1]*out[count].zi;
+			out[count].szi = v[3]*out[count].zi;
+			/* (no level is that large) */
+			if (!(fabs (out[count].x) < 1e8 && fabs (out[count].y) < 1e8))
+				return;
+			count++;
+		}
+	}
+	for (i=2 ; i<count ; i++)
+		R_QuadTriangle (paint, &out[0], &out[i-1], &out[i]);
+}
+
+/* a corner of a piece, the @i-th: with the third there is a triangle */
+static void R_FogCornerTo (rfogs_t *f, int fog, const quadpaint_t *paint, const vec3_t at, int i, float (*v)[4])
+{
+	vec3_t	local, seen;
+
+	VectorSubtract (at, r_refsoft_origin, local);
+	TransformVector (local, seen);
+	if (i > 2)
+		memcpy (v[1], v[2], sizeof(v[1]));
+	i = i > 2 ? 2 : i;
+	VectorCopy (seen, v[i]);
+	v[i][3] = R_FogCorner (f, fog, at);
+	if (i == 2)
+		R_FogTriangle (paint, v);
+}
+
+/* over a door or the like: the fog where its middle is */
+static void R_DrawModelFog (rfogs_t *f, const entity_t *e)
+{
+	const model_t		*m = e->model;
+	const msurface_t	*s = &m->surfaces[m->firstmodelsurface];
+	vec3_t			middle, axis[3], angles, delta, eye;
+	quadpaint_t		paint;
+	int				i, j, k, fog;
+
+	for (i=0 ; i<3 ; i++)
+		middle[i] = e->origin[i] + (m->mins[i] + m->maxs[i])*0.5f;
+	fog = R_FogOfLeaf (f, (int)(SWR_Mod_PointInLeaf (middle, r_refsoft_worldmodel) - r_refsoft_worldmodel->leafs));
+	if (fog < 0)
+		return;
+	R_FogPaint (f, fog, &paint);
+	VectorCopy (e->angles, angles);
+	AngleVectors (angles, axis[0], axis[1], axis[2]);
+	VectorSubtract (r_refsoft_origin, e->origin, delta);
+	eye[0] = DotProduct (delta, axis[0]);
+	eye[1] = -DotProduct (delta, axis[1]);
+	eye[2] = DotProduct (delta, axis[2]);
+	for (i=0 ; i<m->nummodelsurfaces ; i++, s++)
+	{
+		float		dot = DotProduct (eye, s->plane->normal) - s->plane->dist;
+		float		v[3][4];
+
+		if ((s->texinfo->flags & (SURF_FOG_EDGE|SURF_SEEN_THROUGH|SURF_SKY))
+			|| !((s->flags & SURF_PLANEBACK) ? dot < -BACKFACE_EPSILON : dot > BACKFACE_EPSILON))
+			continue;
+		for (j=0 ; j<s->numedges ; j++)
+		{
+			int			edge = m->surfedges[s->firstedge+j];
+			const float	*p = m->vertexes[edge > 0 ? m->edges[edge].v[0] : m->edges[-edge].v[1]].position;
+			vec3_t		at;
+
+			for (k=0 ; k<3 ; k++)
+				at[k] = e->origin[k] + p[0]*axis[0][k] - p[1]*axis[1][k] + p[2]*axis[2][k];
+			R_FogCornerTo (f, fog, &paint, at, j, v);
+		}
+	}
+}
+
+/*
+=================
+SWR_DrawFogs
+
+Over what there is of the level and, with @things, of what moves in it.
+=================
+*/
+void SWR_DrawFogs (qboolean things)
+{
+	rfogs_t		*f = SWR_Fogs ();
+	quadpaint_t	paint;
+	const int	*faces;
+	int			count, i, j, k, wall, last = -1;
+
+	if (!f)
+		return;
+	count = R_FogFaces (f, &faces);
+	for (i=0 ; i<count ; i++)
+	{
+		const float	*xyz;
+		const byte	*corners;
+		int			fog = R_FogOf (f, faces[i]), n = R_FogPieces (f, faces[i], &xyz, &corners);
+
+		if (fog != last)
+			R_FogPaint (f, fog, &paint);
+		last = fog;
+		for (k=0 ; k<n ; k++)
+		{
+			float	v[3][4];
+
+			for (j=0 ; j<corners[k] ; j++, xyz+=3)
+				R_FogCornerTo (f, fog, &paint, xyz, j, v);
+		}
+	}
+	if (things)
+		for (i=0 ; i<r_refsoft_newrefdef.num_entities ; i++)
+		{
+			const entity_t	*e = &r_refsoft_newrefdef.entities[i];
+
+			if (e->model && e->model->type == mod_brush && e->model->nummodelsurfaces && !(e->flags & (RF_BEAM|RF_TRANSLUCENT)))
+				R_DrawModelFog (f, e);
+		}
+
+	/* what is farther than all fog that hides everything */
+	wall = R_FogWall (f);
+	if (count && wall >= 0)
+	{
+		quadvert_t	at, dx;
+
+		R_FogPaint (f, wall, &paint);
+		memset (&at, 0, sizeof(at));
+		memset (&dx, 0, sizeof(dx));
+		at.zi = at.szi = 1.0f/2000;
+		for (i=d_vrecty ; i<r_refdef.vrectbottom ; i++)
+			R_FogRun (&paint, d_vrectx, i, r_refdef.vrectright - d_vrectx, &at, &dx);
+	}
+}
+
+/* how much of what stands or flies there a fog hides, and which */
+float SWR_FogAt (const float *at, int *fog)
+{
+	rfogs_t	*f = SWR_Fogs ();
+	vec3_t	p;
+
+	if (!f)
+		return 0;
+	VectorCopy (at, p);
+	*fog = R_FogOfLeaf (f, (int)(SWR_Mod_PointInLeaf (p, r_refsoft_worldmodel) - r_refsoft_worldmodel->leafs));
+	return *fog < 0 ? 0 : R_FogPlace (f, *fog, at);
+}
+
+/* A figure in a fog that hides @thick of it is drawn next, inside of these:
+ * what is there is kept, and what it was drawn over is known by that. (Its
+ * triangles again would not cover the same pixels.) */
+void SWR_FogKeep (int fog, float thick, float left, float up, float right, float down)
+{
+	int		x1, y1, x2, y2, y;
+
+	fog_kept.width = 0;
+	if (!d_fogbuffer || thick < 0.01f)
+		return;
+	x1 = left > d_vrectx ? (int)left : d_vrectx;
+	y1 = up > d_vrecty ? (int)up : d_vrecty;
+	x2 = right < r_refdef.vrectright ? (int)right + 1 : r_refdef.vrectright;
+	y2 = down < r_refdef.vrectbottom ? (int)down + 1 : r_refdef.vrectbottom;
+	x2 = x2 > r_refdef.vrectright ? r_refdef.vrectright : x2;
+	y2 = y2 > r_refdef.vrectbottom ? r_refdef.vrectbottom : y2;
+	if (x2 <= x1 || y2 <= y1)
+		return;
+	fog_kept.x = x1;
+	fog_kept.y = y1;
+	fog_kept.width = x2 - x1;
+	fog_kept.height = y2 - y1;
+	fog_kept.fog = fog;
+	fog_kept.thick = thick;
+	for (y=0 ; y<fog_kept.height ; y++)
+	{
+		byte	*to = d_fogbuffer + y*fog_kept.width*3;
+
+		memcpy (to, d_pzbuffer + d_zwidth*(y1 + y) + x1, fog_kept.width*2);
+		memcpy (to + fog_kept.width*2, d_viewbuffer + d_scantable[y1 + y] + x1, fog_kept.width);
+	}
+}
+
+/* it has been: the fog over it. (@at is where it stands) */
+void SWR_FogKept (const float *at)
+{
+	rfogs_t		*f = SWR_Fogs ();
+	quadpaint_t	paint;
+	vec3_t		local;
+	float		away;
+	int			x, y;
+
+	if (!fog_kept.width || !f)
+		return;
+	R_FogPaint (f, fog_kept.fog, &paint);
+	VectorSubtract (at, r_refsoft_origin, local);
+	away = DotProduct (local, refsoft_vpn);
+	for (y=0 ; y<fog_kept.height ; y++)
+	{
+		const byte		*was = d_fogbuffer + y*fog_kept.width*3, *pixel = was + fog_kept.width*2;
+		int				row = fog_kept.y + y, x1 = fog_kept.x;
+		const short		*depth = d_pzbuffer + d_zwidth*row + x1;
+		pixel_t			*dest = d_viewbuffer + d_scantable[row] + x1;
+		unsigned short	*over = sw_sky_overlay && d_viewbuffer == vid.buffer ? sw_sky_overlay + (dest - vid.buffer) : NULL;
+		int				a = (int)(fog_kept.thick*256*R_FogSinks (f, fog_kept.fog, r_refsoft_origin[2]
+							+ away*(refsoft_vpn[2] + vup[2]*(ycenter - row)/yscale)));
+
+		if (a < 1)
+			continue;
+		for (x=0 ; x<fog_kept.width ; x++)
+		{
+			short	z;
+
+			memcpy (&z, was + x*2, 2);
+			if (z != depth[x] || pixel[x] != dest[x])
+				R_MixPixel (&dest[x], over ? &over[x] : NULL, paint.r, paint.g, paint.b, a, r_spread[row & 3][(x1 + x) & 3]);
+		}
+	}
+	fog_kept.width = 0;
 }

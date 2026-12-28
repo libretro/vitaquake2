@@ -20,6 +20,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 // r_surf.c: surface-related refresh code
 
 #include "r_local.h"
+#include "../ref_common/r_image_common.h"
 
 drawsurf_t	r_drawsurf;
 
@@ -416,6 +417,7 @@ static void R_DrawSurfaceBlockRGB (int shift)
 	int				lleft[3], lright[3], lleftstep[3], lrightstep[3];
 	int				light[3], lstep[3];
 	int				tr, tg, tb;
+	qboolean		spread = r_look == LOOK_SOF;
 
 	bw = 1 << shift;
 	psource = pbasesource;
@@ -453,7 +455,19 @@ static void R_DrawSurfaceBlockRGB (int shift)
 				tg = (pix24[1] * light[1]) >> 15; if (tg < 0) tg = 0; else if (tg > 255) tg = 255;
 				tb = (pix24[2] * light[2]) >> 15; if (tb < 0) tb = 0; else if (tb > 255) tb = 255;
 				prowdest[b] = psource[b] == 255 && prgb ? 255 : palmap2[tr >> 2][tg >> 2][tb >> 2];
-				if (prowdest565)
+				if (prowdest565 && spread)
+				{
+					/* (most of it is dark: less of it is lost) */
+					int		more = r_spread[i & 3][b & 3];
+
+					tr += more - (tr >> 5);
+					tg += (more >> 1) - (tg >> 6);
+					tb += more - (tb >> 5);
+					prowdest565[b] = (unsigned short)((tb >> 3) | ((tg >> 2) << 5) | ((tr >> 3) << 11));
+					if (!prowdest565[b])
+						prowdest565[b] = OVER_BLACK;
+				}
+				else if (prowdest565)
 					prowdest565[b] = (unsigned short)
 						(((tb >> 3) & 0x1f) | (((tg >> 2) & 0x3f) << 5) | (((tr >> 3) & 0x1f) << 11));
 				light[0] += lstep[0];

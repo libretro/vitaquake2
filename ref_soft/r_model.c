@@ -414,19 +414,22 @@ void	R_NumberLeafs (mnode_t *node)
 =================
 Mod_LoadMore
 
-What shines on Soldier of Fortune's figures (no other game's level has them)
+What shines on Soldier of Fortune's figures, and its fog (no other game's
+level has them)
 =================
 */
 static void Mod_LoadMore (const dheader_t *header)
 {
 	bspmore_t	more;
 
+	loadmodel->fogs = NULL;
 	loadmodel->lamps = NULL;
 	loadmodel->numlamps = 0;
 	R_GhoulForgetLamps ();
 	if (r_look != LOOK_SOF || !BSP46_More (mod_base + header->lumps[LUMP_POP].fileofs,
 		header->lumps[LUMP_POP].filelen, &more))
 		return;
+	loadmodel->fogs = R_FogLoad (mod_base, header, &more, Hunk_Alloc);
 	if (!more.numlamps)
 		return;
 	loadmodel->numlamps = more.numlamps;

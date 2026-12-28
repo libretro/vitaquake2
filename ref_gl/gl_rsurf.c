@@ -529,7 +529,9 @@ dynamic:
 DrawGLCutout
 
 A wall whose picture has holes: it cannot be darkened by a second picture
-of light, as the holes would be too, so each corner has the light there.
+of light, as the holes would be too, so each corner has the light there. It
+goes into a fog it is in, which has been drawn. The holes are in the way of
+nothing that comes later.
 ================
 */
 static void DrawGLCutout (msurface_t *fa)
@@ -540,6 +542,8 @@ static void DrawGLCutout (msurface_t *fa)
 	int			width = (fa->extents[0] >> 4) + 1, height = (fa->extents[1] >> 4) + 1;
 	int			i, j, m, s, t;
 	const byte	*sample;
+	rfogs_t		*fogs = fa->alphaentity ? NULL : GL_Fogs ();
+	int			fog = fogs ? R_FogOf (fogs, (int)(fa - r_worldmodel->surfaces)) : -1;
 
 	for (i=0 ; i<p->numverts ; i++, v+=VERTEXSIZE)
 	{
@@ -565,13 +569,18 @@ static void DrawGLCutout (msurface_t *fa)
 		*gTexCoordBuffer++ = v[4];
 		for (j=0 ; j<3 ; j++)
 			*gColorBuffer++ = light[j] > 1 ? 1 : light[j];
-		*gColorBuffer++ = 1;
+		*gColorBuffer++ = fog < 0 ? 1 : 1 - R_FogCorner (fogs, fog, v);
 	}
 	qglEnableClientState (GL_COLOR_ARRAY);
 	glVertexAttribPointerMapped (0, pos);
 	glVertexAttribPointerMapped (1, tex);
 	glVertexAttribPointerMapped (2, color);
+	qglDepthMask (GL_FALSE);
 	GL_DrawPolygon (GL_TRIANGLE_FAN, p->numverts);
+	qglDepthMask (GL_TRUE);
+	qglEnable (GL_ALPHA_TEST);
+	GL_DrawPolygon (GL_TRIANGLE_FAN, p->numverts);
+	qglDisable (GL_ALPHA_TEST);
 	qglDisableClientState (GL_COLOR_ARRAY);
 }
 

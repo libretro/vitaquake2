@@ -534,8 +534,13 @@ void R_RenderFace (msurface_t *fa, int clipflags)
 	medge_t		*pedges, tedge;
 	clipplane_t	*pclip;
 
-	if (r_look == LOOK_SOF && (fa->texinfo->flags & SURF_FOG_EDGE))
-		return;		/* (no wall: a fog ends there) */
+	if (r_look == LOOK_SOF)
+	{
+		if (r_refsoft_worldmodel->fogs && !insubmodel)
+			R_FogFace (r_refsoft_worldmodel->fogs, (int)(fa - r_refsoft_worldmodel->surfaces));
+		if (fa->texinfo->flags & SURF_FOG_EDGE)
+			return;		/* (no wall: a fog ends there) */
+	}
 
 	// translucent surfaces are not drawn by the edge renderer
 	if (fa->texinfo->flags & SURF_SEEN_THROUGH)
