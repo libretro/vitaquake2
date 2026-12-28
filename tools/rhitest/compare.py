@@ -13,10 +13,13 @@ max_bad = float(sys.argv[6]) if len(sys.argv) > 6 else 0.02
 if len(a) != w * h * 4 or len(b) != w * h * 4:
     sys.exit('compare: a picture is not %dx%d' % (w, h))
 total = bad = 0
-for i in range(0, w * h * 4, 4):
-    d = max(abs(a[i] - b[i]), abs(a[i + 1] - b[i + 1]), abs(a[i + 2] - b[i + 2]))
-    total += abs(a[i] - b[i]) + abs(a[i + 1] - b[i + 1]) + abs(a[i + 2] - b[i + 2])
-    bad += d > 24
+for y in range(h):
+    p, q = a[y * w * 4:(y + 1) * w * 4], b[y * w * 4:(y + 1) * w * 4]
+    if p == q: # most of them
+        continue
+    r, g, l = ([abs(i - j) for i, j in zip(p[c::4], q[c::4])] for c in range(3))
+    total += sum(r) + sum(g) + sum(l)
+    bad += sum(d > 24 for d in map(max, r, g, l))
 mean = total / (w * h * 3.0)
 frac = bad / float(w * h)
 print('compare: mean difference %.3f, %.2f%% of pixels apart' % (mean, frac * 100))

@@ -142,19 +142,39 @@ menu_load() { # menu_load RUN DIR: RUN DIR FRAMES... runs host_soft on $WORK/DIR
 # was saved, and so is the rider. A door's slab with the player in its
 # solid is moved to where it is open, said so once, and the player, who
 # could not take a step before, walks)
+JOBS=${JOBS:-$(nproc 2>/dev/null || echo 2)}
+several() { # several FUNCTION THING...: FUNCTION of each THING, as many at once as there are processors; what they print
+   f=$1; shift
+   n=0; pids=""
+   while [ $n -lt "$JOBS" ]; do
+      ( i=0
+        for thing in "$@"; do
+           [ $((i % JOBS)) != $n ] || "$f" "$thing"
+           i=$((i + 1))
+        done ) > "$WORK/several.$n" 2>&1 &
+      pids="$pids $!"
+      n=$((n + 1))
+   done
+   # (not all there is to wait for: an X server of ours may be there)
+   for pid in $pids; do wait $pid || printf ' a job failed'; done
+   n=0
+   while [ $n -lt "$JOBS" ]; do cat "$WORK/several.$n"; n=$((n + 1)); done
+}
+
+one_damaged() { # one_damaged DIR: the name of it when the core did not survive it
+   case "$run" in
+      *host_gl) RHITEST_RENDERER=opengl timeout 60 "$run" "$1.rgba" 30 "$CORE" "$1/$game/pak0.pak" > "$1.txt" 2>&1 ;;
+      *) timeout 60 "$run" "$CORE" "$1/$game/pak0.pak" 60 320x240 320 240 > "$1.txt" 2>&1 ;;
+   esac
+   # (a sanitizer ends it with the 1 of a picture that is empty)
+   { [ $? -le 1 ] && ! grep -a -q "Sanitizer\|runtime error" "$1.txt"; } || printf ' %s' "${1##*/}"
+}
+
 damaged() { # damaged RUN NAME COUNT [DIR GAME]: the core survives COUNT damaged copies of the pack's NAME, run by host_soft or (RUN ending in host_gl) on OpenGL
    rm -rf "$WORK/damaged"
-   dir=${4:-data}; game=${5:-baseq2}
+   dir=${4:-data}; game=${5:-baseq2}; run=$1
    python3 $T/damaged_files.py "$WORK/$dir/$game/pak0.pak" "$2" "$3" "$WORK/damaged" 11 $game > /dev/null || return 1
-   bad=""
-   for d in "$WORK"/damaged/*; do
-      case "$1" in
-         *host_gl) RHITEST_RENDERER=opengl timeout 60 "$1" "$WORK/damaged.rgba" 30 "$CORE" "$d/$game/pak0.pak" > "$WORK/damaged.txt" 2>&1 ;;
-         *) timeout 60 "$1" "$CORE" "$d/$game/pak0.pak" 60 320x240 320 240 > "$WORK/damaged.txt" 2>&1 ;;
-      esac
-      # (a sanitizer ends it with the 1 of a picture that is empty)
-      { [ $? -le 1 ] && ! grep -a -q "Sanitizer\|runtime error" "$WORK/damaged.txt"; } || bad="$bad ${d##*/}"
-   done
+   bad=$(several one_damaged "$WORK"/damaged/*)
    rm -rf "$WORK/damaged"
    [ -z "$bad" ] || { echo "the core did not survive:$bad"; return 1; }
 }
@@ -217,18 +237,20 @@ open(sys.argv[1], 'wb').write(b[:o] + b[o + 4:-8])" "$WORK/arch2/baseq2/save/rhi
    echo "$out" | grep -a -q "Savegame from another architecture" || { echo "the game file was taken"; return 1; }
 }
 
+one_unsealed() { # one_unsealed K: the same
+   rm -rf "$WORK/uload.$1" && cp -r "$WORK/uload" "$WORK/uload.$1" && cp -r "$WORK/usave/baseq2/save" "$WORK/uload.$1/baseq2/" &&
+      python3 $T/damaged_save.py "$WORK/usave/baseq2/save/rhitest/$file" $1 "$WORK/uload.$1/baseq2/save/rhitest/$file" || { printf ' %s: not made' $1; return; }
+   timeout 60 "$WORK/host_soft" "$CORE" "$WORK/uload.$1/baseq2/pak0.pak" 200 320x240 320 240 > /dev/null 2>&1
+   [ $? -le 1 ] || printf ' %s' $1
+   rm -rf "$WORK/uload.$1"
+}
+
 unsealed_saves() { # unsealed_saves FILE COUNT: COUNT damaged copies of a saved game's FILE with no seal (as a build before the seal wrote them) are refused or loaded, and no frame fails to end
+   file=$1
    python3 $T/make_pak.py "$WORK/usave" save && python3 $T/make_pak.py "$WORK/uload" load || return 1
    "$WORK/host_soft" "$CORE" "$WORK/usave/baseq2/pak0.pak" 400 320x240 320 240 > /dev/null 2>&1 || return 1
    [ -f "$WORK/usave/baseq2/save/rhitest/$1" ] || { echo "no $1 was saved"; return 1; }
-   bad=""; k=0
-   while [ $k -lt "$2" ]; do
-      rm -rf "$WORK/uload/baseq2/save" && cp -r "$WORK/usave/baseq2/save" "$WORK/uload/baseq2/" || return 1
-      python3 $T/damaged_save.py "$WORK/usave/baseq2/save/rhitest/$1" $k "$WORK/uload/baseq2/save/rhitest/$1" || return 1
-      timeout 60 "$WORK/host_soft" "$CORE" "$WORK/uload/baseq2/pak0.pak" 200 320x240 320 240 > /dev/null 2>&1
-      [ $? -le 1 ] || bad="$bad $k"
-      k=$((k + 1))
-   done
+   bad=$(several one_unsealed $(seq 0 $(($2 - 1))))
    rm -rf "$WORK/usave" "$WORK/uload"
    [ -z "$bad" ] || { echo "the core did not survive:$bad"; return 1; }
 }
