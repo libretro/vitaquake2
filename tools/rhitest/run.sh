@@ -455,6 +455,30 @@ states() { # the frontend's save states (qcommon/savestate.c)
    check "states: damaged ones do no harm" on 300 damage
 }
 
+state_data() { # what drawn_states plays
+   for mode in fight h2lead sofalarm sofeffect; do
+      MAKE_PAK_QUIET=1 python3 $T/make_pak.py "$WORK/fight.$mode" $mode || fails=$((fails + 1))
+   done
+}
+
+drawn_states() { # drawn_states NAME HOST...: with states saved and loaded, and with frames run ahead, a renderer draws what it draws without
+   on=$1; shift
+   for mode in fight h2lead sofalarm sofeffect; do
+      pak=$(cd "$WORK/fight.$mode" && ls base*/*.pak)
+      drawn() { out=$1; count=$2; shift 2; "$@" "$out" $count $MODE "$GAMECORE" "$GAMEROOT/fight.$mode/$pak"; }
+      drawn "$WORK/st_0.rgba" 120 "$@" > "$WORK/st.txt" 2>&1 && drawn "$WORK/st_2.rgba" 122 "$@" > "$WORK/st.txt" 2>&1 \
+         || { echo "FAIL  states on $on: $mode"; tail -5 "$WORK/st.txt"; fails=$((fails + 1)); continue; }
+      rm -f "$WORK/st_s.rgba" "$WORK/st_a.rgba"
+      RHITEST_STATE=20; export RHITEST_STATE
+      check "states on $on: $mode, saved and loaded" drawn "$WORK/st_s.rgba" 120 "$@"
+      unset RHITEST_STATE; RHITEST_AHEAD=2; export RHITEST_AHEAD
+      check "states on $on: $mode, run ahead" drawn "$WORK/st_a.rgba" 120 "$@"
+      unset RHITEST_AHEAD
+      check "states on $on: $mode, ...loaded, the picture is the same" same "$WORK/st_0.rgba" "$WORK/st_s.rgba" 960 544 0.05 0.001
+      check "states on $on: $mode, ...run ahead, it is the one to come" same "$WORK/st_2.rgba" "$WORK/st_a.rgba" 960 544 0.5 0.005
+   done
+}
+
 games() { # games NAME HOST...: every game module in the core starts, saves and loads
    on=$1; shift
    for game in $GAMES; do
@@ -695,6 +719,11 @@ linux() {
    check "games: each mission pack's names are prefixed (header/rename.h)" sh tools/gamesyms/gen.sh check
    MODE=plain; GAMECORE=$CORE; GAMEROOT=$WORK
    games Vulkan "$WORK/host_vulkan"
+   state_data
+   drawn_states Vulkan "$WORK/host_vulkan"
+   MODE=; RHITEST_RENDERER=opengl; export RHITEST_RENDERER
+   drawn_states OpenGL "$WORK/host_gl"
+   unset RHITEST_RENDERER; MODE=plain
    # (a frontend with no context to give: the core falls back to software,
    # which draws no larger than 1920x1200 whatever resolution is set)
    cc -O1 -Wall -Ilibretro-common/include $T/host_soft.c -o "$WORK/host_soft" -ldl -lm || { fails=$((fails + 1)); return; }
@@ -1824,6 +1853,10 @@ windows() {
    check "core on d3d11: config lines longer than a command line" w host_d3d11.exe "$WORK/core_long11.rgba" 120 v2 "Z:$WORK/core.dll" "Z:$WORK/longline/baseq2/pak0.pak"
    MODE=v2; GAMECORE="Z:$WORK/core.dll"; GAMEROOT="Z:$WORK"
    games d3d11 w host_d3d11.exe
+   state_data
+   drawn_states d3d9 w host_d3d9.exe
+   drawn_states d3d11 w host_d3d11.exe
+   drawn_states d3d12 w host_d3d12.exe
    "$MINGW" -O1 -Wall -Ilibretro-common/include $T/host_soft.c -o "$WORK/host_soft.exe" || { fails=$((fails + 1)); return; }
    ws() { ( cd "$WORK" && timeout 600 "$WINE" host_soft.exe "Z:$WORK/core.dll" "Z:$WORK/data/baseq2/pak0.pak" "$@" ); }
    check "core in software, no context to be had: the room" ws 60 960x544 960 544

@@ -28,6 +28,16 @@ static unsigned core_soft_frames;    /* drawn in software, and all of them: */
 static unsigned long core_soft_hash = 2166136261u;
 static char core_dir[1024];
 
+/* Save states (qcommon/savestate.c) on a renderer. RHITEST_STATE=n: past the
+ * middle a state is saved, n frames are played that nobody hears, and the
+ * state is loaded: the last picture is what it is without. RHITEST_AHEAD=n:
+ * from the start on a frame nobody sees or hears, a state, n more of which the
+ * last is shown, and the state again: the last picture is that of n frames
+ * later. */
+static bool core_unseen, core_unheard;
+static enum retro_execution_phase core_phase;
+static int core_context;
+
 /* what a core asks beside the render interface */
 /* (whether the core has the option of its drawing resolution hidden: it
  * is, while the frontend's upscaler says what size to draw at) */
@@ -59,6 +69,11 @@ static bool core_environment(unsigned cmd, void *data)
           * frames are skipped, as RetroArch tells it - all but one in
           * n + 1) */
          unsigned skip = getenv("RHITEST_SKIP") ? (unsigned)atoi(getenv("RHITEST_SKIP")) : 0;
+         if (getenv("RHITEST_AHEAD"))
+         {
+            *(int *)data = (core_unseen ? 0 : RETRO_AV_ENABLE_VIDEO) | (core_unheard ? 0 : RETRO_AV_ENABLE_AUDIO);
+            return true;
+         }
          if (!getenv("RHITEST_HINT"))
             return false;
          *(int *)data = RETRO_AV_ENABLE_AUDIO | ((core_runs + 1) % (skip + 1) ? 0 : RETRO_AV_ENABLE_VIDEO);
@@ -93,6 +108,13 @@ static bool core_environment(unsigned cmd, void *data)
             var->value = getenv("RHITEST_BEFORE_RENDERER");
          return var->value != NULL;
       }
+      case RETRO_ENVIRONMENT_GET_SAVESTATE_CONTEXT:
+         if (data)
+            *(int *)data = core_context;
+         return true;
+      case RETRO_ENVIRONMENT_GET_EXECUTION_PHASE:
+         *(enum retro_execution_phase *)data = core_phase;
+         return true;
       default:
          break;
    }
@@ -121,7 +143,7 @@ static void RETRO_CALLCONV core_video(const void *data, unsigned width, unsigned
 #include "audio_check.h"
 
 static void RETRO_CALLCONV core_audio(int16_t l, int16_t r) { (void)l; (void)r; }
-static size_t RETRO_CALLCONV core_audio_batch(const int16_t *d, size_t frames) { audio_take(d, frames); return frames; }
+static size_t RETRO_CALLCONV core_audio_batch(const int16_t *d, size_t frames) { if (!core_unheard) audio_take(d, frames); return frames; }
 static void RETRO_CALLCONV core_poll(void) { }
 /* RHITEST_PAD="run:button:runs", as host_soft has it, but one only */
 static int16_t RETRO_CALLCONV core_input(unsigned port, unsigned device, unsigned index, unsigned id)
@@ -134,6 +156,57 @@ static int16_t RETRO_CALLCONV core_input(unsigned port, unsigned device, unsigne
          || core_runs < at || core_runs >= at + held || button >= 15)
       return 0;
    return id == RETRO_DEVICE_ID_JOYPAD_MASK ? (int16_t)(1 << button) : id == button;
+}
+
+/* What RHITEST_STATE and RHITEST_AHEAD ask for, after the frame @i of @frames */
+static int core_states(void *lib, const char *who, int i, int frames, void (RETRO_CALLCONV *run)(void))
+{
+   static void *mine;
+   int ahead = getenv("RHITEST_AHEAD") ? atoi(getenv("RHITEST_AHEAD")) : 0;
+   int again = getenv("RHITEST_STATE") ? atoi(getenv("RHITEST_STATE")) : 0;
+   size_t (RETRO_CALLCONV *size_of)(void);
+   bool (RETRO_CALLCONV *save)(void *, size_t);
+   bool (RETRO_CALLCONV *restore)(const void *, size_t);
+   unsigned was = core_runs;
+   int k, n = ahead ? ahead : again;
+   size_t size;
+
+   if (!n || (!ahead && i != frames * 5 / 8))
+      return 0;
+   *(void **)&size_of = CORE_SYM(lib, "retro_serialize_size");
+   *(void **)&save    = CORE_SYM(lib, "retro_serialize");
+   *(void **)&restore = CORE_SYM(lib, "retro_unserialize");
+   core_context = ahead ? RETRO_SAVESTATE_CONTEXT_RUNAHEAD_SAME_INSTANCE : RETRO_SAVESTATE_CONTEXT_NORMAL;
+   size = size_of();
+   if (!mine)
+      mine = malloc(size);
+   if (!size || !mine || !save(mine, size))
+   {
+      fprintf(stderr, "%s: no state is saved after frame %d\n", who, i);
+      return 1;
+   }
+   core_unheard = true;
+   for (k = 0; k < n; k++)
+   {
+      if (ahead)
+      {
+         core_phase  = RETRO_EXECUTION_PHASE_SPECULATIVE;
+         core_unseen = core_unheard = k < n - 1;
+      }
+      run();
+#ifdef core_run_done
+      core_run_done();
+#endif
+   }
+   core_phase   = RETRO_EXECUTION_PHASE_RETAINED;
+   core_unseen  = core_unheard = false;
+   core_runs    = was;
+   if (!restore(mine, size))
+   {
+      fprintf(stderr, "%s: the state is not loaded after frame %d\n", who, i);
+      return 1;
+   }
+   return 0;
 }
 
 /* Runs @core on @game for @frames frames with @environment; in the
@@ -257,11 +330,15 @@ static int core_run(const char *who, const char *core, const char *game, int fra
       }
       if (rhitest_alloc_arm && i == frames - frames / 4)
          rhitest_alloc_arm(1);
+      core_unseen = core_unheard = getenv("RHITEST_AHEAD") != NULL;
       run();
+      core_unseen = core_unheard = false;
 #ifdef core_run_done
       /* (a frame's time passes at the frontend) */
       core_run_done();
 #endif
+      if (core_states(lib, who, i, frames, run))
+         return 1;
    }
    if (rhitest_alloc_count)
    {
