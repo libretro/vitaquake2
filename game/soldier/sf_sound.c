@@ -258,3 +258,12 @@ SF_SpawnSound(edict_t *ent)
 	gi.linkentity(ent);
 	return true;
 }
+
+/* What a frame changes (g_state.c) */
+void
+SF_VisitSound(void (*visit)(void *, void *, int), void *ctx)
+{
+	visit(ctx, &sf_asked, (int)sizeof(sf_asked));
+	visit(ctx, &sf_musicsince, (int)sizeof(sf_musicsince));
+	visit(ctx, &sf_here, (int)sizeof(sf_here));
+}

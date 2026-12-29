@@ -2637,3 +2637,10 @@ H2_RestoreScripts(const void *state)
 		}
 	}
 }
+
+/* What a frame changes (g_state.c) */
+void
+H2_VisitScripts(void (*visit)(void *, void *, int), void *ctx)
+{
+	visit(ctx, &h2_play, (int)sizeof(h2_play));
+}

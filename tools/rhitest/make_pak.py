@@ -1461,6 +1461,10 @@ def main():
                             # sky: without a clear OpenGL keeps there what
                             # the frames before left, and the others black)
                             + b'set gl_clear 1\n')
+    if os.environ.get('MAKE_PAK_QUIET'):
+        # (what the console says is not over the picture: that the numbers of
+        # the status bar are missing is said for each time they are drawn)
+        files['default.cfg'] += b'set con_notifytime 0\n'
     if mode in ('still', 'stillarrays'):
         files['default.cfg'] += b'set gl_shadows 1\n'
     if mode in ('busyarrays', 'stillarrays'):

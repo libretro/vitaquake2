@@ -82,12 +82,15 @@ void		CL_VisitState (ss_visit_t visit, void *ctx);
 void		CL_FxVisitState (ss_visit_t visit, void *ctx);
 void		CL_EntsVisitState (ss_visit_t visit, void *ctx);
 void		CL_TentVisitState (ss_visit_t visit, void *ctx);
+void		CL_EffectsVisitState (ss_visit_t visit, void *ctx);
+void		CL_ChunksVisitState (ss_visit_t visit, void *ctx);
 void		CL_InputVisitState (ss_visit_t visit, void *ctx);
 void		SCR_VisitState (ss_visit_t visit, void *ctx);
 void		Con_VisitState (ss_visit_t visit, void *ctx);
 void		Key_VisitState (ss_visit_t visit, void *ctx);
 void		S_VisitState (ss_visit_t visit, void *ctx);
 void		S_MixVisitState (ss_visit_t visit, void *ctx);
+void		S_SetsVisitState (ss_visit_t visit, void *ctx);
 void		S_DitherVisitState (ss_visit_t visit, void *ctx);
 void		Sys_VisitState (ss_visit_t visit, void *ctx);
 

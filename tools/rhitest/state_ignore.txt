@@ -22,6 +22,30 @@ r_refsoft_dlightframecount
 r_skyframe
 r_visframecount
 upscaler_reset  (a state was loaded)
+ghoul_clock    which of the kept figures was used last
+ghoul_slots
+kept           (the same of people)
+next_kept
+#
+# where the software renderer is in what it draws
+blockdivmask
+blockdivshift
+blocklights
+blocksize
+pbasesource
+prowdest565base
+prowdestbase
+r_drawsurf
+r_lightptr
+r_lightwidth
+r_numhblocks
+r_source
+r_sourcemax
+r_sourcergb
+r_stepback
+sourcetstep
+surfrowbytes
+surfscale
 #
 # the states' own
 ss_frames

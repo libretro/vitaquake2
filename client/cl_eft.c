@@ -19,6 +19,7 @@
  */
 
 #include "client.h"
+#include "../qcommon/savestate.h"
 #include "../game/soldier/sf_effects.h"
 #include "../game/soldier/sf_models.h"
 
@@ -1872,4 +1873,11 @@ void CL_ParseHeld (void)
 	while (what[i] == ' ')
 		i++;
 	Q_strlcpy (e->bolt, what[i] ? what + i : "flash", sizeof(e->bolt));
+}
+
+/* (which effects there are is a level's: it goes with them) */
+void CL_EffectsVisitState (ss_visit_t visit, void *ctx)
+{
+	if (fx)
+		visit (ctx, fx, (int)sizeof(*fx));
 }

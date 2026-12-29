@@ -650,9 +650,12 @@ that stays (`Cmd_FitsAhead`), and a film, a menu and a level that starts are
 only shown again, not run (`Com_AheadShows`). Music and a film's sound move on
 in the frame that is heard alone.
 
-Quake II and its three mission packs have states, each module with its own
-`g_state.c`. Capture the Flag, Heretic II and Soldier of Fortune do not yet
-(`Sys_GameHasStates`): they have to hand over what is theirs first.
+Every module has its own `g_state.c`, but for Capture the Flag, which has no
+states (`Sys_GameHasStates`). Heretic II's and Soldier of Fortune's part is in
+the game's: the scripts' state (`h2_play`, `sf_play`) and what `SF_Visit...` and
+`H2_Visit...` hand over. Soldier of Fortune's music goes on where a state is
+loaded, and so it picks its pieces by numbers of its own (`S_PickPiece`): a
+draw from `Com_Rand` would make another game of what is played again.
 
 ## Heretic II's files
 

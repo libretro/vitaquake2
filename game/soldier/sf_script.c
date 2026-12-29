@@ -3190,3 +3190,10 @@ SF_RestoreScripts(const void *state)
 		}
 	}
 }
+
+/* What a frame changes (g_state.c) */
+void
+SF_VisitScripts(void (*visit)(void *, void *, int), void *ctx)
+{
+	visit(ctx, &sf_play, (int)sizeof(sf_play));
+}

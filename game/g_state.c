@@ -33,6 +33,11 @@ void Rand_VisitState(void (*visit)(void *, void *, int), void *ctx);
 void Client_VisitState(void (*visit)(void *, void *, int), void *ctx);
 void View_VisitState(void (*visit)(void *, void *, int), void *ctx);
 void Weapon_VisitState(void (*visit)(void *, void *, int), void *ctx);
+void H2_VisitScripts(void (*visit)(void *, void *, int), void *ctx);
+void SF_VisitScripts(void (*visit)(void *, void *, int), void *ctx);
+void SF_VisitAlarm(void (*visit)(void *, void *, int), void *ctx);
+void SF_VisitGore(void (*visit)(void *, void *, int), void *ctx);
+void SF_VisitSound(void (*visit)(void *, void *, int), void *ctx);
 void Flyer_VisitState(void (*visit)(void *, void *, int), void *ctx);
 
 #define VISIT(v) visit(ctx, &(v), (int)sizeof(v))
@@ -63,4 +68,17 @@ G_VisitState(void (*visit)(void *ctx, void *ptr, int len), void *ctx)
 	View_VisitState(visit, ctx);
 	Weapon_VisitState(visit, ctx);
 	Flyer_VisitState(visit, ctx);
+
+	if (h2_active)
+	{
+		H2_VisitScripts(visit, ctx);
+	}
+
+	if (sof_active)
+	{
+		SF_VisitScripts(visit, ctx);
+		SF_VisitAlarm(visit, ctx);
+		SF_VisitGore(visit, ctx);
+		SF_VisitSound(visit, ctx);
+	}
 }

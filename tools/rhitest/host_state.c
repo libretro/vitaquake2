@@ -234,6 +234,19 @@ static int differs(const char *what, int n, hash_t a, hash_t b)
    return 1;
 }
 
+/* What there is to come is played once and forgotten: a picture that is not in
+ * the made-up data is said to be missing the first time it is asked for */
+static int once(int n, void *data, size_t size)
+{
+   unsigned was = at;
+   if (!c_save(data, size))
+      return fail("no state is saved", -1);
+   while (n--)
+      frame();
+   at = was;
+   return c_load(data, size) ? 0 : fail("the state is not loaded", -1);
+}
+
 static int test_replay(void *core, int n, void *data, size_t size)
 {
    hash_t  *first = (hash_t *)malloc(n * sizeof(*first));
@@ -247,6 +260,8 @@ static int test_replay(void *core, int n, void *data, size_t size)
    for (k = 0; k < (getenv("RHITEST_MENU") ? 1 : 4); k++)
    {
       was = at;
+      if (once(n, data, size))
+         return 1;
       if (!c_save(data, size))
          return fail("no state is saved", k);
       for (i = 0; i < n; i++)
@@ -287,7 +302,7 @@ static int test_ahead(int n, void *data, size_t size)
    int      i, k, same = 0, was_context = context;
    unsigned was = at;
 
-   if (!c_save(own, size))
+   if (once(LONG + 64, own, size) || !c_save(own, size))
       return fail("no state is saved", 0);
    for (i = 0; i < LONG + 64; i++)
       plain[i] = frame();

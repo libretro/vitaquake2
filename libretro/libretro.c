@@ -595,6 +595,7 @@ static void update_kb_mapping(void)
 
 static int kb_quake_key(unsigned id);
 /* (of game_modules, below) */
+#define GAME_MODULE_CTF      4
 #define GAME_MODULE_HERETIC2 5
 #define GAME_MODULE_SOF      6
 static bool game_is(unsigned module);
@@ -3489,7 +3490,7 @@ bool retro_unserialize(const void *data_, size_t size)
 
 int Sys_GameHasStates (void)
 {
-   return boot_game_module <= 3;
+   return boot_game_module != GAME_MODULE_CTF;
 }
 
 const struct retro_vfs_interface_info *Sys_FileInterface (void)

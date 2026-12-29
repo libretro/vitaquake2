@@ -9,6 +9,7 @@
  * there is and how large it is: sf_effects.h.) */
 
 #include "client.h"
+#include "../qcommon/savestate.h"
 #include "../game/soldier/sf_effects.h"
 
 #define CHUNKS			64
@@ -254,4 +255,11 @@ void CL_AddChunks (void)
 		VectorCopy (c->angles, ent.angles);
 		V_AddEntity (&ent);
 	}
+}
+
+void CL_ChunksVisitState (ss_visit_t visit, void *ctx)
+{
+	SS_VAR (chunks);
+	SS_VAR (next_chunk);
+	SS_VAR (last_time);
 }

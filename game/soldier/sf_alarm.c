@@ -574,3 +574,10 @@ SF_AlarmFrame(void)
 		}
 	}
 }
+
+/* What a frame changes (g_state.c) */
+void
+SF_VisitAlarm(void (*visit)(void *, void *, int), void *ctx)
+{
+	visit(ctx, &sf_rate_known, (int)sizeof(sf_rate_known));
+}

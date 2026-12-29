@@ -432,6 +432,17 @@ states() { # the frontend's save states (qcommon/savestate.c)
       check "states: $game, ...and a frame is run ahead" in_pack "$WORK/host_state" "$CORE" "$WORK/fight/$game/pak0.pak" 100 ahead 2
       check "states: $game, ...loaded by another run of the core" state_kept 200 $game
    done
+   # (Heretic II's and Soldier of Fortune's: spells, scripts, people who look for
+   # the player, effects)
+   for mode in h2spell h2scene h2lead sofalarm sofscene sofdekker sofeffect; do
+      MAKE_PAK_QUIET=1 python3 $T/make_pak.py "$WORK/fight.$mode" $mode || { fails=$((fails + 1)); continue; }
+      in_mode() { env RHITEST_SAVES="$WORK/state.dir" RHITEST_DUMP="$WORK/state" "$WORK/host_state" "$CORE" "$(ls "$WORK/fight.$mode"/base/*.pak)" "$@"; }
+      mode_whole() { in_mode 160 replay 30 && python3 $T/state_diff.py "$CORE" "$WORK/state" $T/state_ignore.txt; }
+      mode_kept() { in_mode 200 save "$WORK/kept.state" && RHITEST_IDLE=1 in_mode 20 load "$WORK/kept.state"; }
+      check "states: $mode, played again from one, with all that a frame changes" mode_whole
+      check "states: $mode, ...run ahead" in_mode 160 ahead 2
+      case $mode in *scene) ;; *) check "states: $mode, ...loaded by another run of the core" mode_kept;; esac
+   done
    check "states: loaded by another run of the core" state_kept 200
    check "states: ...in the second level, with the first behind it" state_kept 900
    check "states: ...the first is in it" [ -f "$WORK/state.b/baseq2/save/current/box.sav" ]

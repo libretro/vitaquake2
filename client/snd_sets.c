@@ -14,6 +14,7 @@
  * of the License, or (at your option) any later version.
  */
 #include "client.h"
+#include "../qcommon/savestate.h"
 #include "snd_loc.h"
 #include "../qcommon/soundsets.h"
 
@@ -66,6 +67,9 @@ static int		numpieces;
 static track_t	tracks[TRACKS];
 static short	*music_buf;			/* MUSIC_PAIRS for each */
 static int		music_mode;
+/* (which piece it is, by numbers of its own: the music goes on where a state
+ * is loaded, and what else happens by chance has to be the same again) */
+static unsigned	music_seed;
 
 /* --- the music --- */
 
@@ -187,8 +191,12 @@ static const piece_t *S_PickPiece (int kind)
 	int				i, n = 0;
 
 	for (i = 0; i < numpieces; i++)
-		if (pieces[i].kind == kind && frand ()*++n < 1)
-			piece = &pieces[i];
+		if (pieces[i].kind == kind)
+		{
+			music_seed = music_seed*1664525u + 1013904223u;
+			if ((music_seed >> 16) % (unsigned)++n == 0)
+				piece = &pieces[i];
+		}
 	return piece;
 }
 
@@ -344,6 +352,7 @@ void S_RegisterSets (void)
 void S_FreeSets (void)
 {
 	S_FreeMusic ();
+	music_seed = 0;
 	sets_on = false;
 	memset (sets_sfx, 0, sizeof(sets_sfx));
 }
@@ -382,7 +391,9 @@ void S_UpdateSets (vec3_t listener)
 		return;
 
 	stat = cl.frame.playerstate.stats[STAT_SOUNDS];
-	S_MusicMode ((stat >> 8) & 255);
+	/* (a frame that is taken back starts none) */
+	if (!Com_Ahead ())
+		S_MusicMode ((stat >> 8) & 255);
 	if (!sets_on)
 		return;
 
@@ -428,4 +439,14 @@ void S_UpdateSets (vec3_t listener)
 		if (set->count && cl.time > point_next[ent->number & (MAX_EDICTS - 1)])
 			point_next[ent->number & (MAX_EDICTS - 1)] = S_SetNow (set, f, true);
 	}
+}
+
+/* (not the music, which goes on: S_MusicMode has it follow the level) */
+void S_SetsVisitState (ss_visit_t visit, void *ctx)
+{
+	SS_VAR (area);
+	SS_VAR (area_was);
+	SS_VAR (area_since);
+	SS_VAR (area_next);
+	SS_VAR (point_next);
 }

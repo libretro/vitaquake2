@@ -428,12 +428,15 @@ static void SS_VisitAll (ss_visit_t visit, void *ctx)
 	CL_FxVisitState (visit, ctx);
 	CL_EntsVisitState (visit, ctx);
 	CL_TentVisitState (visit, ctx);
+	CL_EffectsVisitState (visit, ctx);
+	CL_ChunksVisitState (visit, ctx);
 	CL_InputVisitState (visit, ctx);
 	SCR_VisitState (visit, ctx);
 	Con_VisitState (visit, ctx);
 	Key_VisitState (visit, ctx);
 	S_VisitState (visit, ctx);
 	S_MixVisitState (visit, ctx);
+	S_SetsVisitState (visit, ctx);
 	S_DitherVisitState (visit, ctx);
 	SV_VisitState (visit, ctx);
 	CM_VisitState (visit, ctx);

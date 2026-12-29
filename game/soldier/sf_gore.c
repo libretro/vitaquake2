@@ -411,3 +411,11 @@ SF_PrecacheGore(void)
 	gi.cvar("lock_sever", "0", 0);
 	gi.cvar("lock_blood", "0", 0);
 }
+
+/* What a frame changes (g_state.c) */
+void
+SF_VisitGore(void (*visit)(void *, void *, int), void *ctx)
+{
+	visit(ctx, &sf_burstframe, (int)sizeof(sf_burstframe));
+	visit(ctx, &sf_bursts, (int)sizeof(sf_bursts));
+}
