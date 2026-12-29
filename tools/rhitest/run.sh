@@ -855,23 +855,27 @@ linux() {
          shift 5
       done
    }
-   check "core in software: Soldier of Fortune's people: one with his head on" sof_seen sofhead 1:7:1 119 255 206 49 14000 16000 255 0 0 0 0
-   check "core in software: ...it is shot off him" sof_seen sofhead 150:13:20 300 255 206 49 0 0 255 0 0 2000 3500 156 207 99 90000 120000
-   check "core in software: ...an arm flies" sof_seen sofarm 150:13:20 170 255 206 49 6000 9000 0 0 255 800 2000 255 0 0 1700 3500
-   check "core in software: ...one out of a jacket: that sleeve's stump" sof_seen sofsleeve 150:13:20 170 255 0 0 1700 3500 0 255 0 0 0
-   check "core in software: ...and a gas mask keeps the head on" sof_seen sofmask 150:13:20 300 255 206 49 12000 27000 255 0 0 0 0
-   check "core in software: somebody who is cut in two: the upper half flies" sof_seen sofhalf 1:7:1 44 156 207 99 3500 6500
-   check "core in software: ...and the legs stay, with a stump" sof_seen sofhalf 1:7:1 300 255 0 0 1500 2500 156 207 99 0 0
+   check "core in software: Soldier of Fortune's people: one with his head on" sof_seen sofhead 1:7:1 119 214 162 57 14000 16000 222 0 0 0 0
+   # (in the room's light he is as OpenGL has him; without colored light, as
+   # the palette has him)
+   plain_light() { export RHITEST_COLORED=disabled; "$@"; set -- $?; unset RHITEST_COLORED; return $1; }
+   check "core in software: ...without colored light" plain_light sof_seen sofhead 1:7:1 119 255 206 49 14000 16000 214 162 57 0 0
+   check "core in software: ...it is shot off him" sof_seen sofhead 150:13:20 300 214 162 57 0 0 222 0 0 2000 3500 115 134 107 90000 120000
+   check "core in software: ...an arm flies" sof_seen sofarm 150:13:20 170 222 150 57 6000 9000 0 0 255 800 2000 222 0 0 1700 3500
+   check "core in software: ...one out of a jacket: that sleeve's stump" sof_seen sofsleeve 150:13:20 170 222 0 0 1700 3500 0 190 255 0 0
+   check "core in software: ...and a gas mask keeps the head on" sof_seen sofmask 150:13:20 300 214 162 57 12000 27000 222 0 0 0 0
+   check "core in software: somebody who is cut in two: the upper half flies" sof_seen sofhalf 1:7:1 44 132 146 107 3500 6500
+   check "core in software: ...and the legs stay, with a stump" sof_seen sofhalf 1:7:1 300 255 0 0 1500 2500 132 146 107 0 0
    check "core's sound: ...and it is heard to land" env RHITEST_PAD=1:7:1 RHITEST_AUDIO=1500 RHITEST_TONES=230:150 "$WORK/host_soft" "$CORE" "$WORK/sofhalf/base/pak0.pak" 200 320x240 320 240
-   check "core in software: ...a grenade leaves nothing of him" sof_seen sofblown 120:7:4 420 156 207 99 0 100 255 206 49 0 0
-   check "core in software: ...one stands where none was thrown" sof_seen sofblown 1:7:1 420 156 207 99 21000 25000
+   check "core in software: ...a grenade leaves nothing of him" sof_seen sofblown 120:7:4 420 132 134 107 0 100 247 166 57 0 0
+   check "core in software: ...one stands where none was thrown" sof_seen sofblown 1:7:1 420 132 134 107 21000 25000
    # (one who shines, with a shadow, and without either)
    python3 $T/make_pak.py "$WORK/sofshine" sofshine || fails=$((fails + 1))
    rm -f "$WORK/sofshine/base/autoexec.cfg"
-   check "core in software: one shines, in the lamp's light" sof_seen sofshine 1:7:1 119 189 154 101 20000 27000
+   check "core in software: one shines, in the lamp's light" sof_seen sofshine 1:7:1 119 148 117 90 31000 39000
    check "core in software: ...his shadow is on the floor" colour "$WORK/seen.rgba" 960 544 33 26 0 2400 3600 360 512 240 32
    printf 'set ghl_shadows 0\nset ghl_specular 0\n' > "$WORK/sofshine/base/autoexec.cfg"
-   check "core in software: ...and he does not when it is set so" sof_seen sofshine 1:7:1 119 189 154 101 0 0
+   check "core in software: ...and he does not when it is set so" sof_seen sofshine 1:7:1 119 148 117 90 0 0
    check "core in software: ...nor has he a shadow" colour "$WORK/seen.rgba" 960 544 33 26 0 0 0 360 512 240 32
    # (what is so thin that it is hardly there is no wall; and the player's
    # own shadow, as he looks down)
@@ -886,8 +890,8 @@ linux() {
    check "core in software: ...and none" sof_seen sofself 1:7:1 150
    check "core in software: ...is on the floor behind him" darker "$WORK/self.rgba" "$WORK/seen.rgba" 100000 140000
    check "core's sound: ...and one of them throws one" env RHITEST_AUDIO=1500 RHITEST_TONES=230:300 "$WORK/host_soft" "$CORE" "$WORK/sofgren/base/pak0.pak" 1000 320x240 320 240
-   check "core in software: a pane comes apart into pieces that fly" sof_seen sofbreak 120:13:40 156 0 255 255 10000 20000
-   check "core in software: ...and is whole till then" sof_seen sofbreak 1:7:1 156 0 255 255 0 0
+   check "core in software: a pane comes apart into pieces that fly" sof_seen sofbreak 120:13:40 156 0 190 255 3000 9000
+   check "core in software: ...and is whole till then" sof_seen sofbreak 1:7:1 156 0 190 255 0 0
    for of in "ghoul/enemy/meso/meso.ghb sofarm" "ghoul/objects/generic/chunks_glass/glass_med.ghb sofbreak"; do
       check "core in software: damaged ${of% *} is survived" damaged "$WORK/host_soft" ${of% *} 40 ${of#* } base
    done
@@ -1139,7 +1143,7 @@ sys.exit(not (well > 110 and hurt < well - 10))" "$WORK/alarm.rgba" "$WORK/calm.
    # had enough, not before)
    python3 $T/make_pak.py "$WORK/sofgun" sofgun || fails=$((fails + 1))
    check "core's sound: Soldier of Fortune's automatic gun shoots at the player" env RHITEST_AUDIO=1500 RHITEST_TONES=230:800 "$WORK/host_soft" "$CORE" "$WORK/sofgun/base/pak0.pak" 400 320x240 320 240
-   check "core in software: ...its skin is the one it was given" sof_seen sofgun 1:7:1 90 49 255 255 4000 6000 255 0 0 0 0
+   check "core in software: ...its skin is the one it was given" sof_seen sofgun 1:7:1 90 57 186 247 4000 6000 255 0 0 0 0
    check "core in software: ...and it is shot to pieces" sof_says sofgun 60:13:330 400 "The gun is gone"
    python3 $T/make_pak.py "$WORK/sofdekker" sofdekker || fails=$((fails + 1))
    dekker() { rm -rf "$WORK/sofdekker/base/save"; RHITEST_PAD=$1 RHITEST_AUDIO=1500 RHITEST_TONES=230:250 "$WORK/host_soft" "$CORE" "$WORK/sofdekker/base/pak0.pak" 400 320x240 320 240; }
@@ -1154,22 +1158,22 @@ sys.exit(not (well > 110 and hurt < well - 10))" "$WORK/alarm.rgba" "$WORK/calm.
    python3 $T/make_pak.py "$WORK/sofedge" sofedge || fails=$((fails + 1))
    python3 $T/make_pak.py "$WORK/soffog" soffog || fails=$((fails + 1))
    check "core in software: a fog hides what is far" sof_seen soffog 1:7:1 60 200 0 200 340000 420000
-   check "core in software: ...and half of a crate that stands in it" colour "$WORK/seen.rgba" 960 544 229 24 200 24000 32000
+   check "core in software: ...and half of a crate that stands in it" colour "$WORK/seen.rgba" 960 544 206 24 214 24000 32000
    check "core in software: damaged levels with a fog" damaged "$WORK/host_soft" maps/box.bsp 24 soffog base
    check "core in software: where a fog ends is no wall" sof_seen sofedge 1:7:1 60 0 48 206 30000 50000
-   check "core in software: a helicopter's gun is where it is, and lit" sof_seen sofglass 1:7:1 200 49 255 255 7000 8300
-   check "core in software: ...the hull is seen through the holes" colour "$WORK/seen.rgba" 960 544 107 105 107 2000 2500 400 200 100 34
-   check "core in software: ...and what is no hole is there" colour "$WORK/seen.rgba" 960 544 255 62 62 4600 5600
-   check "core in software: ...the crate leans as the game has it" colour "$WORK/seen.rgba" 960 544 255 48 206 8000 9200 170 260 160 135
+   check "core in software: a helicopter's gun is where it is, and lit" sof_seen sofglass 1:7:1 200 41 186 247 7000 8300
+   check "core in software: ...the hull is seen through the holes" colour "$WORK/seen.rgba" 960 544 107 77 107 2000 2500 400 200 100 34
+   check "core in software: ...and what is no hole is there" colour "$WORK/seen.rgba" 960 544 255 40 57 4600 5600
+   check "core in software: ...the crate leans as the game has it" colour "$WORK/seen.rgba" 960 544 214 52 222 8000 9200 170 260 160 135
    # (a tank's cannon tilts up to what it aims at; and a helicopter that is
    # told to go to its right goes no further than it may)
    for m in sofaim sofaims; do python3 $T/make_pak.py "$WORK/$m" $m || fails=$((fails + 1)); done
-   check "core in software: a tank that is told nothing" sof_seen sofaims 1:7:1 300 49 255 255 2000 4000
-   check "core in software: ...its cannon is level" colour "$WORK/seen.rgba" 960 544 49 255 255 700 1400 200 300 100 18
-   check "core in software: a tank that aims high" sof_seen sofaim 1:7:1 400 49 255 255 1400 4000
-   check "core in software: ...its cannon turns about its end" colour "$WORK/seen.rgba" 960 544 49 255 255 0 0 200 300 100 18
-   check "core in software: ...a helicopter goes to its right" colour "$WORK/seen.rgba" 960 544 107 105 107 5000 8000 840 100 60 220
-   check "core in software: ...as far as it may fly" colour "$WORK/seen.rgba" 960 544 107 105 107 0 0 902 100 58 220
+   check "core in software: a tank that is told nothing" sof_seen sofaims 1:7:1 300 57 227 247 2000 4000
+   check "core in software: ...its cannon is level" colour "$WORK/seen.rgba" 960 544 57 227 247 700 1400 200 300 100 18
+   check "core in software: a tank that aims high" sof_seen sofaim 1:7:1 400 49 227 247 1400 4000
+   check "core in software: ...its cannon turns about its end" colour "$WORK/seen.rgba" 960 544 49 227 247 0 0 200 300 100 18
+   check "core in software: ...a helicopter goes to its right" colour "$WORK/seen.rgba" 960 544 99 48 107 5000 8000 840 100 60 220
+   check "core in software: ...as far as it may fly" colour "$WORK/seen.rgba" 960 544 99 48 107 0 0 902 100 58 220
    check "core in software: ...and what there is to do" env RHITEST_PAD=60:2:4 RHITEST_PICTURE="$WORK/brief.rgba" "$WORK/host_soft" "$CORE" "$WORK/sofmission/base/pak0.pak" 90 960x544 960 544
    check "core in software: ...is read before a darker room" colour "$WORK/brief.rgba" 960 544 0 0 0 330000 450000
    for f in strip/menu_box.sp ds/rhitest/ride.os ghoul/enemy/rottweiler/rottweiler.ghb; do

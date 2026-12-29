@@ -122,11 +122,14 @@ static bool RETRO_CALLCONV environment(unsigned cmd, void *data)
          var->value = NULL;
          if (!strcmp(var->key, "vitaquakeii_resolution"))
             var->value = resolution;
-         /* (RHITEST_FPS, RHITEST_RATE: the frame rate and sound rate options) */
+         /* (RHITEST_FPS, RHITEST_RATE, RHITEST_COLORED: the options of the
+          * frame rate, the sound rate and colored light) */
          else if (!strcmp(var->key, "vitaquakeii_framerate"))
             var->value = getenv("RHITEST_FPS");
          else if (!strcmp(var->key, "vitaquakeii_sound_samplerate"))
             var->value = getenv("RHITEST_RATE");
+         else if (!strcmp(var->key, "vitaquakeii_sw_colored_lighting"))
+            var->value = getenv("RHITEST_COLORED");
          return var->value != NULL;
       }
       default:

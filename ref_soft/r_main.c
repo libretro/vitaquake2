@@ -1008,7 +1008,7 @@ static void SWR_SetLightLevel (void)
 
 	/* save off light value for server to look at (BIG HACK!) */
 	SWR_LightPoint (r_refsoft_newrefdef.vieworg, light);
-	r_refsoft_lightlevel->value = 150.0 * light[0];
+	r_refsoft_lightlevel->value = 150.0 * SWR_MostLight (light);
 }
 
 

@@ -266,6 +266,7 @@ typedef struct finalvert_s {
 	int             zi;
 	int             flags;
 	float   xyz[3];         // eye space
+	int     rgb[3];         /* the light in its colors, 65536 all of it (Soldier of Fortune's) */
 } finalvert_t;
 
 #define FINALVERT_V0     0
@@ -278,7 +279,7 @@ typedef struct finalvert_s {
 #define FINALVERT_X     20
 #define FINALVERT_Y     24
 #define FINALVERT_Z     28
-#define FINALVERT_SIZE  32
+#define FINALVERT_SIZE  44
 
 #else
 
@@ -288,6 +289,7 @@ typedef struct finalvert_s {
 	int             zi;
 	int             flags;
 	float   xyz[3];         // eye space
+	int     rgb[3];         /* the light in its colors, 65536 all of it (Soldier of Fortune's) */
 } finalvert_t;
 
 #define FINALVERT_V0     0
@@ -300,7 +302,7 @@ typedef struct finalvert_s {
 #define FINALVERT_X     28
 #define FINALVERT_Y     32
 #define FINALVERT_Z     36
-#define FINALVERT_SIZE  40
+#define FINALVERT_SIZE  52
 
 #endif
 
@@ -317,6 +319,8 @@ typedef struct
 	int                                     seamfixupX16;
 	qboolean                        do_vis_thresh;
 	int                                     vis_thresh;
+	const unsigned          *prgb;          /* R_PolysetDrawSpansRGB: the skin in its own colors */
+	qboolean                        holes;          /* and where it is 255 there is none of it */
 } affinetridesc_t;
 
 typedef struct
@@ -777,6 +781,7 @@ extern  model_t         *r_refsoft_worldmodel;
 void R_PrintAliasStats (void);
 void R_AnimateLight (void);
 void SWR_LightPoint (vec3_t p, vec3_t color);
+float SWR_MostLight (const float *color);
 void SWR_InitGhouls (void);
 void SWR_LoadColors (qboolean keep);
 void SWR_SetupFrame (void);

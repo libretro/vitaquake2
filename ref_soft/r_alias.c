@@ -558,7 +558,7 @@ void R_AliasSetupLighting (void)
 
 	// save off light value for server to look at (BIG HACK!)
 	if ( refsoft_currententity->flags & RF_WEAPONMODEL )
-		r_refsoft_lightlevel->value = 150.0 * light[0];
+		r_refsoft_lightlevel->value = 150.0 * SWR_MostLight (light);
 
 
 	if ( refsoft_currententity->flags & RF_MINLIGHT )
@@ -782,8 +782,15 @@ static void R_AliasAddSurface (const ghoul_t *g, const ghoulsurf_t *s, const fin
 	}
 }
 
+/* (all there is of a texture is the most of it) */
+static int R_AliasColor (float light)
+{
+	return light <= 0 ? 0 : light >= 1 ? 65536 : (int)(light*65536);
+}
+
 static void R_AliasDrawGhoulPiece (const rghoul_t *r, int piece)
 {
+	extern void R_PolysetDrawSpansRGB( void * );
 	extern void	(*d_pdrawspans)(void *);
 	extern void R_PolysetDrawSpans8_Opaque( void * );
 	extern void R_PolysetDrawSpans8_Holes( void * );
@@ -791,9 +798,10 @@ static void R_AliasDrawGhoulPiece (const rghoul_t *r, int piece)
 	extern void R_PolysetDrawSpans8_66( void * );
 	static finalvert_t	verts[GHOUL_MAX_CORNERS];
 	static byte		plain[64*64];
+	static unsigned	plain_rgb[64*64];
 	const ghoul_t	*g = r->kit.pieces[piece].g;
 	finalvert_t		*fv, *p[3];
-	vec3_t			delta, move, viewer, axis[3];
+	vec3_t			delta, move, viewer, axis[3], from;
 	int				frame, i, j, n, fog = -1;
 	float			thick = 0, most[4];		/* (left, up, right, down) */
 	qboolean		over = !r_refsoft_worldmodel || (r_refsoft_newrefdef.rdflags & (RDF_OVER|RDF_NOWORLDMODEL));
@@ -801,6 +809,8 @@ static void R_AliasDrawGhoulPiece (const rghoul_t *r, int piece)
 	qboolean		unseen = (refsoft_currententity->flags & RF_VIEWERMODEL) != 0;	/* but for its shadow */
 	float			alpha = (refsoft_currententity->flags & RF_TRANSLUCENT) ? refsoft_currententity->alpha : 1.0f;
 	float			gun = (refsoft_currententity->flags & RF_WEAPONMODEL) ? R_GhoulGunScale (r_refsoft_newrefdef.fov_y) : 1.0f;
+
+	qboolean		colors = sw_colored_lighting_enabled && sw_sky_overlay && d_viewbuffer == vid.buffer && !iractive;
 
 	if (!R_GhoulAny (r, piece, refsoft_currententity->skinnum) || (unseen && !R_ShadowUnderView (r_refsoft_newrefdef)))
 		return;
@@ -835,6 +845,15 @@ static void R_AliasDrawGhoulPiece (const rghoul_t *r, int piece)
 	}
 	if (unseen)
 		return;
+	/* (where the light comes from where there is no level; a page's figures
+	 * are as they were painted, as OpenGL has them) */
+	from[2] = refsoft_currententity->angles[YAW]*(float)(M_PI/180);
+	from[0] = (float)cos (from[2]);
+	from[1] = -(float)sin (from[2]);
+	from[2] = 1;
+	VectorNormalize (from);
+	if (r_refsoft_newrefdef.rdflags & RDF_OVER)
+		VectorClear (from);
 	most[0] = most[1] = 1e6;
 	most[2] = most[3] = -1e6;
 	for (i=0, fv=verts ; i<g->numcorners ; i++, fv++)
@@ -892,9 +911,9 @@ static void R_AliasDrawGhoulPiece (const rghoul_t *r, int piece)
 			R_AliasAddSurface (g, s, verts, image, NULL, 0, 1 - thick, left);
 			continue;
 		}
-		if ((m->alpha || m->opacity < 1) && !over && image && image->rgb)
+		if ((m->alpha || a < 1) && !over && image && image->rgb)
 		{
-			R_AliasAddSurface (g, s, verts, image, NULL, !m->alpha || r->glass[r->firstmat[piece] + s->material] ? a*(1 - thick) : -a, 1, left);
+			R_AliasAddSurface (g, s, verts, image, NULL, (!m->alpha && m->opacity < 1) || r->glass[r->firstmat[piece] + s->material] ? a*(1 - thick) : -a, 1, left);
 			continue;
 		}
 		if (image)
@@ -902,14 +921,22 @@ static void R_AliasDrawGhoulPiece (const rghoul_t *r, int piece)
 			r_affinetridesc.pskin = image->pixels[0];
 			r_affinetridesc.skinwidth = image->width;
 			r_affinetridesc.skinheight = image->height;
+			r_affinetridesc.prgb = image->rgb;
+			r_affinetridesc.holes = image->transparent;
 		}
 		else
 		{
-			byte	color[3];
+			byte	color[4];
 
 			for (j=0 ; j<3 ; j++)
 				color[j] = (byte)(m->color[j] < 0 ? 0 : m->color[j] > 1 ? 255 : m->color[j]*255);
 			memset (plain, R_ColorFor (color), sizeof(plain));
+			color[3] = 255;
+			memcpy (plain_rgb, color, 4);
+			for (j=1 ; j<64*64 ; j++)
+				plain_rgb[j] = plain_rgb[0];
+			r_affinetridesc.prgb = plain_rgb;
+			r_affinetridesc.holes = false;
 			r_affinetridesc.pskin = plain;
 			r_affinetridesc.skinwidth = r_affinetridesc.skinheight = 64;
 		}
@@ -917,6 +944,8 @@ static void R_AliasDrawGhoulPiece (const rghoul_t *r, int piece)
 		if (m->additive && a > 0.5f)
 			a = 0.5f;
 		d_pdrawspans = a > 0.66f ? (image && image->transparent ? R_PolysetDrawSpans8_Holes : R_PolysetDrawSpans8_Opaque) : a > 0.33f ? R_PolysetDrawSpans8_66 : R_PolysetDrawSpans8_33;
+		if (a > 0.66f && colors && r_affinetridesc.prgb)
+			d_pdrawspans = R_PolysetDrawSpansRGB;
 
 		for (n=0 ; n<s->numindexes ; n+=3, index+=3)
 		{
@@ -929,12 +958,24 @@ static void R_AliasDrawGhoulPiece (const rghoul_t *r, int piece)
 			}
 			if (p[0]->flags & p[1]->flags & p[2]->flags)
 				continue;
+			for (j=0 ; j<3 && over ; j++)
+			{
+				float	lit = DotProduct (r_ghoulnormal[index[j]], from);
+
+				lit = 1 + (lit < 0 ? lit*0.3f : lit);
+				p[j]->rgb[0] = R_AliasColor (lit*(ghoul_light[0] + m->glow));
+				p[j]->rgb[1] = R_AliasColor (lit*(ghoul_light[1] + m->glow));
+				p[j]->rgb[2] = R_AliasColor (lit*(ghoul_light[2] + m->glow));
+			}
 			for (j=0 ; j<3 && !over ; j++)
 			{
 				const float	*shade = R_GhoulShade (index[j]);
 				float		light = (shade[0] + shade[1] + shade[2])/3 + m->glow;
 
 				p[j]->l = (255 - (int)((light > 1 ? 1 : light)*128)) << VID_CBITS;
+				p[j]->rgb[0] = R_AliasColor (shade[0] + m->glow);
+				p[j]->rgb[1] = R_AliasColor (shade[1] + m->glow);
+				p[j]->rgb[2] = R_AliasColor (shade[2] + m->glow);
 			}
 			/* (a picture that is laid out more than once is drawn from
 			 * where the triangle begins on it) */

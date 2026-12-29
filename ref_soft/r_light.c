@@ -212,7 +212,17 @@ int RecursiveLightPoint (mnode_t *node, vec3_t start, vec3_t end)
 			{
 				samp = *lightmap * /* 0.5 * */ (1.0/255);	/* adjust for gl scale */
 				scales = r_refsoft_newrefdef.lightstyles[surf->styles[maps]].rgb;
-				VectorMA (pointcolor, samp, scales, pointcolor);
+				if (r_look == LOOK_SOF && sw_colored_lighting_enabled && surf->samples_rgb)
+				{
+					const byte	*rgb = surf->samples_rgb + (lightmap - surf->samples)*3;
+
+					/* (its figures are drawn in the colors of it) */
+					pointcolor[0] += rgb[0]*scales[0]/255;
+					pointcolor[1] += rgb[1]*scales[1]/255;
+					pointcolor[2] += rgb[2]*scales[2]/255;
+				}
+				else
+					VectorMA (pointcolor, samp, scales, pointcolor);
 				lightmap += ((surf->extents[0]>>4)+1) *
 						((surf->extents[1]>>4)+1);
 			}
@@ -294,6 +304,15 @@ byte *SWR_LitWater (const msurface_t *surf, byte *pixels, int count)
 	for (i=0 ; i<count ; i++)
 		lit[i] = to[pixels[i]];
 	return lit;
+}
+
+/* the most of a light's colors: how light the game is told that it is, by
+ * both renderers */
+float SWR_MostLight (const float *color)
+{
+	float	most = color[0] > color[1] ? color[0] : color[1];
+
+	return color[2] > most ? color[2] : most;
 }
 
 /*

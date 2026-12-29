@@ -1661,7 +1661,7 @@ def main():
                 # (what is shot at is a head, or an arm where one would be:
                 # its stump is red, the arm's own end blue. sofsleeve: a
                 # jacket, with stumps for two kinds of sleeve; the other's is
-                # green. sofmask: a chest that keeps the head)
+                # cyan. sofmask: a chest that keeps the head)
                 limb, cut = ('LBICEP', {'sofarm': '_T', 'sofsleeve': '_BULKY'}[mode]) if mode in ('sofarm', 'sofsleeve') else ('HEAD', '')
                 parts = [({'sofsleeve': '_CHEST_B_T', 'sofmask': '_MASKCHEST'}.get(mode, '_CHEST'), 'B', (0, 0, 0), (1, 1, 0.7)), ('_LBICEP_B_T' if mode == 'sofsleeve' else '_' + limb + cut, 'LIMB', (0.2, 0.2, 0.75), (0.8, 0.8, 1)),
                          ('_CAP_CHEST_' + limb + cut, 'STUMP', (0.3, 0.3, 0.7), (0.7, 0.7, 0.74)),
@@ -1669,7 +1669,7 @@ def main():
                 if mode == 'sofsleeve':
                     parts.append(('_CAP_CHEST_LBICEP_TIGHT', 'LIMB2', (0.3, 0.3, 0.7), (0.7, 0.7, 0.74)))
                 bolts += [('GBOLT_CAP_CHEST_' + limb, (0.0, 0.0, 10.0)), ('GBOLT_CAP_%s_CHEST' % limb, (0.0, 0.0, 10.0))]
-                for name, colour in (('limb', (230, 200, 40)), ('limb2', (0, 255, 0)), ('stump', (255, 0, 0)), ('end', (0, 0, 255))):
+                for name, colour in (('limb', (230, 200, 40)), ('limb2', (0, 255, 255)), ('stump', (255, 0, 0)), ('end', (0, 0, 255))):
                     files[man + name + '.tga'] = tga(32, 32, lambda x, y: colour)
             if mode in ('sofneck', 'sofgroin'):
                 # (all there is of him is what is counted by itself)

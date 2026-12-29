@@ -848,8 +848,10 @@ touched. Heretic II's and Soldier of Fortune's are not made brighter, nor does
 light make them so; their pictures go through the curve the game shipped with
 as they are read, and Soldier of Fortune's lightmaps do too. The player's
 gamma, brightness and contrast come on top. Soldier of Fortune's figures are
-lit by the light where they stand and the three nearest lamps of the level
-(`R_GhoulLight`, `R_GhoulShade`). What
+lit, in its colors, by the light where they stand and the three nearest lamps of the level
+(`R_GhoulLight`, `R_GhoulShade`); the software renderer draws them in their
+own colors into the overlay, as it does walls (`R_PolysetDrawSpansRGB`), and
+from the palette under water or with the option off. What
 of a material shines in those lamps is added over it (`R_GhoulShine`), in
 software in 16 bits (`SWR_AddTriangle`), as any surface that is added is. Who
 is under `ghoul/enemy/` has a shadow, a small mask that is filled as he is

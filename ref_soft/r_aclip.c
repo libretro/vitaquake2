@@ -34,6 +34,14 @@ void R_Alias_clip_right (finalvert_t *pfv0, finalvert_t *pfv1,
 	finalvert_t *out);
 
 
+static void R_ClipColors (const finalvert_t *from, const finalvert_t *to, finalvert_t *out, float scale)
+{
+	int		i;
+
+	for (i=0 ; i<3 ; i++)
+		out->rgb[i] = from->rgb[i] + (int)((to->rgb[i] - from->rgb[i])*scale);
+}
+
 /*
 ================
 R_Alias_clip_z
@@ -55,6 +63,7 @@ void R_Alias_clip_z (finalvert_t *pfv0, finalvert_t *pfv1, finalvert_t *out)
 	out->s =	pfv0->s + (pfv1->s - pfv0->s) * scale;
 	out->t =	pfv0->t + (pfv1->t - pfv0->t) * scale;
 	out->l =	pfv0->l + (pfv1->l - pfv0->l) * scale;
+	R_ClipColors (pfv0, pfv1, out, scale);
 
 	R_AliasProjectAndClipTestFinalVert (out);
 }
@@ -73,6 +82,7 @@ void R_Alias_clip_left (finalvert_t *pfv0, finalvert_t *pfv1, finalvert_t *out)
 		out->t  = pfv0->t  + ( pfv1->t  - pfv0->t ) * scale + 0.5;
 		out->l  = pfv0->l  + ( pfv1->l  - pfv0->l ) * scale + 0.5;
 		out->zi = pfv0->zi + ( pfv1->zi - pfv0->zi) * scale + 0.5;
+		R_ClipColors (pfv0, pfv1, out, scale);
 	}
 	else
 	{
@@ -84,6 +94,7 @@ void R_Alias_clip_left (finalvert_t *pfv0, finalvert_t *pfv1, finalvert_t *out)
 		out->t  = pfv1->t  + ( pfv0->t  - pfv1->t ) * scale + 0.5;
 		out->l  = pfv1->l  + ( pfv0->l  - pfv1->l ) * scale + 0.5;
 		out->zi = pfv1->zi + ( pfv0->zi - pfv1->zi) * scale + 0.5;
+		R_ClipColors (pfv1, pfv0, out, scale);
 	}
 }
 
@@ -102,6 +113,7 @@ void R_Alias_clip_right (finalvert_t *pfv0, finalvert_t *pfv1, finalvert_t *out)
 		out->t  = pfv0->t  + ( pfv1->t  - pfv0->t ) * scale + 0.5;
 		out->l  = pfv0->l  + ( pfv1->l  - pfv0->l ) * scale + 0.5;
 		out->zi = pfv0->zi + ( pfv1->zi - pfv0->zi) * scale + 0.5;
+		R_ClipColors (pfv0, pfv1, out, scale);
 	}
 	else
 	{
@@ -113,6 +125,7 @@ void R_Alias_clip_right (finalvert_t *pfv0, finalvert_t *pfv1, finalvert_t *out)
 		out->t  = pfv1->t  + ( pfv0->t  - pfv1->t ) * scale + 0.5;
 		out->l  = pfv1->l  + ( pfv0->l  - pfv1->l ) * scale + 0.5;
 		out->zi = pfv1->zi + ( pfv0->zi - pfv1->zi) * scale + 0.5;
+		R_ClipColors (pfv1, pfv0, out, scale);
 	}
 }
 
@@ -131,6 +144,7 @@ void R_Alias_clip_top (finalvert_t *pfv0, finalvert_t *pfv1, finalvert_t *out)
 		out->t  = pfv0->t  + ( pfv1->t  - pfv0->t ) * scale + 0.5;
 		out->l  = pfv0->l  + ( pfv1->l  - pfv0->l ) * scale + 0.5;
 		out->zi = pfv0->zi + ( pfv1->zi - pfv0->zi) * scale + 0.5;
+		R_ClipColors (pfv0, pfv1, out, scale);
 	}
 	else
 	{
@@ -142,6 +156,7 @@ void R_Alias_clip_top (finalvert_t *pfv0, finalvert_t *pfv1, finalvert_t *out)
 		out->t  = pfv1->t  + ( pfv0->t  - pfv1->t ) * scale + 0.5;
 		out->l  = pfv1->l  + ( pfv0->l  - pfv1->l ) * scale + 0.5;
 		out->zi = pfv1->zi + ( pfv0->zi - pfv1->zi) * scale + 0.5;
+		R_ClipColors (pfv1, pfv0, out, scale);
 	}
 }
 
@@ -162,6 +177,7 @@ void R_Alias_clip_bottom (finalvert_t *pfv0, finalvert_t *pfv1,
 		out->t  = pfv0->t  + ( pfv1->t  - pfv0->t ) * scale + 0.5;
 		out->l  = pfv0->l  + ( pfv1->l  - pfv0->l ) * scale + 0.5;
 		out->zi = pfv0->zi + ( pfv1->zi - pfv0->zi) * scale + 0.5;
+		R_ClipColors (pfv0, pfv1, out, scale);
 	}
 	else
 	{
@@ -174,6 +190,7 @@ void R_Alias_clip_bottom (finalvert_t *pfv0, finalvert_t *pfv1,
 		out->t  = pfv1->t  + ( pfv0->t  - pfv1->t ) * scale + 0.5;
 		out->l  = pfv1->l  + ( pfv0->l  - pfv1->l ) * scale + 0.5;
 		out->zi = pfv1->zi + ( pfv0->zi - pfv1->zi) * scale + 0.5;
+		R_ClipColors (pfv1, pfv0, out, scale);
 	}
 }
 

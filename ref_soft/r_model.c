@@ -1437,7 +1437,7 @@ struct model_s *SWR_RegisterModel (char *name)
 			for (i=0 ; i<r->numimages ; i++)
 			{
 				R_LoadSolid (r->solid[i]);
-				SWR_LoadColors (r->colors[i]);
+				SWR_LoadColors (true);
 				r->images[i] = R_FindImage (r->names[i], it_skin);
 			}
 			R_LoadSolid (false);

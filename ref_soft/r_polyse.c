@@ -144,6 +144,8 @@ void R_PolysetDrawSpans8_33 (spanpackage_t *pspanpackage);
 void R_PolysetDrawSpans8_66 (spanpackage_t *pspanpackage);
 void R_PolysetDrawSpans8_Opaque (spanpackage_t *pspanpackage);
 void R_PolysetDrawSpans8_Holes (spanpackage_t *pspanpackage);
+void R_PolysetDrawSpansRGB (void *spans);
+static void R_PolysetColorGradients (void);
 
 void R_PolysetDrawThreshSpans8 (spanpackage_t *pspanpackage);
 void R_PolysetCalcGradients (int skinwidth);
@@ -280,6 +282,8 @@ void R_DrawTriangle( void )
 		r_p2[4] = aliastriangleparms.c->l;
 		r_p2[5] = aliastriangleparms.c->zi;
 
+		if (d_pdrawspans == (void (*)(spanpackage_t *))R_PolysetDrawSpansRGB)
+			R_PolysetColorGradients ();
 		R_PolysetSetEdgeTable ();
 		R_RasterizeAliasPolySmooth ();
 	}
@@ -921,6 +925,121 @@ void R_PolysetDrawSpans8_Holes (spanpackage_t *pspanpackage)
 			} while (--lcount);
 		}
 
+		pspanpackage++;
+	} while (pspanpackage->count != -999999);
+}
+
+
+/* the light at the first corner, and how it changes along and down */
+static struct { int u, v; float at[3], du[3], dv[3]; } rgb_light;
+
+static void R_PolysetColorGradients (void)
+{
+	const finalvert_t	*a = aliastriangleparms.a, *b = aliastriangleparms.b, *c = aliastriangleparms.c;
+	float	bu = (float)(b->u - a->u), bv = (float)(b->v - a->v), cu = (float)(c->u - a->u), cv = (float)(c->v - a->v);
+	float	scale = 1/(bu*cv - cu*bv), db, dc;
+	int		i;
+
+	rgb_light.u = a->u;
+	rgb_light.v = a->v;
+	for (i=0 ; i<3 ; i++)
+	{
+		db = (float)(b->rgb[i] - a->rgb[i]);
+		dc = (float)(c->rgb[i] - a->rgb[i]);
+		rgb_light.at[i] = (float)a->rgb[i];
+		rgb_light.du[i] = (db*cv - dc*bv)*scale;
+		rgb_light.dv[i] = (dc*bu - db*cu)*scale;
+	}
+}
+
+/* A figure in its own colors, and in those of its light: into the overlay,
+ * which there has to be. */
+void R_PolysetDrawSpansRGB (void *spans)
+{
+	spanpackage_t	*pspanpackage = (spanpackage_t *)spans;
+	const byte		*skin = (const byte *)r_affinetridesc.pskin;
+	const unsigned	*colors = r_affinetridesc.prgb;
+	size_t			size = (size_t)(r_affinetridesc.skinwidth*r_affinetridesc.skinheight);
+	qboolean		holes = r_affinetridesc.holes;
+	byte			black = palmap2[0][0][0];	/* (there is none in the overlay) */
+
+	do
+	{
+		int		lcount = d_aspancount - pspanpackage->count;
+
+		errorterm += erroradjustup;
+		if (errorterm >= 0)
+		{
+			d_aspancount += d_countextrastep;
+			errorterm -= erroradjustdown;
+		}
+		else
+			d_aspancount += ubasestep;
+
+		if (lcount > 0)
+		{
+			byte			*lpdest = (byte *)pspanpackage->pdest;
+			int				offset = (int)(lpdest - (byte *)d_viewbuffer), y = offset/r_screenwidth, x = offset - y*r_screenwidth;
+			unsigned short	*over = sw_sky_overlay + (lpdest - vid.buffer);
+			const byte		*spread = r_spread[y & 3], *lptex = (const byte *)pspanpackage->ptex;
+			short			*lpz = pspanpackage->pz;
+			int				lsfrac = pspanpackage->sfrac, ltfrac = pspanpackage->tfrac, lzi = pspanpackage->zi;
+			int				light[3], step[3], i;
+
+			/* (an end of it may be a little outside of the triangle) */
+			for (i=0 ; i<3 ; i++)
+			{
+				float	from = rgb_light.at[i] + (x - rgb_light.u)*rgb_light.du[i] + (y - rgb_light.v)*rgb_light.dv[i];
+				float	to = from + (lcount - 1)*rgb_light.du[i];
+
+				from = from < 0 ? 0 : from > 65536 ? 65536 : from;
+				to = to < 0 ? 0 : to > 65536 ? 65536 : to;
+				light[i] = (int)from;
+				step[i] = lcount > 1 ? ((int)to - light[i])/(lcount - 1) : 0;
+			}
+			do
+			{
+				if ((lzi >> 16) >= *lpz)
+				{
+					size_t	at = (size_t)(lptex - skin);
+
+					if (at >= size)
+						at = lptex < skin ? 0 : size - 1;
+					if (!holes || skin[at] != 255)
+					{
+						const byte	*c = (const byte *)&colors[at];
+						int			r = (c[0]*light[0]) >> 16, g = (c[1]*light[1]) >> 16, b = (c[2]*light[2]) >> 16;
+						int			more = spread[x & 3], to;
+
+						r += more - (r >> 5);
+						g += (more >> 1) - (g >> 6);
+						b += more - (b >> 5);
+						to = ((r >> 3) << 11) | ((g >> 2) << 5) | (b >> 3);
+						*over = (unsigned short)to;
+						*lpdest = to ? SKY_SENTINEL_INDEX : black;
+						*lpz = lzi >> 16;
+					}
+				}
+				lpdest++;
+				over++;
+				lpz++;
+				x++;
+				ADD_WRAP(lzi, r_zistepx);
+				light[0] += step[0];
+				light[1] += step[1];
+				light[2] += step[2];
+				lptex += a_ststepxwhole;
+				lsfrac += a_sstepxfrac;
+				lptex += lsfrac >> 16;
+				lsfrac &= 0xFFFF;
+				ltfrac += a_tstepxfrac;
+				if (ltfrac & 0x10000)
+				{
+					lptex += r_affinetridesc.skinwidth;
+					ltfrac &= 0xFFFF;
+				}
+			} while (--lcount);
+		}
 		pspanpackage++;
 	} while (pspanpackage->count != -999999);
 }
