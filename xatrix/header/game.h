@@ -209,6 +209,10 @@ typedef struct
 	   of the parameters */
 	void (*ServerCommand)(void);
 
+	/* Whether the player may save now (Soldier of Fortune's: here
+	   he always may) */
+	qboolean (*MaySave)(void);
+
 	/* global variables shared between game and server */
 
 	/* The edict array is allocated in the game dll so it

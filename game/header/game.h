@@ -226,6 +226,10 @@ typedef struct
 	   of the parameters */
 	void (*ServerCommand)(void);
 
+	/* Whether the player may save now: a game that has only so many
+	   saves in a level counts it. NULL: he always may */
+	qboolean (*MaySave)(void);
+
 	/* global variables shared between game and server */
 
 	/* The edict array is allocated in the game dll so it

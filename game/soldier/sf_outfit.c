@@ -97,7 +97,8 @@ SF_Outfit(gclient_t *client)
  * and _base, which are saved with a game as what is latched is. They are
  * made before there is play. */
 static const char *sf_stats[SF_COUNTS + 1] = {
-	"stat_guyskilled", "stat_friendlieskilled", "stat_headshots", "stat_playedtime"
+	"stat_guyskilled", "stat_friendlieskilled", "stat_headshots", "stat_throatshots", "stat_nutshots",
+	"stat_gibs", "stat_savesused", "stat_cashearned", "stat_playedtime"
 };
 
 static cvar_t *
@@ -117,31 +118,191 @@ SF_KeepCounts(void)
 	}
 }
 
-/* how he has done until now; done: this level is over */
+/* ------------------------------------------------------------- the skill */
+
+/* What each of the five skills is: how much they are up to, how many of
+ * them come, how many saves there are in a level, whether cheating is meant
+ * to be, and how little is carried. A sixth is whatever the player chose
+ * (menus/m_game2.rmf). The fourth has the toughest of them: so it is. */
+static const struct { int tough, spawning, saving, cheats, carried; } sf_skills[] = {
+	{ 0, 0, -1, 1, 0 }, { 1, 1, 8, 1, 1 }, { 2, 2, 5, 1, 2 }, { 4, 3, 2, 0, 3 }, { 3, 4, 0, 0, 4 }
+};
+#define SF_SKILLS ((int)(sizeof(sf_skills) / sizeof(sf_skills[0])))
+
+static const char *sf_chosen[] = { "sk_toughness", "sk_spawning", "sk_saving", "sk_maxencum" };
+
+static int
+SF_Chosen(int which)
+{
+	/* (latched: saved with a game, as the skill is) */
+	return (int)gi.cvar((char *)sf_chosen[which], (which == 2) ? "-1" : "2", CVAR_LATCH)->value;
+}
+
+void
+SF_SetSkill(void)
+{
+	int s = (int)skill->value, i;
+
+	for (i = 0; i < 4; i++)
+	{
+		SF_Chosen(i);
+	}
+
+	if ((s >= 0) && (s < SF_SKILLS))
+	{
+		gi.cvar_forceset((char *)sf_chosen[0], va("%i", sf_skills[s].tough));
+		gi.cvar_forceset((char *)sf_chosen[1], va("%i", sf_skills[s].spawning));
+		gi.cvar_forceset((char *)sf_chosen[2], va("%i", sf_skills[s].saving));
+		gi.cvar_forceset((char *)sf_chosen[3], va("%i", sf_skills[s].carried));
+	}
+}
+
+static int
+SF_FromTo(int v, int least, int most)
+{
+	return (v < least) ? least : (v > most) ? most : v;
+}
+
+int
+SF_Tough(void)
+{
+	return SF_FromTo(SF_Chosen(0), 0, 4);
+}
+
+/* What money is worth: more, the harder it is made */
+static float
+SF_Worth(void)
+{
+	static const int little[] = { 0, 10, 7, 5, 5 };
+	int s = (int)skill->value, saves = SF_Chosen(2), spawning = SF_FromTo(SF_Chosen(1), 0, 4), tough = SF_Tough();
+	int carried = little[SF_FromTo(SF_Chosen(3), 0, 4)];
+	float worth = (saves < 0) ? 0.4f : saves ? 1 - saves * 0.05f : 2;
+
+	if (((s >= 0) && (s < SF_SKILLS)) ? sf_skills[s].cheats : (sv_cheats->value != 0))
+	{
+		worth *= 0.5f;
+	}
+
+	worth = !spawning ? worth * 0.3f : (spawning == 4) ? worth * 4 : worth + spawning * 0.3f;
+	worth = !tough ? worth * 0.3f : (tough == 4) ? worth * 3 : worth + tough * 0.4f;
+	worth *= carried ? 10.0f / carried : 0.5f;
+	return (worth < 0.2f) ? 0.2f : worth;
+}
+
+void
+SF_Earn(int money)
+{
+	*SF_Count(SF_CASH) = (int)(*SF_Count(SF_CASH) + money * SF_Worth());
+}
+
+/* ------------------------------------------------------------- his saves */
+
+/* How many are left in this level, below nothing: as many as he likes */
+static int
+SF_SavesLeft(void)
+{
+	int all = SF_Chosen(2), left = all - *SF_Count(SF_SAVES);
+
+	return (all < 0) ? -1 : (left < 0) ? 0 : left;
+}
+
+/* He is about to: it is counted first, so that the game that is saved has
+ * it. (strip/singleplr.sp has what he is told.) */
+qboolean
+SF_MaySave(void)
+{
+	edict_t *player = &g_edicts[1];
+	int left;
+
+	if (!sof_active || !player->client)
+	{
+		return true;
+	}
+
+	left = SF_SavesLeft();
+
+	if (!left)
+	{
+		SF_Tell(player, 0x602);
+		return false;
+	}
+
+	(*SF_Count(SF_SAVES))++;
+
+	if (left == 1)
+	{
+		SF_Tell(player, 0x605);
+	}
+	else if (left == 2)
+	{
+		SF_Tell(player, 0x603);
+	}
+	else if (left > 2)
+	{
+		SF_TellNumber(player, 0x604, left - 1);
+	}
+
+	return true;
+}
+
+static void
+SF_TellSavesLeft(void)
+{
+	char line[64];
+	int left = SF_SavesLeft();
+
+	if (left >= 0)
+	{
+		Com_sprintf(line, sizeof(line), "%i", left);
+	}
+	else if (!SF_Line(0x60D, line, sizeof(line)))
+	{
+		Q_strlcpy(line, "Unlimited", sizeof(line));
+	}
+
+	gi.cvar("menu_savesleft", "", 0);
+	gi.cvar_forceset("menu_savesleft", line);
+	gi.dprintf("Saves left : %s\n", line);
+}
+
+/* How he has done: in this level and, behind the mark that a menu has its
+ * other colour from, in all of them. done: this level is over. */
 static void
 SF_TellStats(qboolean done)
 {
-	sf_counts_t *counts = SF_Counts();
-	cvar_t *base;
-	int i, all;
+	cvar_t *base, *added;
+	int i, here, all;
+
+	if (done)
+	{
+		added = gi.cvar("stat_moneyadd", "0", 0);
+		*SF_Count(SF_CASH) += (int)added->value;
+		gi.cvar_forceset("stat_moneyadd", "0");
+	}
 
 	for (i = 0; i <= SF_COUNTS; i++)
 	{
 		base = SF_Base(i);
-		all = (int)base->value + ((i < SF_COUNTS) ? counts->of[i] : (int)(level.time - counts->since));
-		gi.cvar_forceset((char *)sf_stats[i], (i < SF_COUNTS) ? va("%i", all) :
-				va("%i:%02i:%02i", all / 3600, all / 60 % 60, all % 60));
+		here = (i < SF_COUNTS) ? *SF_Count(i) : (int)(level.time - *SF_CountedSince());
+		all = (int)base->value + here;
+		gi.cvar_forceset((char *)sf_stats[i], (i < SF_COUNTS) ? va("%i \x1f(%i)", here, all) :
+				va("%i:%02i:%02i \x1f(%i:%02i:%02i)", here / 3600, here / 60 % 60, here % 60,
+					all / 3600, all / 60 % 60, all % 60));
 
 		if (done)
 		{
 			gi.cvar_forceset(base->name, va("%i", all));
+
+			if (i < SF_COUNTS)
+			{
+				*SF_Count(i) = 0;
+			}
 		}
 	}
 
 	if (done)
 	{
-		memset(counts, 0, sizeof(*counts));
-		counts->since = level.time;
+		*SF_CountedSince() = level.time;
 	}
 }
 
@@ -175,5 +336,11 @@ SF_MenuAsks(const char *what)
 		return true;
 	}
 
-	return !strcmp(what, "savesleft");
+	if (!strcmp(what, "savesleft"))
+	{
+		SF_TellSavesLeft();
+		return true;
+	}
+
+	return false;
 }

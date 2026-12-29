@@ -619,14 +619,20 @@ SpawnEntities(const char *mapname, char *entities, const char *spawnpoint)
 		skill_level = 0;
 	}
 
-	if (skill_level > 3)
+	/* (Soldier of Fortune has two more) */
+	if (skill_level > (sof_active ? 5 : 3))
 	{
-		skill_level = 3;
+		skill_level = sof_active ? 5 : 3;
 	}
 
 	if (skill->value != skill_level)
 	{
 		gi.cvar_forceset("skill", va("%f", skill_level));
+	}
+
+	if (sof_active)
+	{
+		SF_SetSkill();
 	}
 
 	SaveClientData();
@@ -705,6 +711,18 @@ SpawnEntities(const char *mapname, char *entities, const char *spawnpoint)
 			if (deathmatch->value)
 			{
 				if (ent->spawnflags & SPAWNFLAG_NOT_DEATHMATCH)
+				{
+					G_FreeEdict(ent);
+					inhibit++;
+					continue;
+				}
+			}
+			else if (sof_active)
+			{
+				/* (how tough they are says who is there) */
+				int tough = SF_Tough();
+
+				if (ent->spawnflags & ((tough < 2) ? SPAWNFLAG_NOT_EASY : (tough == 2) ? SPAWNFLAG_NOT_MEDIUM : SPAWNFLAG_NOT_HARD))
 				{
 					G_FreeEdict(ent);
 					inhibit++;

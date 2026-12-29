@@ -12,7 +12,6 @@
 void SF_PointOf(const vec3_t origin, vec3_t angles, const vec3_t point, vec3_t at);
 float SF_YawOff(float want, float is);
 qboolean SF_Toward(float *is, float want, float step);
-int SF_Tough(void);
 void SF_PropDie(edict_t *self, edict_t *inflictor, edict_t *attacker, int damage, vec3_t point);
 void SF_IgniteUse(edict_t *self, edict_t *other, edict_t *activator);
 

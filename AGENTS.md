@@ -818,6 +818,14 @@ for all of a level's (`sf_flight_t`), and they need room for their blades
 (`SF_Way`). Their models are kits with a size to a piece and a picture for a
 material (`kits` in `ghoulkit.c`).
 
+The skill (`skill`, 0 to 5) is a row of `sf_skills` in `sf_outfit.c`: how
+tough they are, how many come, how many saves a level has. 5 is what the
+player chose (`sk_toughness`, `sk_spawning`, `sk_saving`, latched, so that
+they are saved). Ask `SF_Tough`, 0 to 4, not `skill`. The server asks the
+game before it saves (`MaySave`, NULL where there is no limit), and what is
+counted of a level (`SF_Count`, a new one last) goes into its saved state;
+of the levels before, into `stat_..._base`.
+
 Guns that nobody holds (`sf_guns.c`) are a base that is hit and parts that
 turn on it, each an entity placed by what it is on. Who is not a player hurts
 him by `SF_ToPlayer`. A prop's `skin` is the line of its picture's `.ifl`.

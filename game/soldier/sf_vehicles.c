@@ -114,15 +114,6 @@ SF_Vehicle(const edict_t *ent)
 	return NULL;
 }
 
-/* (0 to 4: how much they are up to) */
-int
-SF_Tough(void)
-{
-	int s = (int)skill->value;
-
-	return (s < 0) ? 0 : (s >= 3) ? 4 : s;
-}
-
 /* what a bullet does to it: a helicopter's hull has it a tenth */
 int
 SF_VehicleTakes(const edict_t *ent, int damage)

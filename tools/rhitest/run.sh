@@ -810,7 +810,7 @@ linux() {
       met sofman 300 RHITEST_PAD=120:13:150 || return 1
       grep -a -q "man is dead" "$WORK/met.txt" || { echo "the man lives, shot at"; return 1; }
       met sofman 400 RHITEST_PAD=120:13:150,350:2:4 || return 1
-      grep -a -q '"stat_guyskilled" is "1"' "$WORK/met.txt" || { echo "the man was shot, and is not counted"; return 1; }
+      grep -a -q '"stat_guyskilled" is "1 .(1)"' "$WORK/met.txt" || { echo "the man was shot, and is not counted"; return 1; }
       met sofpast 300 RHITEST_PAD=120:13:150 || return 1
       grep -a -q "man is dead" "$WORK/met.txt" && { echo "the shots that went past the man killed him"; return 1; }
       grep -a -q "is broken" "$WORK/met.txt" || { echo "the shots that went past the man went nowhere"; return 1; }
@@ -1009,6 +1009,17 @@ open(base + 'Default.cfg', 'wb').write(text + b'\nalias demo_loop \"map bumper.s
       done
       return 0
    }
+   # (what is counted: with a shot into it, his throat or where it hurts most,
+   # and not his head; and what there is for him, at the skill it is)
+   for m in sofneck sofgroin sofsaves; do python3 $T/make_pak.py "$WORK/$m" $m || fails=$((fails + 1)); done
+   check "core in software: Soldier of Fortune's statistics: a shot into the throat" sof_says sofneck 150:13:20,350:2:4 400 '"stat_throatshots" is "1 .(1)"' '"stat_nutshots" is "0 .(0)"' '"stat_headshots" is "0 .(0)"' '"stat_guyskilled" is "1 .(1)"' '"stat_cashearned" is "480 .(480)"'
+   check "core in software: ...below the belt" sof_says sofgroin 150:13:20,350:2:4 400 '"stat_throatshots" is "0 .(0)"' '"stat_nutshots" is "1 .(1)"' '"stat_headshots" is "0 .(0)"'
+   sof_saves() {
+      sof_says sofsaves 1:7:1 700 "Another 2 of them" "One to go" "That was it" "None at all" "Saves left : 0" "Saves left : 2" "Saves left : No end" || return 1
+      for slot in 1 2 3; do [ -f "$WORK/sofsaves/base/save/quick$slot/server.ssv" ] || { echo "no quick save $slot"; return 1; }; done
+      ! [ -d "$WORK/sofsaves/base/save/quick0" ] || { echo "one was saved that was refused"; return 1; }
+   }
+   check "core in software: ...a level has as many saves as it is played with" sof_saves
    dog_lives() { ! sof_says sofdog 1:7:1 400 "The dog is dead"; }
    check "core in software: ...lives if nobody shoots it" dog_lives
    check "core in software: ...and dies if somebody does" sof_says sofdog 60:13:330 400 "The dog is dead"

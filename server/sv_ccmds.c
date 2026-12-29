@@ -934,7 +934,11 @@ void SV_Savegame_f (void)
 	if (strstr (dir, "..") || strstr (dir, "/") || strstr (dir, "\\") )
 	{
 		Com_Printf ("Bad savedir.\n");
+		return;
 	}
+
+	if (ge->MaySave && !ge->MaySave ())
+		return;		/* (the game has said why) */
 
 	Com_Printf ("Saving game...\n");
 
@@ -948,6 +952,10 @@ void SV_Savegame_f (void)
 
 	// copy it off
 	SV_CopySaveGame ("current", dir);
+
+	/* (Soldier of Fortune's quick saves go round: this is the last one) */
+	if (!strncmp (dir, "quick", 5) && dir[5] >= '0' && dir[5] <= '9' && !dir[6])
+		Cvar_Set ("sv_quicksave_index", dir + 5);
 
 	Com_Printf ("Done.\n");
 }

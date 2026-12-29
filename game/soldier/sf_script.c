@@ -98,11 +98,16 @@ static struct
 	float shake_until, shake;
 	char nextmap[32];
 	sf_ride_t rides[RIDES]; /* (later than the rest: saved games had none) */
-	sf_counts_t counts;
+	struct
+	{
+		int of[SF_COUNTS_FIRST];
+		float since;
+	} counts;
 	float camera_time; /* (since when; new at the end, for saved games) */
 	int lost, may_lose; /* (those who were not to die) */
 	sf_flight_t flight;
 	vec3_t zones[RIDES][RIDE_POINTS];
+	int more[SF_COUNTS - SF_COUNTS_FIRST]; /* (more of counts.of) */
 } sf_play;
 
 /* (what is read from files, again when a level is loaded) */
@@ -131,10 +136,16 @@ typedef struct
 	const char *fields[SCRIPT_VARS];
 } sf_run_t;
 
-sf_counts_t *
-SF_Counts(void)
+int *
+SF_Count(int of)
 {
-	return &sf_play.counts;
+	return (of < SF_COUNTS_FIRST) ? &sf_play.counts.of[of] : &sf_play.more[of - SF_COUNTS_FIRST];
+}
+
+float *
+SF_CountedSince(void)
+{
+	return &sf_play.counts.since;
 }
 
 void
@@ -352,7 +363,7 @@ SF_InScene(void)
 
 /* The line of a number of a file's (strip/...sp): what it says in English.
  * They are kept as they are in the file. */
-static qboolean
+qboolean
 SF_Line(int id, char *out, int size)
 {
 	const char *at = NULL, *end;
@@ -441,6 +452,20 @@ SF_Tell(edict_t *who, int id)
 	if (SF_Line(id, line, sizeof(line)))
 	{
 		gi.centerprintf(who, "%s", line);
+	}
+}
+
+/* (one that has a number in it, as "%d") */
+void
+SF_TellNumber(edict_t *who, int id, int number)
+{
+	char line[256];
+	char *at;
+
+	if (SF_Line(id, line, sizeof(line)) && ((at = strstr(line, "%d")) != NULL))
+	{
+		*at = 0;
+		gi.centerprintf(who, "%s%i%s", line, number, at + 2);
 	}
 }
 

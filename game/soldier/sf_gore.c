@@ -306,6 +306,8 @@ SF_TearApart(edict_t *who, vec3_t from)
 		return;
 	}
 
+	(*SF_Count(SF_GIBS))++;
+
 	if (sf_burstframe != level.framenum)
 	{
 		sf_burstframe = level.framenum;

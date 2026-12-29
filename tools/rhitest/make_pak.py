@@ -27,7 +27,7 @@ import sys
 
 # (Soldier of Fortune's layout)
 SOF_MODES = ('sof', 'sofbare', 'sofman', 'sofpast', 'soffoe', 'sofscene', 'sofsound', 'sofeffect', 'sofequip', 'sofmission', 'sofdog', 'sofmenu', 'sofpage', 'sofhead', 'sofarm', 'sofsleeve', 'sofmask', 'sofblown', 'sofgren', 'sofbreak', 'soflamp', 'sofgun', 'sofdekker', 'sofuse', 'sofgone',
-             'soforder', 'sofkill', 'sofhostage', 'sofhostages', 'sofmonitor', 'sofbang', 'sofsides', 'sofbody', 'sofshine', 'sofaim', 'sofaims', 'sofglass', 'sofhalf', 'soffog', 'sofedge')
+             'soforder', 'sofkill', 'sofhostage', 'sofhostages', 'sofmonitor', 'sofbang', 'sofsides', 'sofbody', 'sofshine', 'sofaim', 'sofaims', 'sofglass', 'sofhalf', 'soffog', 'sofedge', 'sofneck', 'sofgroin', 'sofsaves')
 
 
 def pcx(width, height, pixels, palette):
@@ -740,7 +740,7 @@ def box_map(mode=''):
         entities = entities.replace(b'"origin" "-64 -100 -30"', b'"origin" "-120 -100 40"')
         entities = entities.replace(b'"classname" "misc_teleporter_dest"', b'"classname" "item_ammo_sp_pistol"')
         entities = entities.replace(b'"angle" "20"', b'"angle" "0"')
-        if mode in ('sofman', 'sofpast', 'soffoe', 'sofhead', 'sofarm', 'sofsleeve', 'sofmask', 'sofgren', 'sofshine'):
+        if mode in ('sofman', 'sofpast', 'soffoe', 'sofhead', 'sofarm', 'sofsleeve', 'sofmask', 'sofneck', 'sofgroin', 'sofgren', 'sofshine'):
             # (somebody before the player, whose death is told of: with his
             # back to him, or - soffoe - facing him, and he has seen him)
             entities = entities.replace(b'"classname" "misc_iraq_pottery"\n"origin" "40 30 -40"',
@@ -757,7 +757,7 @@ def box_map(mode=''):
             entities = entities.replace(b'"classname" "m_irq_msoldier2b"\n"origin" "40 0 -30"', b'"classname" "m_irq_mrepguard1b"\n"origin" "108 0 -26"')
             entities = entities.replace(b'"origin" "-64 0 -40"\n"angle" "0"', b'"origin" "-108 0 -40"\n"angle" "0"')
             assert b'-108 0 -40' in entities
-        if mode in ('sofhead', 'sofarm', 'sofsleeve', 'sofmask'):
+        if mode in ('sofhead', 'sofarm', 'sofsleeve', 'sofmask', 'sofneck', 'sofgroin'):
             # (at the player's feet: what takes a limb off)
             entities = entities.rstrip(b'\0') + b'{\n"classname" "item_weapon_pistol2"\n"origin" "-64 0 -40"\n}\n\0'
         if mode == 'sofblown':
@@ -936,7 +936,7 @@ def box_map(mode=''):
                 b'{\n"classname" "script_runner"\n"origin" "0 0 0"\n"targetname" "begin"\n"script" "rhitest/cut"\n}\n'
                 b'{\n"classname" "trigger_always"\n"origin" "0 0 0"\n"target" "begin"\n"delay" "1"\n}\n\0')
             assert b'm_x_msam' in entities
-    if mode in ('sofhead', 'sofarm', 'sofsleeve', 'sofmask', 'sofdekker'):
+    if mode in ('sofhead', 'sofarm', 'sofsleeve', 'sofmask', 'sofneck', 'sofgroin', 'sofdekker'):
         # (he looks down a little: what he shoots is not to be their heads)
         entities = entities.replace(b'"origin" "-64 0 -40"\n"angle" "0"', b'"origin" "-64 0 -40"\n"angles" "7 0 0"')
         assert b'"angles" "7 0 0"' in entities
@@ -1160,7 +1160,7 @@ def sof_menus():
     files['menus/tints.rmf'] = b'<tint red 0xff0000ff>\r\n<tint blue 0xffff0000>\r\n'
     files['menus/main.rmf'] = page('<text "main" key mouse1 "menu outfit">')
     files['menus/objectives.rmf'] = page(
-        '<include tints>', '<strings menu_rhi>', '<ikey "menu objectives" "popmenu">', '<cbuf "shotgun;sv getgamestats;stat_guyskilled">', '<backdrop bgcolor red>',
+        '<include tints>', '<strings menu_rhi>', '<ikey "menu objectives" "popmenu">', '<cbuf "shotgun;sv getgamestats;stat_guyskilled;stat_throatshots;stat_nutshots;stat_headshots;stat_cashearned">', '<backdrop bgcolor red>',
         '<bghoul "panel" xoff 320 yoff 160 time 0.0>', '<ghoul "knob" bgbolt "NULL_LEFT" "MIDDLE">',
         '<frame said 200 0 page said border 4 1 blue>', '<center>', '<text "^MENU_RHI_SAID^" tint blue>',
         '<blank 40 40 bbolt "NULL_RIGHT" key mouse1 "menu outfit" tip "on">').replace(b'<stm>', b'<stm command updateinven>')
@@ -1414,11 +1414,17 @@ def main():
         start = b'map box;w10;w10;save fire;w10;load fire'
     if played or mode == 'sofscene':
         start = b'map box;w100;w100;save scene;w10;load scene'
+    if mode == 'sofsaves':
+        # (three to a level, and a fourth that is refused; the first of them
+        # has two behind it; and where there is no end to them)
+        start = b'set skill 5;set sk_saving 3;map box;w100;quicksave;w10;quicksave;w10;q2'
     files['default.cfg'] = (b'alias l1 "set name hostman;set hostname rhitest;set deathmatch 1;set maxclients 4"\n'
                             + b'alias w1000 "w100;w100;w100;w100;w100;w100;w100;w100;w100;w100"\n'
                             + b'alias l1c "set name hostman;set hostname rhitest;set deathmatch 0;set coop 1;set maxclients 4"\n'
                             + b'alias l2 "w100;w100;say hello-host;status"\n'
                             + b'alias l3 "w100;w100;w100;say again-host;status"\n'
+                            + (b'alias q2 "quicksave;w10;quicksave;w10;sv savesleft;quickload;w10;q3"\n'
+                               b'alias q3 "load quick1;w100;sv savesleft;set skill 0;map box;w100;sv savesleft"\n' if mode in SOF_MODES else b'')
                             + b'alias w10 "' + b'wait;' * 9 + b'wait"\n'
                             + b'alias w100 "' + b'w10;' * 9 + b'w10"\n'
                             + b'alias d1 "' + start + (b';w10;w10;w10;w10;menu objectives' if mode == 'sofpage' else b'') + b'"\n'
@@ -1496,6 +1502,10 @@ def main():
         if mode in ('sofhostage', 'sofhostages'):
             files['strip/singleplr.sp'] = (b'VERSION 1\r\nID 6\r\nREFERENCE SINGLEPLR\r\n'
                                            b'INDEX 0\r\n{\r\n   REFERENCE HOSTAGE_HIT\r\n   TEXT_ENGLISH "Not her."\r\n}\r\n')
+        if mode == 'sofsaves':
+            files['strip/singleplr.sp'] = b'VERSION 1\r\nID 6\r\nREFERENCE SINGLEPLR\r\n' + b''.join(
+                b'INDEX %d\r\n{\r\n   TEXT_ENGLISH "%s\\n"\r\n}\r\n' % (n, text) for n, text in (
+                    (2, b'$P_REDNone at all'), (3, b'$P_CYANOne to go'), (4, b'$P_CYANAnother %d of them'), (5, b'$P_CYANThat was it'), (13, b'No end')))
         if mode == 'sofuse':
             files['strip/box.sp'] = (b'VERSION 1\r\nID 200\r\nREFERENCE BOX\r\n'
                                      b'INDEX 1\r\n{\r\n   REFERENCE L1\r\n   TEXT_ENGLISH "It is unlocked."\r\n}\r\n')
@@ -1513,7 +1523,7 @@ def main():
                                                   (b'OBJHEADER', b'OBJECTIVES:'), (b'OBJ1', b'- Leave'), (b'OBJ10', b'none'))))
             files['strip/box.sp'] = (b'VERSION 1\r\nID 200\r\nREFERENCE BOX\r\n'
                                      b'INDEX 1\r\n{\r\n   REFERENCE L1\r\n   TEXT_ENGLISH "It is up there."\r\n}\r\n')
-        if mode in ('sofmenu', 'sofpage', 'sofman'):
+        if mode in ('sofmenu', 'sofpage', 'sofman', 'sofneck', 'sofgroin'):
             files.update(sof_menus())
         if mode == 'sofsound':
             files['sound/sound.ams'] = sound_sets([
@@ -1556,7 +1566,7 @@ def main():
                 files['sound/weapons/gren/throw.wav'] = wav(22050, 0.4, 230)
                 files['ghoul/items/projectiles/grenade.ghb'] = ghb('BOX', 4.0)
                 files['ghoul/items/projectiles/box.tga'] = tga(32, 32, lambda x, y: (90, 90, 90))
-            if mode in ('sofhead', 'sofarm', 'sofsleeve', 'sofmask'):
+            if mode in ('sofhead', 'sofarm', 'sofsleeve', 'sofmask', 'sofneck', 'sofgroin'):
                 files['ghoul/weapon/inview/pistol2/pistol2.ghb'] = files[gun + '.ghb']
                 files['ghoul/weapon/inview/pistol2/pistol1.tga'] = tga(32, 32, lambda x, y: (200, 200, 60))
                 files['ghoul/enemy/bolt/w_pistol2.ghb'] = ghb('B', 4.0)
@@ -1635,6 +1645,10 @@ def main():
                 bolts += [('GBOLT_CAP_CHEST_' + limb, (0.0, 0.0, 10.0)), ('GBOLT_CAP_%s_CHEST' % limb, (0.0, 0.0, 10.0))]
                 for name, colour in (('limb', (230, 200, 40)), ('limb2', (0, 255, 0)), ('stump', (255, 0, 0)), ('end', (0, 0, 255))):
                     files[man + name + '.tga'] = tga(32, 32, lambda x, y: colour)
+            if mode in ('sofneck', 'sofgroin'):
+                # (all there is of him is what is counted by itself)
+                parts = [('_NECK' if mode == 'sofneck' else '_TIGHTHIPS', 'B', (0, 0, 0), (1, 1, 1))]
+                bolts += [('GBOLT_GROIN', (0.0, 0.0, 24.0))]
             if mode == 'sofhalf':
                 # (his legs are yellow and red where he was cut, the rest of
                 # him green and blue there)

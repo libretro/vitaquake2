@@ -194,6 +194,7 @@ extern char		m_savestrings[15][32];
 extern qboolean	m_savevalid[15];
 void Create_Savestrings (void);
 void SV_WipeSavegame (char *savename);
+extern char		g_save_dir[1024];
 
 void M_PushMenu (void (*draw) (void), const char *(*key) (int k));
 void M_PopMenu (void);
@@ -606,6 +607,9 @@ static float Text (const char *s, float x, float y, int font, unsigned color)
 
 		if (c == ' ')
 			x += fonts[font].high/2;
+		/* (what is of the whole game is told apart so) */
+		if (c == 0x1f)
+			color = 0xff2080ff;
 		if (c <= 32)
 			continue;
 		g = &sm->glyphs[font][c - 32];
@@ -2040,11 +2044,12 @@ static void Select_f (void)
 static void Freshgame_f (void)
 {
 	static const char *const	counts[] = { "stat_guyskilled_base", "stat_friendlieskilled_base",
-		"stat_headshots_base", "stat_playedtime_base" };
+		"stat_headshots_base", "stat_throatshots_base", "stat_nutshots_base", "stat_gibs_base",
+		"stat_savesused_base", "stat_cashearned_base", "stat_playedtime_base" };
 	int		i;
 
 	Menuoff_f ();
-	for (i=0 ; i<4 ; i++)
+	for (i=0 ; i<(int)(sizeof(counts)/sizeof(counts[0])) ; i++)
 		Cvar_ForceSet ((char *)counts[i], "0");
 	Cvar_Set ("sof_outfit", "1");
 	Cbuf_AddText ("exec menus/newgame.cfg\n");
@@ -2058,6 +2063,40 @@ static void Newsave_f (void)
 	for (i=1 ; i<15 && m_savevalid[i] ; i++)
 		;
 	Cbuf_AddText ((char *)va ("save save%i\n", i < 15 ? i : 14));
+}
+
+/* Four of them, one after the other; and the last there is, or where the
+ * level was come into. (The game's own keys have these.) */
+#define QUICKSAVES 4
+
+static void Quicksave_f (void)
+{
+	int		i = ((int)Cvar_VariableValue ("sv_quicksave_index") + 1) & (QUICKSAVES - 1);
+
+	if (!Com_ServerState ())
+		return;
+	/* (it is the last there is once it is saved: SV_Savegame_f) */
+	Cmd_ExecuteString (va ("save quick%i", i));
+}
+
+static void Quickload_f (void)
+{
+	char	name[MAX_OSPATH];
+	int		i = (int)Cvar_VariableValue ("sv_quicksave_index"), k;
+	RFILE	*f;
+
+	for (k=0 ; k<QUICKSAVES ; k++, i--)
+	{
+		Com_sprintf (name, sizeof(name), "%s/save/quick%i/server.ssv", g_save_dir[0] ? g_save_dir : FS_Gamedir (), i & (QUICKSAVES - 1));
+		f = rfopen (name, "rb");
+		if (f)
+		{
+			rfclose (f);
+			Cbuf_AddText ((char *)va ("load quick%i\n", i & (QUICKSAVES - 1)));
+			return;
+		}
+	}
+	Cbuf_AddText ("load save0\n");
 }
 
 static void Wipe_f (void)
@@ -2110,6 +2149,9 @@ void SofMenu_Init (void)
 	Cmd_AddCommand ("freshgame", Freshgame_f);
 	Cmd_AddCommand ("newsave", Newsave_f);
 	Cmd_AddCommand ("wipe", Wipe_f);
+	Cvar_Get ("sv_quicksave_index", "0", CVAR_ARCHIVE);
+	Cmd_AddCommand ("quicksave", Quicksave_f);
+	Cmd_AddCommand ("quickload", Quickload_f);
 	Cmd_AddCommand ("refresh", Refresh_f);
 	Cmd_AddCommand ("updateinvfinal", Forward_f);
 	Cmd_AddCommand ("turnoffmissionmsg", Nothing_f);

@@ -359,7 +359,14 @@ enum
 #define P_PHASE(ent) ((ent)->monsterinfo.power_armor_power)	/* (Dekker's, DEKKER_...) */
 #define P_THERE(ent) ((ent)->monsterinfo.trail_time)	/* he is where he goes by then */
 
-enum { PART_NONE, PART_HEAD, PART_BODY, PART_ARM, PART_LEG };
+/* (0 to 3: the two toughest are as quick, and bite as hard) */
+static int
+SF_Hard(void)
+{
+	return (SF_Tough() > 3) ? 3 : SF_Tough();
+}
+
+enum { PART_NONE, PART_HEAD, PART_BODY, PART_ARM, PART_LEG, PART_THROAT, PART_GROIN };
 
 static const sf_person_t *
 SF_Person(const edict_t *ent)
@@ -1032,7 +1039,7 @@ SF_PersonAttack(edict_t *self)
 	}
 
 	/* (he is seen a moment before he shoots) */
-	SF_Do(self, DO_AIM, moves_aim[SF_Arm(self)->kind], 0.3f + (3 - skill->value) * 0.15f);
+	SF_Do(self, DO_AIM, moves_aim[SF_Arm(self)->kind], 0.3f + (3 - SF_Hard()) * 0.15f);
 }
 
 qboolean
@@ -1047,13 +1054,13 @@ SF_PersonCheck(edict_t *self)
 	return true;
 }
 
-/* What the player has of somebody else's shot: a tenth of what his own does,
- * or more. (The base game has it halved again where it is easy.) */
+/* What the player has of somebody else's shot: a twentieth of what his own
+ * does, to a half. (The base game has it halved where the skill is none.) */
 int
 SF_ToPlayer(int damage)
 {
-	static const float worse[4] = { 0.1f, 0.1f, 0.15f, 0.25f };
-	int take = (int)(damage * worse[(int)skill->value & 3]);
+	static const float worse[5] = { 0.05f, 0.1f, 0.15f, 0.25f, 0.5f };
+	int take = (int)(damage * worse[SF_Tough()] * ((skill->value == SKILL_EASY) ? 2 : 1));
 
 	return take < 1 ? 1 : take;
 }
@@ -1187,6 +1194,29 @@ SF_NameHas(const char *name, const char *words)
 	return false;
 }
 
+/* it is where it hurts most (a node of his says where that is) */
+static qboolean
+SF_InTheGroin(edict_t *who, vec3_t point)
+{
+	vec3_t v, forward, right, up;
+	float m[4][3], size = who->s.modelindex2 ? who->s.modelindex2 / 32.0f : 1;
+	int i;
+
+	if (!GhoulKit_Bolt(who->model, NULL, "GBOLT_GROIN", who->s.frame, m))
+	{
+		return false;
+	}
+
+	AngleVectors(who->s.angles, forward, right, up);
+
+	for (i = 0; i < 3; i++)
+	{
+		v[i] = who->s.origin[i] + size * (m[3][0] * forward[i] - m[3][1] * right[i] + m[3][2] * up[i]) - point[i];
+	}
+
+	return VectorLength(v) < 5 * size;
+}
+
 void
 SF_ShotPerson(edict_t *self, edict_t *who, const char *part, int damage,
 		int kick, vec3_t dir, vec3_t point, int mod)
@@ -1206,7 +1236,11 @@ SF_ShotPerson(edict_t *self, edict_t *who, const char *part, int damage,
 			P_HITIN(who) = PART_HEAD;
 		}
 	}
-	else if (SF_NameHas(part, "HEAD FACE NECK EAR HAIR BANG PONYTAIL MOHAWK"))
+	else if (SF_NameHas(part, "NECK"))
+	{
+		P_HITIN(who) = PART_THROAT;
+	}
+	else if (SF_NameHas(part, "HEAD FACE EAR HAIR BANG PONYTAIL MOHAWK"))
 	{
 		P_HITIN(who) = PART_HEAD;
 	}
@@ -1218,9 +1252,13 @@ SF_ShotPerson(edict_t *self, edict_t *who, const char *part, int damage,
 	{
 		P_HITIN(who) = PART_LEG;
 	}
+	else if (SF_NameHas(part, "HIPS") && SF_InTheGroin(who, point))
+	{
+		P_HITIN(who) = PART_GROIN;
+	}
 
 	/* (what he wears takes it for a while) */
-	if ((P_ARMOR(who) > 0) && ((is->armor & 2) || (P_HITIN(who) == PART_BODY)))
+	if ((P_ARMOR(who) > 0) && ((is->armor & 2) || (P_HITIN(who) == PART_BODY) || (P_HITIN(who) == PART_GROIN)))
 	{
 		if (damage <= P_ARMOR(who))
 		{
@@ -1235,11 +1273,11 @@ SF_ShotPerson(edict_t *self, edict_t *who, const char *part, int damage,
 		P_ARMOR(who) = 0;
 	}
 
-	if (P_HITIN(who) == PART_HEAD)
+	if ((P_HITIN(who) == PART_HEAD) || (P_HITIN(who) == PART_THROAT))
 	{
 		damage *= 10;
 	}
-	else if (P_HITIN(who) != PART_BODY)
+	else if ((P_HITIN(who) != PART_BODY) && (P_HITIN(who) != PART_GROIN))
 	{
 		damage = (damage + 1) / 2;
 	}
@@ -1354,7 +1392,7 @@ SF_Bite(edict_t *self)
 	gi.sound(self, CHAN_WEAPON, gi.soundindex((randk() & 1) ? "enemy/dog/bite1.wav" : "enemy/dog/bite2.wav"), 0.8f, ATTN_NORM, 0);
 	VectorNegate(to, normal);
 	T_Damage(self->enemy, self, self, to, self->enemy->s.origin, normal,
-			self->enemy->client ? 5 + 5 * (int)skill->value : SF_Arm(self)->damage, 10, 0, MOD_HIT);
+			self->enemy->client ? 5 + 5 * SF_Hard() : SF_Arm(self)->damage, 10, 0, MOD_HIT);
 }
 
 static void
@@ -2610,6 +2648,70 @@ SF_FriendHit(const edict_t *targ, edict_t *attacker)
 	}
 }
 
+/* What there is for him, by where he is of and what he has; half of it in the
+ * first of the game's missions. */
+static int
+SF_Bounty(edict_t *self)
+{
+	static const struct { const char *of; int money; } from[] = {
+		{ "m_x_mraiderboss1", 275 }, { "m_x_mraiderboss2", 2750 }, { "m_nyc_mpunk", 96 }, { "m_x_rottweiler", 200 },
+		{ "m_x_mskinboss", 80 }, { "m_x_romulan", 120 }, { "m_kos_", 20 }, { "m_sib_", 40 }, { "m_irq_", 120 },
+		{ "m_nyc_", 80 }, { "m_afr_", 120 }, { "m_tok_", 140 }, { "m_cas_", 200 }
+	};
+	const sf_person_t *who = SF_Person(self);
+	const char *map = level.mapname;
+	float money = 0;
+	int i;
+
+	for (i = 0; i < (int)(sizeof(from) / sizeof(from[0])); i++)
+	{
+		if (!strncmp(who->classname, from[i].of, strlen(from[i].of)))
+		{
+			money = (float)from[i].money;
+			break;
+		}
+	}
+
+	if (i > 3)
+	{
+		switch (who->weapon)
+		{
+			case W_NONE:
+				money = 25;
+				break;
+			case W_PISTOL2:
+				money *= 1.5f;
+				break;
+			case W_MPISTOL:
+			case W_SNIPER:
+			case W_SHOTGUN:
+				money *= 2;
+				break;
+			case W_ASSAULT:
+				money *= 2.5f;
+				break;
+			case W_FLAME:
+				money *= 3;
+				break;
+			case W_SLUGGER:
+			case W_MGUN:
+				money *= 4;
+				break;
+			case W_ROCKET:
+			case W_MPG:
+				money *= 7;
+				break;
+		}
+	}
+
+	if (!strncmp(map, "tsr", 3) || !strncmp(map, "trn", 3) || (!strncmp(map, "irq", 3) && (strlen(map) > 4) && (map[4] == 'a')))
+	{
+		money *= 0.5f;
+	}
+
+	return SF_IsBeast(who) && (who->body != 'd') ? 0 : (int)money;
+}
+
 void
 SF_PersonDie(edict_t *self, edict_t *inflictor, edict_t *attacker, int damage,
 		vec3_t point)
@@ -2649,13 +2751,33 @@ SF_PersonDie(edict_t *self, edict_t *inflictor, edict_t *attacker, int damage,
 		SF_FriendLost();
 	}
 
-	if (attacker && attacker->client && !SF_IsBeast(SF_Person(self)))
+	/* (whoever did it: those who fight with him earn for him) */
+	if (!SF_InScene())
 	{
-		SF_Counts()->of[(SF_Person(self)->side == SIDE_OURS) ? SF_FRIENDS : SF_KILLED]++;
-
-		if (P_HITIN(self) == PART_HEAD)
+		if (SF_Person(self)->side == SIDE_OURS)
 		{
-			SF_Counts()->of[SF_HEADSHOTS]++;
+			(*SF_Count(SF_FRIENDS))++;
+		}
+		else
+		{
+			(*SF_Count(SF_KILLED))++;
+			SF_Earn(SF_Bounty(self));
+		}
+
+		if (!SF_IsBeast(SF_Person(self)))
+		{
+			switch (P_HITIN(self))
+			{
+				case PART_HEAD:
+					(*SF_Count(SF_HEADSHOTS))++;
+					break;
+				case PART_THROAT:
+					(*SF_Count(SF_THROATSHOTS))++;
+					break;
+				case PART_GROIN:
+					(*SF_Count(SF_NETHERSHOTS))++;
+					break;
+			}
 		}
 	}
 
@@ -2677,6 +2799,16 @@ SF_PersonDie(edict_t *self, edict_t *inflictor, edict_t *attacker, int damage,
 	else if (P_HITIN(self) == PART_HEAD)
 	{
 		list = "STD_SHEAD_2FRNT_N_N STD_SVIOLENT_N_N_N STD_SCHEST_2FRNT_N_N STD_STOKNEES_2BK_N_N CCH_SDEAD_2BK_N_N";
+	}
+	else if (P_HITIN(self) == PART_THROAT)
+	{
+		SF_Speak(self, "choke", 2);
+		list = "STD_STHROAT_2SIDE_N_N STD_SHEAD_2FRNT_N_N STD_SVIOLENT_N_N_N STD_STOKNEES_2BK_N_N CCH_SDEAD_2BK_N_N";
+	}
+	else if (P_HITIN(self) == PART_GROIN)
+	{
+		SF_Speak(self, "crotch", 2);
+		list = "STD_SGROIN_2SIDE_N_N STD_STOKNEES_2BK_N_N STD_SCHEST_2FRNT_N_N STD_SHEAD_2FRNT_N_N CCH_SDEAD_2BK_N_N";
 	}
 	else
 	{
