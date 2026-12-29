@@ -79,6 +79,7 @@
 #define ClientObituary rogue_ClientObituary
 #define ClientThink rogue_ClientThink
 #define ClientUserinfoChanged rogue_ClientUserinfoChanged
+#define Client_VisitState rogue_Client_VisitState
 #define ClipGibVelocity rogue_ClipGibVelocity
 #define ClipVelocity rogue_ClipVelocity
 #define Cmd_CycleWeap_f rogue_Cmd_CycleWeap_f
@@ -157,6 +158,7 @@
 #define FindTarget rogue_FindTarget
 #define FloatNoSwap rogue_FloatNoSwap
 #define FloatSwap rogue_FloatSwap
+#define Flyer_VisitState rogue_Flyer_VisitState
 #define FoundTarget rogue_FoundTarget
 #define G_CheckChaseStats rogue_G_CheckChaseStats
 #define G_CopyString rogue_G_CopyString
@@ -181,6 +183,7 @@
 #define G_TouchSolids rogue_G_TouchSolids
 #define G_TouchTriggers rogue_G_TouchTriggers
 #define G_UseTargets rogue_G_UseTargets
+#define G_VisitState rogue_G_VisitState
 #define GaldiatorMelee rogue_GaldiatorMelee
 #define GetChaseTarget rogue_GetChaseTarget
 #define GetFunctionByAddress rogue_GetFunctionByAddress
@@ -214,6 +217,7 @@
 #define IsFemale rogue_IsFemale
 #define IsNeutral rogue_IsNeutral
 #define Item_TriggeredSpawn rogue_Item_TriggeredSpawn
+#define Items_VisitState rogue_Items_VisitState
 #define Jorg_CheckAttack rogue_Jorg_CheckAttack
 #define KillBox rogue_KillBox
 #define KillChildren rogue_KillChildren
@@ -538,6 +542,7 @@
 #define TankMachineGun rogue_TankMachineGun
 #define TankRocket rogue_TankRocket
 #define TankStrike rogue_TankStrike
+#define Targ_VisitState rogue_Targ_VisitState
 #define TargetTesla rogue_TargetTesla
 #define Think_AccelMove rogue_Think_AccelMove
 #define Think_Boss3Stand rogue_Think_Boss3Stand
@@ -605,6 +610,7 @@
 #define VectorScale rogue_VectorScale
 #define VelocityForDamage rogue_VelocityForDamage
 #define Vengeance_Launch rogue_Vengeance_Launch
+#define View_VisitState rogue_View_VisitState
 #define Weapon_BFG rogue_Weapon_BFG
 #define Weapon_Blaster rogue_Weapon_Blaster
 #define Weapon_Blaster_Fire rogue_Weapon_Blaster_Fire
@@ -626,6 +632,7 @@
 #define Weapon_Shotgun rogue_Weapon_Shotgun
 #define Weapon_SuperShotgun rogue_Weapon_SuperShotgun
 #define Weapon_Tesla rogue_Weapon_Tesla
+#define Weapon_VisitState rogue_Weapon_VisitState
 #define Widow2Beam rogue_Widow2Beam
 #define Widow2BeamTargetRemove rogue_Widow2BeamTargetRemove
 #define Widow2Crunch rogue_Widow2Crunch
@@ -663,6 +670,7 @@
 #define WidowTorso rogue_WidowTorso
 #define WidowVelocityForDamage rogue_WidowVelocityForDamage
 #define Widow_CheckAttack rogue_Widow_CheckAttack
+#define Widow_VisitState rogue_Widow_VisitState
 #define Widowlegs_Spawn rogue_Widowlegs_Spawn
 #define WriteClient rogue_WriteClient
 #define WriteEdict rogue_WriteEdict

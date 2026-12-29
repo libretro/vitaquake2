@@ -479,6 +479,9 @@ extern int gibsthisframe;
 #define MOD_TRAP 39
 #define MOD_FRIENDLY_FIRE 0x8000000
 
+/* g_state.c: what a frame changes of the game, for the frontend's save states */
+void G_VisitState(void (*visit)(void *ctx, void *ptr, int len), void *ctx);
+
 extern int meansOfDeath;
 extern edict_t *g_edicts;
 

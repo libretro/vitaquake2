@@ -2484,3 +2484,12 @@ Weapon_Heatbeam(edict_t *ent)
 
 	Weapon_Generic(ent, 8, 12, 39, 44, pause_frames, fire_frames, Heatbeam_Fire);
 }
+
+/* What a frame changes (g_state.c) */
+void
+Weapon_VisitState(void (*visit)(void *, void *, int), void *ctx)
+{
+	visit(ctx, &is_quad, (int)sizeof(is_quad));
+	visit(ctx, &damage_multiplier, (int)sizeof(damage_multiplier));
+	visit(ctx, &is_silenced, (int)sizeof(is_silenced));
+}

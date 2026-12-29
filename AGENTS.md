@@ -650,9 +650,9 @@ that stays (`Cmd_FitsAhead`), and a film, a menu and a level that starts are
 only shown again, not run (`Com_AheadShows`). Music and a film's sound move on
 in the frame that is heard alone.
 
-Quake II itself has states. The mission packs, Capture the Flag, Heretic II and
-Soldier of Fortune do not yet (`Sys_GameHasStates`): their modules have to hand
-over what is theirs first.
+Quake II and its three mission packs have states, each module with its own
+`g_state.c`. Capture the Flag, Heretic II and Soldier of Fortune do not yet
+(`Sys_GameHasStates`): they have to hand over what is theirs first.
 
 ## Heretic II's files
 

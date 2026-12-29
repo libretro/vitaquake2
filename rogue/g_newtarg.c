@@ -8,6 +8,8 @@
 
 #include "header/local.h"
 
+static int nextid; /* target_steam: the last effect that was told of */
+
 /*
  * QUAKED target_steam (1 0 0) (-8 -8 -8) (8 8 8)
  * Creates a steam effect (particles w/ velocity in a line).
@@ -34,7 +36,6 @@
 void
 use_target_steam(edict_t *self, edict_t *other, edict_t *activator /* unused */)
 {
-	static int nextid;
 	vec3_t point;
 
 	if (!self)
@@ -428,4 +429,11 @@ SP_target_orb(edict_t *ent)
 	ent->s.frame = 2;
 	ent->s.effects |= EF_SPHERETRANS;
 	gi.linkentity(ent);
+}
+
+/* What a frame changes (g_state.c) */
+void
+Targ_VisitState(void (*visit)(void *, void *, int), void *ctx)
+{
+	visit(ctx, &nextid, (int)sizeof(nextid));
 }

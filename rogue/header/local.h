@@ -566,6 +566,9 @@ extern int gibsthisframe;
 #define MOD_DOPPLE_VENGEANCE 54
 #define MOD_DOPPLE_HUNTER 55
 
+/* g_state.c: what a frame changes of the game, for the frontend's save states */
+void G_VisitState(void (*visit)(void *ctx, void *ptr, int len), void *ctx);
+
 extern int meansOfDeath;
 extern edict_t *g_edicts;
 

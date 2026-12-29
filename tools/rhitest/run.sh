@@ -424,6 +424,14 @@ states() { # the frontend's save states (qcommon/savestate.c)
    check "states: ...not in a film, which goes on as it does" film_ahead
    check "states: gone back a frame at a time" on 200 rewind 200
    check "states: ...no further than to where the level began" env RHITEST_LEAST=100 RHITEST_SAVES="$WORK/state.dir" "$WORK/host_state" "$CORE" "$WORK/fight/baseq2/pak0.pak" 300 rewind 400
+   for game in rogue xatrix zaero; do
+      mkdir -p "$WORK/fight/$game" && cp "$WORK/fight/baseq2/pak0.pak" "$WORK/fight/$game/"
+      in_pack() { env RHITEST_SAVES="$WORK/state.dir" "$@"; }
+      check "states: $game, played again from one" in_pack "$WORK/host_state" "$CORE" "$WORK/fight/$game/pak0.pak" 100 replay 60
+      check "states: $game, ...it has all that a frame changes" state_whole 100 $game
+      check "states: $game, ...and a frame is run ahead" in_pack "$WORK/host_state" "$CORE" "$WORK/fight/$game/pak0.pak" 100 ahead 2
+      check "states: $game, ...loaded by another run of the core" state_kept 200 $game
+   done
    check "states: loaded by another run of the core" state_kept 200
    check "states: ...in the second level, with the first behind it" state_kept 900
    check "states: ...the first is in it" [ -f "$WORK/state.b/baseq2/save/current/box.sav" ]

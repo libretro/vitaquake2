@@ -166,11 +166,11 @@ Additional input features:
 
 - The native Quake II save/load system is fully supported; savegames are
   written to the frontend's save directory per game.
-- Save states work in Quake II itself, and with them rewind and run-ahead. A
+- Save states work in Quake II and its mission packs, and with them rewind and run-ahead. A
   state is exact while its level is up; loaded later, on another level or after
   a restart, it brings the game back as a saved game does. There is none to
-  keep of a film, a deathmatch or a dead player. The mission packs, Heretic II
-  and Soldier of Fortune do not have them yet.
+  keep of a film, a deathmatch or a dead player. Capture the Flag, Heretic
+  II and Soldier of Fortune do not have them yet.
 
 
 ## Multiplayer

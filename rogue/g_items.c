@@ -3688,3 +3688,10 @@ SP_xatrix_item(edict_t *self)
 		}
 	}
 }
+
+/* What a frame changes (g_state.c) */
+void
+Items_VisitState(void (*visit)(void *, void *, int), void *ctx)
+{
+	visit(ctx, &quad_drop_timeout_hack, (int)sizeof(quad_drop_timeout_hack));
+}

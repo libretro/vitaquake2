@@ -3489,7 +3489,7 @@ bool retro_unserialize(const void *data_, size_t size)
 
 int Sys_GameHasStates (void)
 {
-   return boot_game_module == 0;
+   return boot_game_module <= 3;
 }
 
 const struct retro_vfs_interface_info *Sys_FileInterface (void)

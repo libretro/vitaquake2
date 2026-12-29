@@ -1913,3 +1913,10 @@ SP_monster_widow(edict_t *self)
 
 	walkmonster_start(self);
 }
+
+/* What a frame changes (g_state.c) */
+void
+Widow_VisitState(void (*visit)(void *, void *, int), void *ctx)
+{
+	visit(ctx, &shotsfired, (int)sizeof(shotsfired));
+}

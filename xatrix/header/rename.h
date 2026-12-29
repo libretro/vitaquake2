@@ -64,6 +64,7 @@
 #define ClientObituary xatrix_ClientObituary
 #define ClientThink xatrix_ClientThink
 #define ClientUserinfoChanged xatrix_ClientUserinfoChanged
+#define Client_VisitState xatrix_Client_VisitState
 #define ClipGibVelocity xatrix_ClipGibVelocity
 #define ClipVelocity xatrix_ClipVelocity
 #define Cmd_CycleWeap_f xatrix_Cmd_CycleWeap_f
@@ -117,6 +118,7 @@
 #define FindTarget xatrix_FindTarget
 #define FloatNoSwap xatrix_FloatNoSwap
 #define FloatSwap xatrix_FloatSwap
+#define Flyer_VisitState xatrix_Flyer_VisitState
 #define FoundTarget xatrix_FoundTarget
 #define G_CheckChaseStats xatrix_G_CheckChaseStats
 #define G_CopyString xatrix_G_CopyString
@@ -139,6 +141,7 @@
 #define G_TouchSolids xatrix_G_TouchSolids
 #define G_TouchTriggers xatrix_G_TouchTriggers
 #define G_UseTargets xatrix_G_UseTargets
+#define G_VisitState xatrix_G_VisitState
 #define GaldiatorMelee xatrix_GaldiatorMelee
 #define GetChaseTarget xatrix_GetChaseTarget
 #define GetFunctionByAddress xatrix_GetFunctionByAddress
@@ -167,6 +170,7 @@
 #define InventoryMessage xatrix_InventoryMessage
 #define IsFemale xatrix_IsFemale
 #define IsNeutral xatrix_IsNeutral
+#define Items_VisitState xatrix_Items_VisitState
 #define Jorg_CheckAttack xatrix_Jorg_CheckAttack
 #define KillBox xatrix_KillBox
 #define Killed xatrix_Killed
@@ -492,6 +496,7 @@
 #define VectorNormalize2 xatrix_VectorNormalize2
 #define VectorScale xatrix_VectorScale
 #define VelocityForDamage xatrix_VelocityForDamage
+#define View_VisitState xatrix_View_VisitState
 #define Weapon_BFG xatrix_Weapon_BFG
 #define Weapon_Blaster xatrix_Weapon_Blaster
 #define Weapon_Blaster_Fire xatrix_Weapon_Blaster_Fire
@@ -510,6 +515,7 @@
 #define Weapon_Shotgun xatrix_Weapon_Shotgun
 #define Weapon_SuperShotgun xatrix_Weapon_SuperShotgun
 #define Weapon_Trap xatrix_Weapon_Trap
+#define Weapon_VisitState xatrix_Weapon_VisitState
 #define WriteClient xatrix_WriteClient
 #define WriteEdict xatrix_WriteEdict
 #define WriteField1 xatrix_WriteField1

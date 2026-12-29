@@ -8,6 +8,8 @@
 #include "../header/local.h"
 #include "../monster/misc/player.h"
 
+static int death_anim; /* which of the three was last */
+
 edict_t *pm_passent;
 
 void ClientUserinfoChanged(edict_t *ent, char *userinfo);
@@ -757,9 +759,7 @@ player_die(edict_t *self, edict_t *inflictor, edict_t *attacker,
 		/* normal death */
 		if (!self->deadflag)
 		{
-			static int i;
-
-			i = (i + 1) % 3;
+			death_anim = (death_anim + 1) % 3;
 
 			/* start a death animation */
 			self->client->anim_priority = ANIM_DEATH;
@@ -771,7 +771,7 @@ player_die(edict_t *self, edict_t *inflictor, edict_t *attacker,
 			}
 			else
 			{
-				switch (i)
+				switch (death_anim)
 				{
 					case 0:
 						self->s.frame = FRAME_death101 - 1;
@@ -2517,4 +2517,11 @@ RemoveAttackingPainDaemons(edict_t *self)
 	{
 		self->client->tracker_pain_framenum = 0;
 	}
+}
+
+/* What a frame changes (g_state.c) */
+void
+Client_VisitState(void (*visit)(void *, void *, int), void *ctx)
+{
+	visit(ctx, &death_anim, (int)sizeof(death_anim));
 }

@@ -1,6 +1,8 @@
 #include "../header/local.h"
 #include "../monster/misc/player.h"
 
+static int death_anim; /* which of the three was last */
+
 void ClientUserinfoChanged (edict_t *ent, char *userinfo);
 
 void SP_misc_teleporter_dest (edict_t *ent);
@@ -573,9 +575,7 @@ void player_die (edict_t *self, edict_t *inflictor, edict_t *attacker, int damag
 	{	// normal death
 		if (!self->deadflag)
 		{
-			static int i;
-
-			i = (i+1)%3;
+			death_anim = (death_anim + 1) % 3;
 			// start a death animation
 			self->client->anim_priority = ANIM_DEATH;
 			if (self->client->ps.pmove.pm_flags & PMF_DUCKED)
@@ -583,7 +583,7 @@ void player_die (edict_t *self, edict_t *inflictor, edict_t *attacker, int damag
 				self->s.frame = FRAME_crdeath1-1;
 				self->client->anim_end = FRAME_crdeath5;
 			}
-			else switch (i)
+			else switch (death_anim)
 			{
 			case 0:
 				self->s.frame = FRAME_death101-1;
@@ -1750,3 +1750,9 @@ void ClientBeginServerFrame (edict_t *ent)
 	client->latched_buttons = 0;
 }
 
+/* What a frame changes (g_state.c) */
+void
+Client_VisitState(void (*visit)(void *, void *, int), void *ctx)
+{
+	visit(ctx, &death_anim, (int)sizeof(death_anim));
+}

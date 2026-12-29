@@ -1122,3 +1122,10 @@ SP_monster_kamikaze(edict_t *self)
 
 	flymonster_start(self);
 }
+
+/* What a frame changes (g_state.c) */
+void
+Flyer_VisitState(void (*visit)(void *, void *, int), void *ctx)
+{
+	visit(ctx, &nextmove, (int)sizeof(nextmove));
+}

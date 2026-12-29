@@ -3040,3 +3040,10 @@ SetItemNames(void)
 	power_shield_index = ITEM_INDEX(FindItem("Power Shield"));
 }
 
+/* What a frame changes (g_state.c) */
+void
+Items_VisitState(void (*visit)(void *, void *, int), void *ctx)
+{
+	visit(ctx, &quad_drop_timeout_hack, (int)sizeof(quad_drop_timeout_hack));
+	visit(ctx, &quad_fire_drop_timeout_hack, (int)sizeof(quad_fire_drop_timeout_hack));
+}

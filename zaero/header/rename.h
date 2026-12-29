@@ -65,6 +65,7 @@
 #define ClientObituary zaero_ClientObituary
 #define ClientThink zaero_ClientThink
 #define ClientUserinfoChanged zaero_ClientUserinfoChanged
+#define Client_VisitState zaero_Client_VisitState
 #define ClipGibVelocity zaero_ClipGibVelocity
 #define ClipVelocity zaero_ClipVelocity
 #define Cmd_Drop_f zaero_Cmd_Drop_f
@@ -133,6 +134,7 @@
 #define FireRocket zaero_FireRocket
 #define FloatNoSwap zaero_FloatNoSwap
 #define FloatSwap zaero_FloatSwap
+#define Flyer_VisitState zaero_Flyer_VisitState
 #define FoundTarget zaero_FoundTarget
 #define G_CopyString zaero_G_CopyString
 #define G_Find zaero_G_Find
@@ -153,6 +155,7 @@
 #define G_TouchSolids zaero_G_TouchSolids
 #define G_TouchTriggers zaero_G_TouchTriggers
 #define G_UseTargets zaero_G_UseTargets
+#define G_VisitState zaero_G_VisitState
 #define GaldiatorMelee zaero_GaldiatorMelee
 #define GetFunctionByAddress zaero_GetFunctionByAddress
 #define GetGameAPI zaero_GetGameAPI
@@ -180,6 +183,7 @@
 #define InitItems zaero_InitItems
 #define InitTrigger zaero_InitTrigger
 #define IsFemale zaero_IsFemale
+#define Items_VisitState zaero_Items_VisitState
 #define Jorg_CheckAttack zaero_Jorg_CheckAttack
 #define KillBox zaero_KillBox
 #define Killed zaero_Killed
@@ -522,6 +526,7 @@
 #define VectorNormalize2 zaero_VectorNormalize2
 #define VectorScale zaero_VectorScale
 #define VelocityForDamage zaero_VelocityForDamage
+#define View_VisitState zaero_View_VisitState
 #define Weapon_A2k zaero_Weapon_A2k
 #define Weapon_BFG zaero_Weapon_BFG
 #define Weapon_Blaster zaero_Weapon_Blaster
@@ -544,6 +549,7 @@
 #define Weapon_SniperRifle zaero_Weapon_SniperRifle
 #define Weapon_SonicCannon zaero_Weapon_SonicCannon
 #define Weapon_SuperShotgun zaero_Weapon_SuperShotgun
+#define Weapon_VisitState zaero_Weapon_VisitState
 #define WriteClient zaero_WriteClient
 #define WriteEdict zaero_WriteEdict
 #define WriteField1 zaero_WriteField1

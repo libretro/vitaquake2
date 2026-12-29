@@ -2255,3 +2255,12 @@ Weapon_Trap(edict_t *ent)
 		}
 	}
 }
+
+/* What a frame changes (g_state.c) */
+void
+Weapon_VisitState(void (*visit)(void *, void *, int), void *ctx)
+{
+	visit(ctx, &is_quad, (int)sizeof(is_quad));
+	visit(ctx, &is_quadfire, (int)sizeof(is_quadfire));
+	visit(ctx, &is_silenced, (int)sizeof(is_silenced));
+}
