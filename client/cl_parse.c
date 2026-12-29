@@ -22,6 +22,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include <libretro_file.h>
 
 #include "client.h"
+#include "../qcommon/savestate.h"
 #include "../game/soldier/sf_models.h"
 
 char *svc_strings[256] =
@@ -540,7 +541,8 @@ void CL_ParseConfigString (void)
 		CL_SetLightstyle (i - CS_LIGHTS);
 	else if (i == CS_CDTRACK)
 	{
-		if (cl.refresh_prepped)
+		/* (not for a frame that is taken back: the next that is not does) */
+		if (cl.refresh_prepped && !Com_Ahead ())
 			CDAudio_Play (atoi(cl.configstrings[CS_CDTRACK]), true);
 	}
 	else if (cl.sof && i > CS_GENERAL && i < CS_GENERAL+SF_MODELS)

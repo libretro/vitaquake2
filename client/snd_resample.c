@@ -12,6 +12,7 @@
 #define SK_STREAM
 #define SK_OUTPUT
 #include "snd_kernel.h"
+#include "../qcommon/savestate.h"
 
 /* Kaiser-windowed sinc, half of it: h(|d|) for d in 1/256ths of a source
  * sample, 16 zero crossings a side, beta 9, cut off at 0.9 of the source's
@@ -1037,4 +1038,9 @@ void S_AdpcmSamples (unsigned char *out, const unsigned char *in, int samples)
 		out[i*2] = (unsigned char)(value & 255);
 		out[i*2 + 1] = (unsigned char)((value >> 8) & 255);
 	}
+}
+
+void S_DitherVisitState (ss_visit_t visit, void *ctx)
+{
+	SS_VAR (dither_state);
 }

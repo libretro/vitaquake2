@@ -386,6 +386,50 @@ saved() { # saved DIR: a game was saved there, and loading it made it the curren
    [ -f "$1/rhitest/server.ssv" ] && cmp -s "$1/rhitest/server.ssv" "$1/current/server.ssv"
 }
 
+state_whole() { # state_whole FRAMES [GAME]: every variable that a frame changes is in a state, or is known not to be (state_ignore.txt)
+   env RHITEST_DUMP="$WORK/state" RHITEST_SAVES="$WORK/state.dir" "$WORK/host_state" "$CORE" "$WORK/fight/${2:-baseq2}/pak0.pak" "$1" replay 60 || return 1
+   python3 $T/state_diff.py "$CORE" "$WORK/state" $T/state_ignore.txt
+}
+
+state_kept() { # state_kept FRAMES [GAME]: a state is written, and loaded by another run of the core, which has none of its files
+   rm -rf "$WORK/state.a" "$WORK/state.b"; mkdir -p "$WORK/state.a" "$WORK/state.b"
+   RHITEST_SAVES="$WORK/state.a" "$WORK/host_state" "$CORE" "$WORK/fight/${2:-baseq2}/pak0.pak" "$1" save "$WORK/kept.state" || return 1
+   RHITEST_SAVES="$WORK/state.b" "$WORK/host_state" "$CORE" "$WORK/fight/${2:-baseq2}/pak0.pak" 30 load "$WORK/kept.state" || return 1
+   # (the player's own saved games are none of a state's business)
+   [ "$(ls "$WORK/state.b/${2:-baseq2}/save" | tr '\n' ' ')" = "current save0 " ]
+}
+
+film_ahead() { # film_ahead: a film's pictures and sound are the same with frames run ahead
+   for n in 0 1; do
+      RHITEST_IDLE=1 "$WORK/host_state" "$CORE" "$WORK/cin/baseq2/pak0.pak" 5 list $n > "$WORK/list.$n" || return 1
+      # (each picture once: the next is there a frame sooner)
+      awk '$1 == "shown" && $3 != last { print last = $3 }' "$WORK/list.$n" | head -12 | tail -8 > "$WORK/list.$n.u"
+   done
+   [ -s "$WORK/list.0.u" ] && cmp "$WORK/list.0.u" "$WORK/list.1.u"
+}
+
+states() { # the frontend's save states (qcommon/savestate.c)
+   cc -O1 -Wall -Ilibretro-common/include $T/host_state.c -o "$WORK/host_state" -ldl || { fails=$((fails + 1)); return; }
+   python3 $T/make_pak.py "$WORK/fight" fight && python3 $T/make_pak.py "$WORK/cin" cin || { fails=$((fails + 1)); return; }
+   mkdir -p "$WORK/state.dir"
+   on() { env RHITEST_SAVES="$WORK/state.dir" "$WORK/host_state" "$CORE" "$WORK/fight/baseq2/pak0.pak" "$@"; }
+   check "states: played again from one, all is the same" on 100 replay 60
+   check "states: ...in the next level too" on 700 replay 200
+   check "states: ...at 120 frames a second" env RHITEST_FPS=120 RHITEST_SAVES="$WORK/state.dir" "$WORK/host_state" "$CORE" "$WORK/fight/baseq2/pak0.pak" 300 replay 100
+   check "states: they have all that a frame changes" state_whole 100
+   check "states: ...later on as well" state_whole 700
+   check "states: ...with a menu open that was not up" env RHITEST_MENU=1 RHITEST_SAVES="$WORK/state.dir" "$WORK/host_state" "$CORE" "$WORK/fight/baseq2/pak0.pak" 210 replay 60
+   check "states: a frame run ahead is what comes" on 200 ahead 1
+   check "states: ...and four" on 700 ahead 4
+   check "states: ...not in a film, which goes on as it does" film_ahead
+   check "states: gone back a frame at a time" on 200 rewind 200
+   check "states: ...no further than to where the level began" env RHITEST_LEAST=100 RHITEST_SAVES="$WORK/state.dir" "$WORK/host_state" "$CORE" "$WORK/fight/baseq2/pak0.pak" 300 rewind 400
+   check "states: loaded by another run of the core" state_kept 200
+   check "states: ...in the second level, with the first behind it" state_kept 900
+   check "states: ...the first is in it" [ -f "$WORK/state.b/baseq2/save/current/box.sav" ]
+   check "states: damaged ones do no harm" on 300 damage
+}
+
 games() { # games NAME HOST...: every game module in the core starts, saves and loads
    on=$1; shift
    for game in $GAMES; do
@@ -1382,6 +1426,7 @@ sys.exit(not (well > 110 and hurt < well - 10))" "$WORK/alarm.rgba" "$WORK/calm.
    check "core: the autosave of a level come back to is that level ten seconds on, as it was" hub_load soft_in hubload
    check "core: a saved game of a build of another word size is refused" other_arch soft_in
    check "core: damaged saved games are refused, the whole one loaded" damaged_saves soft_in
+   states
    # (a save with no seal is given to the game as it is: what the game
    # then does with a damaged level - a laser's beam that never moves on -
    # must still end)

@@ -31,6 +31,7 @@ static edict_t *current_player;
 static gclient_t *current_client;
 
 static vec3_t forward, right, up;
+static int pain_anim; /* which of the three was last */
 float xyspeed;
 
 float bobmove;
@@ -110,8 +111,6 @@ P_DamageFeedback(edict_t *player)
 	/* start a pain animation if still in the player model */
 	if ((client->anim_priority < ANIM_PAIN) && (player->s.modelindex == 255))
 	{
-		static int i;
-
 		client->anim_priority = ANIM_PAIN;
 
 		if (client->ps.pmove.pm_flags & PMF_DUCKED)
@@ -121,9 +120,9 @@ P_DamageFeedback(edict_t *player)
 		}
 		else
 		{
-			i = (i + 1) % 3;
+			pain_anim = (pain_anim + 1) % 3;
 
-			switch (i)
+			switch (pain_anim)
 			{
 				case 0:
 					player->s.frame = FRAME_pain101 - 1;
@@ -1406,4 +1405,16 @@ ClientEndServerFrame(edict_t *ent)
 	{
 		SF_View(ent);
 	}
+}
+
+/* What a frame changes (g_state.c) */
+void
+View_VisitState(void (*visit)(void *, void *, int), void *ctx)
+{
+	visit(ctx, &current_player, (int)sizeof(current_player));
+	visit(ctx, &current_client, (int)sizeof(current_client));
+	visit(ctx, &forward, (int)sizeof(forward));
+	visit(ctx, &right, (int)sizeof(right));
+	visit(ctx, &up, (int)sizeof(up));
+	visit(ctx, &pain_anim, (int)sizeof(pain_anim));
 }

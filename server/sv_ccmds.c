@@ -390,7 +390,7 @@ static unsigned SV_SaveFileSum (RFILE *f, int length)
 	return sum;
 }
 
-static void SV_SealSaveFile (char *name)
+void SV_SealSaveFile (char *name)
 {
 	RFILE		*f;
 	unsigned	sum;

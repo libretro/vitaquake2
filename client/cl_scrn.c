@@ -33,6 +33,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
   */
 
 #include "client.h"
+#include "../qcommon/savestate.h"
 
 float		scr_con_current;	// aproaches scr_conlines at scr_conspeed
 float		scr_conlines;		// 0.0 to 1.0 lines of console to display
@@ -1448,6 +1449,8 @@ text to the screen.
  * a game in play is then not drawn. What is not play - a console, a menu,
  * a level's loading - is drawn all the same. */
 qboolean scr_skip_frame;
+/* (...because the frontend runs ahead of it: V_PassView) */
+qboolean scr_pass_frame;
 qboolean scr_frame_drawn;
 
 void SCR_UpdateScreen (void)
@@ -1488,7 +1491,15 @@ void SCR_UpdateScreen (void)
 
 	if (scr_skip_frame && cls.state == ca_active && cl.refresh_prepped
 			&& cls.key_dest == key_game)
+	{
+		if (scr_pass_frame)
+		{
+			SCR_CalcVrect ();
+			V_PassView ();
+			scr_centertime_off -= cls.frametime;
+		}
 		return;
+	}
 	scr_frame_drawn = true;
 
 	/*
@@ -1619,4 +1630,16 @@ void SCR_Forget (void)
 	crosshair_pic[0] = 0;
 	memset (&scr_dirty, 0, sizeof(scr_dirty));
 	memset (scr_old_dirty, 0, sizeof(scr_old_dirty));
+}
+
+void SCR_VisitState (ss_visit_t visit, void *ctx)
+{
+	SS_VAR (scr_con_current);
+	SS_VAR (scr_conlines);
+	SS_VAR (scr_draw_loading);
+	SS_VAR (scr_centerstring);
+	SS_VAR (scr_centertime_start);
+	SS_VAR (scr_centertime_off);
+	SS_VAR (scr_center_lines);
+	SS_VAR (scr_erase_center);
 }

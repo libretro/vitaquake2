@@ -1015,6 +1015,17 @@ def box_map(mode=''):
                          b'{\n"classname" "misc_remote_camera"\n"origin" "100 100 40"\n"targetname" "cam"\n"target" "tome"\n"spawnflags" "2"\n}\n'
                          b'{\n"classname" "character_tome"\n"origin" "0 60 0"\n"targetname" "tome"\n}\n\0')
         assert shot or b'obj_lever3' in entities
+    if mode == 'fight':
+        # (some of everybody who fights, for a state of the game to have
+        # what each is in the middle of)
+        entities = entities.replace(b'"origin" "-64 -100 -30"', b'"origin" "-120 -100 40"')
+        entities = entities[:-1] + b''.join(
+            b'{\n"classname" "monster_%s"\n"origin" "%d %d %d"\n"angle" "180"\n}\n' % (name, x, y, z)
+            for name, x, y, z in ((b'soldier', 90, 90, -36), (b'infantry', 90, 30, -36), (b'flyer', 40, -90, 20), (b'berserk', 40, 90, -36),
+                                  (b'gunner', 90, -90, -36), (b'soldier_ss', -20, 90, -36), (b'floater', -20, -90, 20),
+                                  # (...and of a mission pack's own, which the others do not know)
+                                  (b'stalker', 20, 0, -30), (b'medic_commander', -80, 90, -36), (b'gekk', 20, 0, -30), (b'gladb', -80, 90, -36),
+                                  (b'hound', 20, 0, -30), (b'sentien', -80, 90, -30))) + b'\0'
     if mode in ('door', 'walk', 'hubload'):
         # (the panel's colours are looked for as they are: nothing burns
         # the player, so nothing tints the view)
@@ -1350,7 +1361,11 @@ def main():
         files['video/rhitest.cin'] = cin(8)
     elif mode in ('cincut', 'cinheader'):
         files['video/rhitest.cin'] = cin_bad(mode[3:])
+    if mode == 'fight':
+        files['maps/box2.bsp'] = files['maps/box.bsp']
     start = {'console': b'toggleconsole',
+             # (the player does not die of it; tools/rhitest/host_state.c)
+             'fight': b'set cheats 1;map box;w10;god;give all;w1000;w100;gamemap box2',
              # (a film, and the room after it)
              'cin': b'map rhitest.cin+box',
              # (a game across the link bus, tools/rhitest/host_link.c: one

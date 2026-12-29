@@ -20,6 +20,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 // cl_fx.c -- entity effects parsing and management
 
 #include "client.h"
+#include "../qcommon/savestate.h"
 
 void CL_LogoutEffect (vec3_t org, int type);
 void CL_ItemRespawnParticles (vec3_t org);
@@ -2305,4 +2306,15 @@ void CL_ClearEffects (void)
 	CL_ClearParticles ();
 	CL_ClearDlights ();
 	CL_ClearLightStyles ();
+}
+
+void CL_FxVisitState (ss_visit_t visit, void *ctx)
+{
+	SS_VAR (avelocities);
+	SS_VAR (cl_lightstyle);
+	SS_VAR (lastofs);
+	SS_VAR (cl_dlights);
+	SS_VAR (particles);
+	SS_VAR (active_particles);
+	SS_VAR (free_particles);
 }

@@ -20,6 +20,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 // world.c -- world query functions
 
 #include "server.h"
+#include "../qcommon/savestate.h"
 
 /*
 ===============================================================================
@@ -649,3 +650,7 @@ trace_t SV_Trace (vec3_t start, vec3_t mins, vec3_t maxs, vec3_t end, edict_t *p
 	return clip.trace;
 }
 
+void SV_VisitWorld (ss_visit_t visit, void *ctx)
+{
+	SS_VAR (sv_areanodes);
+}

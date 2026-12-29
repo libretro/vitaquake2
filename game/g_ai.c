@@ -33,6 +33,10 @@ qboolean enemy_infront;
 int enemy_range;
 float enemy_yaw;
 
+/* Where one who runs goes for a frame. (Only its place is looked at: one of
+ * the level's for each who runs, in every frame, and there are soon none) */
+static edict_t tempgoal;
+
 qboolean FindTarget(edict_t *self);
 qboolean ai_checkattack(edict_t *self);
 
@@ -1114,9 +1118,6 @@ void
 ai_run(edict_t *self, float dist)
 {
 	vec3_t v;
-	/* (only its place is looked at: one of the level's for each who runs,
-	 * in every frame, and there are soon none) */
-	static edict_t tempgoal;
 	edict_t *save;
 	qboolean new;
 	edict_t *marker;
@@ -1312,4 +1313,15 @@ ai_run(edict_t *self, float dist)
 	M_MoveToGoal(self, dist);
 
 	self->goalentity = save;
+}
+
+/* What a frame changes (g_state.c) */
+void
+AI_VisitState(void (*visit)(void *, void *, int), void *ctx)
+{
+	visit(ctx, &tempgoal, (int)sizeof(tempgoal));
+	visit(ctx, &enemy_vis, (int)sizeof(enemy_vis));
+	visit(ctx, &enemy_infront, (int)sizeof(enemy_infront));
+	visit(ctx, &enemy_range, (int)sizeof(enemy_range));
+	visit(ctx, &enemy_yaw, (int)sizeof(enemy_yaw));
 }

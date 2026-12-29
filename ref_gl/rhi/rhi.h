@@ -254,6 +254,9 @@ uint32_t *rhi_texture_lend(size_t texels);
  * that follow belong to (0: none, or one that keeps no place) */
 void rhi_view(const float *modelview, bool world);
 void rhi_entity(int key);
+/* The next picture does not follow the one before: another state of the game
+ * is loaded, and the upscaler keeps nothing of what it had */
+void rhi_view_jumps(void);
 
 /* --- what lies on the GPU (ref_gl/gl_gpu.c) ---
  * Each says whether it can: what cannot be drawn so is drawn from the

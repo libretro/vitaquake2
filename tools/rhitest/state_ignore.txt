@@ -1,0 +1,44 @@
+# Variables of the core that a save state does not put back (state_diff.py),
+# and why. One that is not here and differs is missing from a state.
+#
+# counted, for the console to show
+bitcounts      the protocol's bits
+c_brush_traces
+c_pointcontents
+c_traces
+c_yes          a monster's step looked at the quick way, and not
+c_no
+current        the debugging graph's
+values
+#
+# numbers that only go up: what was marked with one is not marked with the next
+checkcount     cmodel.c, in map_brushes and the leafs
+map_brushes
+floodvalid     the areas' (CM_StateLoaded marks them anew)
+map_areas
+cacheoffset
+r_framecount   the renderer's own
+r_refsoft_dlightframecount
+r_skyframe
+r_visframecount
+upscaler_reset  (a state was loaded)
+#
+# the states' own
+ss_frames
+ss_world
+ss_worlds
+last
+last_asked
+last_good
+last_len
+last_made
+last_room
+last_row
+mem
+buffer         a file on its way, and the saved game's sum
+#
+# written before they are read, each time
+com_token
+bigbuffer
+pushed
+pushed_p

@@ -81,6 +81,7 @@ extern	s_voice_t	s_voices[S_MAX_VOICES];
 extern	playsound_t	s_pendingplays;
 /* The mixer's clock: frames mixed so far */
 extern	unsigned	s_time;
+extern	qboolean	s_streams_held;
 /* The output's rate. Set by the platform layer before S_Init. */
 extern	int			s_rate;
 extern	int			audio_sample_rate;

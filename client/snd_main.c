@@ -9,6 +9,7 @@
  * of the License, or (at your option) any later version.
  */
 #include "client.h"
+#include "../qcommon/savestate.h"
 #include "snd_loc.h"
 #include "snd_kernel.h"
 #include "../qcommon/soundsets.h"
@@ -878,4 +879,17 @@ static void S_SoundList (void)
 			Com_Printf ("  not loaded  : %s\n", sfx->name);
 	}
 	Com_Printf ("Total resident: %i\n", total);
+}
+
+/* Which sounds there are is a level's, not a frame's */
+void S_VisitState (ss_visit_t visit, void *ctx)
+{
+	SS_VAR (s_voices);
+	SS_VAR (s_time);
+	SS_VAR (listener_origin);
+	SS_VAR (listener_right);
+	SS_VAR (s_playsounds);
+	SS_VAR (s_freeplays);
+	SS_VAR (s_pendingplays);
+	SS_VAR (s_beginofs);
 }

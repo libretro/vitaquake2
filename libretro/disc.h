@@ -23,6 +23,9 @@ bool Disc_Mount(const char *path, const struct retro_vfs_interface_info *fronten
 /* After the last of its files was closed */
 void Disc_Unmount(void);
 
+/* The file functions while an image is mounted, NULL when none is */
+const struct retro_vfs_interface_info *Disc_Interface(void);
+
 /* The pack the game that was found is known by: "disc:/base/pak0.pak" */
 const char *Disc_Pack(void);
 

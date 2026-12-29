@@ -20,6 +20,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 // cl_ents.c -- entity parsing and management
 
 #include "client.h"
+#include "../qcommon/savestate.h"
 #include "../game/heretic2/h2_fx.h"
 #include "../game/soldier/sf_models.h"
 
@@ -1625,4 +1626,11 @@ void CL_GetEntitySoundOrigin (int ent, vec3_t org)
 	VectorCopy (old->lerp_origin, org);
 
 	// FIXME: bmodel issues...
+}
+
+/* (all else here is made anew each frame) */
+void CL_EntsVisitState (ss_visit_t visit, void *ctx)
+{
+	SS_VAR (cl_player_origin);
+	SS_VAR (cl_held);
 }

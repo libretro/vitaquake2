@@ -20,6 +20,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 // cl_tent.c -- client side temporary entities
 
 #include "client.h"
+#include "../qcommon/savestate.h"
 #include "../game/soldier/sf_effects.h"
 
 typedef enum
@@ -1766,4 +1767,13 @@ void CL_AddTEnts (void)
 		CL_AddChunks ();
 	// PMM - set up sustain
 	CL_ProcessSustain();
+}
+
+void CL_TentVisitState (ss_visit_t visit, void *ctx)
+{
+	SS_VAR (cl_explosions);
+	SS_VAR (cl_beams);
+	SS_VAR (cl_playerbeams);
+	SS_VAR (cl_lasers);
+	SS_VAR (cl_sustains);
 }

@@ -180,6 +180,36 @@ void SV_CreateBaseline (void)
 
 extern char g_save_dir[1024];
 
+/* (for a save state, which has them all in it) The levels save/current holds
+ * by right: the name of the @i-th, 0 after the last. After a load that is any
+ * that is there */
+int SV_SessionLevel (int i, char *name, int size)
+{
+	char	*savedir = g_save_dir[0] ? g_save_dir : FS_Gamedir ();
+	char	*found = NULL;
+
+	if (!sv_current_from_load)
+	{
+		if (i >= sv_session_level_count)
+			return 0;
+		Q_strlcpy (name, sv_session_levels[i], size);
+		return 1;
+	}
+	if (!i)
+		found = Sys_FindFirst (va ("%s/save/current/*.sav", savedir), 0, 0);
+	else
+		found = Sys_FindNext (0, 0);
+	if (!found)
+	{
+		Sys_FindClose ();
+		return 0;
+	}
+	Q_strlcpy (name, COM_SkipPath (found), size);
+	if (strrchr (name, '.'))
+		*strrchr (name, '.') = 0;
+	return 1;
+}
+
 /*
 =================
 SV_CheckForSavegame

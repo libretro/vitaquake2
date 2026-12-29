@@ -22,6 +22,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include <libretro_file.h>
 
 #include "qcommon.h"
+#include "savestate.h"
 #include "qcheck.h"
 
 typedef struct
@@ -1931,4 +1932,17 @@ void CM_Shutdown (void)
 	memset (map_areas, 0, sizeof(map_areas));
 	memset (portalopen, 0, sizeof(portalopen));
 	map_noareas = NULL;
+}
+
+void CM_VisitState (ss_visit_t visit, void *ctx)
+{
+	SS_VAR (portalopen);
+}
+
+/* What is open is known from the portals (the numbers the areas are marked
+ * with only go up) */
+void CM_StateLoaded (void)
+{
+	if (numareas > 0)
+		FloodAreaConnections ();
 }

@@ -1384,6 +1384,11 @@ void rhi_frame_begin(unsigned width, unsigned height, float ms)
    }
 }
 
+void rhi_view_jumps(void)
+{
+   upscaler_reset = true;
+}
+
 bool rhi_frame_ready(void)
 {
    if (!backend || frame_open || !backend->frame_ready)

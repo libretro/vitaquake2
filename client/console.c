@@ -22,6 +22,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include <libretro_file.h>
 
 #include "client.h"
+#include "../qcommon/savestate.h"
 
 console_t	con;
 
@@ -686,4 +687,8 @@ void Con_DrawConsole (float frac)
 	Con_DrawInput ();
 }
 
-
+/* (what is said in a frame that is taken back is not said twice) */
+void Con_VisitState (ss_visit_t visit, void *ctx)
+{
+	SS_VAR (con);
+}

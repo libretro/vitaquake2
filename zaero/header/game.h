@@ -217,6 +217,11 @@ typedef struct
 	int			edict_size;
 	int			num_edicts;		// current number, <= max_edicts
 	int			max_edicts;
+
+	/* Hands what a frame changes of the module's own to visit, piece by piece
+	   and always the same (qcommon/savestate.h). NULL: the module has no save
+	   states */
+	void (*VisitState)(void (*visit)(void *ctx, void *ptr, int len), void *ctx);
 } game_export_t;
 
 game_export_t *GetGameApi (game_import_t *import);

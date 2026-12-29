@@ -554,6 +554,7 @@ extern	struct model_s	*gun_model;
 
 void V_Init (void);
 void V_RenderView( float stereo_separation );
+void V_PassView (void);
 void V_AddEntity (entity_t *ent);
 scenequad_t *V_AddQuad (void);
 void V_AddParticle (vec3_t org, int color, float alpha);

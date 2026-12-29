@@ -22,6 +22,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 
 #include <ctype.h>
 #include "client.h"
+#include "../qcommon/savestate.h"
 
 /*
 
@@ -983,4 +984,13 @@ void Key_Shutdown (void)
 	memset (key_repeats, 0, sizeof(key_repeats));
 	key_waiting = 0;
 	anykeydown = 0;
+}
+
+/* (what is typed into the console is not a level's) */
+void Key_VisitState (ss_visit_t visit, void *ctx)
+{
+	SS_VAR (keydown);
+	SS_VAR (key_repeats);
+	SS_VAR (anykeydown);
+	SS_VAR (shift_down);
 }

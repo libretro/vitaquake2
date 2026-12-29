@@ -471,8 +471,8 @@ message.
   the joiner in it, takes a
   console away, takes
   away a third that was not in the game so the two that are move on the
-  bus, and puts garbage on the bus. The core has no save states, so the link
-  driver keeps none.
+  bus, and puts garbage on the bus. There are no save states while another
+  console is on the bus.
 
 ## A file is checked before it is believed
 
@@ -620,6 +620,39 @@ the nearest of the places noted as it was loaded. What is written to `disc:`
 goes to the save directory. The RAR and 7z readers are libretro-common's and
 stay as they are: volumes are joined in `disc.c`. `sh tools/disctest/run.sh`
 must pass.
+
+## Save states
+
+`qcommon/savestate.c`. A state is an image: what a frame changes, as it is in
+memory, pointers and all. It is good while the level it is of is up, for the
+run of the core that saved it (`SS_World`), and it is exact: run-ahead and
+rewind live by it. One the player keeps (`SS_KEEP`) has the game's own saved
+game behind the image (`server/sv_state.c`), which is loaded where the image is
+good for nothing. It goes through `save/current`, as any saved game does, and
+never touches the player's own.
+
+A variable that a frame changes is handed over by the subsystem it is of
+(`..._VisitState`, for the game module `G_VisitState` in `game/g_state.c`).
+Forget one and what is run again is not what it was: `run.sh` compares all of
+the core's memory after a second go with what it was after the first, and names
+what differs. What need not be put back goes into
+`tools/rhitest/state_ignore.txt` with the reason. A game module's memory
+(`gi.TagMalloc`) is in the image by itself. A counter that marks things as seen
+stays out, so that it only goes up.
+
+What moves something that a state points to - a level that loads, the
+renderer that starts anew - calls `SS_NewWorld`, or an old state would be put
+over it.
+
+A frame that is run ahead is taken back (`Com_Ahead`): it loads, opens, writes
+and ends nothing. The command buffer keeps such a command for the next frame
+that stays (`Cmd_FitsAhead`), and a film, a menu and a level that starts are
+only shown again, not run (`Com_AheadShows`). Music and a film's sound move on
+in the frame that is heard alone.
+
+Quake II itself has states. The mission packs, Capture the Flag, Heretic II and
+Soldier of Fortune do not yet (`Sys_GameHasStates`): their modules have to hand
+over what is theirs first.
 
 ## Heretic II's files
 

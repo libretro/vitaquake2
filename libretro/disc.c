@@ -2229,6 +2229,11 @@ static void Disc_Inner(const struct retro_vfs_interface_info *frontend)
 }
 
 /* In front of the frontend's files, or away from there */
+const struct retro_vfs_interface_info *Disc_Interface(void)
+{
+	return mounted ? &outer_info : NULL;
+}
+
 static void Disc_Install(const struct retro_vfs_interface_info *info)
 {
 	filestream_vfs_init(info);

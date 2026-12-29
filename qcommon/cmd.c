@@ -66,6 +66,8 @@ void Cmd_Wait_f (void)
 =============================================================================
 */
 
+#include "savestate.h"
+
 sizebuf_t	cmd_text;
 byte		cmd_text_buf[32768 * 4];
 
@@ -176,6 +178,15 @@ void Cbuf_ExecuteText (int exec_when, char *text)
 	}
 }
 
+/* (the text there is to run is savestate.c's) */
+void Cbuf_VisitState (ss_visit_t visit, void *ctx)
+{
+	SS_VAR (cmd_held);
+	SS_VAR (cmd_wait);
+}
+
+static qboolean Cmd_FitsAhead (char *line);
+
 /*
 ============
 Cbuf_Execute
@@ -218,6 +229,14 @@ void Cbuf_Execute (void)
 			line[len] = 0;
 		}
 		
+		/* (nothing is loaded or ended in a frame that is run ahead: it stays
+		 * for the next that is kept) */
+		if (Com_Ahead () && !Cmd_FitsAhead (line))
+		{
+			Com_AheadHold ();
+			break;
+		}
+
 // delete the text from the command buffer and move remaining commands down
 // this is necessary because commands (exec, alias) can insert data at the
 // beginning of the text buffer
@@ -838,6 +857,38 @@ char *Cmd_CompleteCommand (char *partial)
 	return NULL;
 }
 
+
+/*
+============
+Cmd_FitsAhead
+
+Whether a line can be run in a frame that is taken back: what is a key's
+(+attack), a variable or an alias, and what is sent to the server. The
+engine's own commands load, write and open things.
+============
+*/
+static qboolean Cmd_FitsAhead (char *line)
+{
+	static const char *const	fit[] = { "cmd", "wait", "impulse", "centerview", "echo", "set" };
+	cmd_function_t	*cmd;
+	char	name[64];
+	int		i;
+
+	while (*line && *line <= ' ')
+		line++;
+	if (*line == '+' || *line == '-')
+		return true;
+	for (i=0 ; i<(int)sizeof(name)-1 && line[i] > ' ' ; i++)
+		name[i] = line[i];
+	name[i] = 0;
+	for (i=0 ; i<(int)(sizeof(fit)/sizeof(fit[0])) ; i++)
+		if (!Q_strcasecmp (name, (char *)fit[i]))
+			return true;
+	for (cmd=cmd_functions ; cmd ; cmd=cmd->next)
+		if (!Q_strcasecmp (name, cmd->name))
+			return !cmd->function;
+	return true;
+}
 
 /*
 ============

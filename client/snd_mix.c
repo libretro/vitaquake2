@@ -9,10 +9,15 @@
  * of the License, or (at your option) any later version.
  */
 #include "client.h"
+#include "../qcommon/savestate.h"
 #include "cdaudio.h"
 #include "snd_loc.h"
 #define SK_MIXER
 #include "snd_kernel.h"
+
+/* (a frame nobody hears of those that are run ahead: the streams, which no
+ * state takes back, stay where they are for the one that is heard) */
+qboolean		s_streams_held;
 
 static int		s_acc[S_MAX_FRAMES * 2];
 
@@ -171,6 +176,9 @@ static int gain_of (const cvar_t *volume)
 static void S_MixStreams (int frames)
 {
 	int		n;
+
+	if (s_streams_held)
+		return;
 
 	if (s_raw_stream.buf)
 	{
@@ -358,7 +366,8 @@ void S_Render (void *out, int frames, qboolean as_float)
 
 	S_DeclickTake (frames, &letdown);
 	S_MixStreams (frames);
-	S_PaintSets (s_acc, frames, gain_of (s_music_volume));
+	if (!s_streams_held)
+		S_PaintSets (s_acc, frames, gain_of (s_music_volume));
 
 	/* The voices' samples are asked for before the first is mixed (see
 	 * SK_FETCH) */
@@ -383,4 +392,13 @@ void S_Render (void *out, int frames, qboolean as_float)
 		S_Output16 ((short *)out, s_acc, frames, s_master, master);
 	s_master = master;
 	s_time += (unsigned)frames;
+}
+
+/* (the streams go on: a film's and the music) */
+void S_MixVisitState (ss_visit_t visit, void *ctx)
+{
+	SS_VAR (s_declick);
+	SS_VAR (s_declick_left);
+	SS_VAR (s_master);
+	SS_VAR (s_limit);
 }

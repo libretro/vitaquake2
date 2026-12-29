@@ -20,6 +20,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 // cl.input.c  -- builds an intended movement command to send to the server
 
 #include "client.h"
+#include "../qcommon/savestate.h"
 
 cvar_t	*cl_nodelta;
 extern cvar_t *gl_xflip;
@@ -595,4 +596,26 @@ void CL_SendCmd (void)
 	Netchan_Transmit (&cls.netchan, buf.cursize, buf.data);	
 }
 
-
+void CL_InputVisitState (ss_visit_t visit, void *ctx)
+{
+	SS_VAR (in_klook);
+	SS_VAR (in_left);
+	SS_VAR (in_right);
+	SS_VAR (in_forward);
+	SS_VAR (in_back);
+	SS_VAR (in_lookup);
+	SS_VAR (in_lookdown);
+	SS_VAR (in_moveleft);
+	SS_VAR (in_moveright);
+	SS_VAR (in_strafe);
+	SS_VAR (in_speed);
+	SS_VAR (in_use);
+	SS_VAR (in_attack);
+	SS_VAR (in_altattack);
+	SS_VAR (in_up);
+	SS_VAR (in_down);
+	SS_VAR (in_impulse);
+	SS_VAR (frame_msec);
+	SS_VAR (old_sys_frame_time);
+	SS_VAR (cl_cmd_held);
+}

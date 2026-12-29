@@ -77,6 +77,7 @@ CLIENT = \
 	$(CORE_DIR)/client/cl_pred.c \
 	$(CORE_DIR)/client/cl_scrn.c \
 	$(CORE_DIR)/client/cl_tent.c \
+	$(CORE_DIR)/client/cl_state.c \
 	$(CORE_DIR)/client/cl_view.c \
 	$(CORE_DIR)/client/menu.c \
 	$(CORE_DIR)/client/console.c \
@@ -104,10 +105,12 @@ QCOMMON = \
 	$(CORE_DIR)/qcommon/files.c \
 	$(CORE_DIR)/qcommon/md4.c \
 	$(CORE_DIR)/qcommon/net_chan.c \
+	$(CORE_DIR)/qcommon/savestate.c \
 	$(CORE_DIR)/qcommon/pmove.c
 
 SERVER = \
 	$(CORE_DIR)/server/sv_ccmds.c \
+	$(CORE_DIR)/server/sv_state.c \
 	$(CORE_DIR)/server/sv_ents.c \
 	$(CORE_DIR)/server/sv_game.c \
 	$(CORE_DIR)/server/sv_init.c \

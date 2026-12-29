@@ -88,3 +88,13 @@ randk_seed(void)
 		randk();
 	}
 }
+
+/* What a frame changes (g_state.c) */
+void
+Rand_VisitState(void (*visit)(void *, void *, int), void *ctx)
+{
+	visit(ctx, &kiss_x, (int)sizeof(kiss_x));
+	visit(ctx, &kiss_c, (int)sizeof(kiss_c));
+	visit(ctx, &kiss_y, (int)sizeof(kiss_y));
+	visit(ctx, &kiss_z, (int)sizeof(kiss_z));
+}

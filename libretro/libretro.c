@@ -31,6 +31,8 @@
 #include "../client/client.h"
 #include "../client/qmenu.h"
 #include "../client/cdaudio.h"
+#include "../client/snd_loc.h"
+#include "../qcommon/savestate.h"
 #include "disc.h"
 #include "libretro_link.h"
 
@@ -226,6 +228,15 @@ static enum sw_fb_state sw_fb_status = SW_FB_UNKNOWN;
 static void audio_callback(void);
 static unsigned audio_frames_carry;
 static unsigned frame_ms_carry;
+
+static unsigned ahead_frames;   /* the frontend runs ahead, as of so many ago */
+static bool     options_again;  /* the options are to be read as if changed */
+
+static void RETRO_CALLCONV state_release(const void *data, size_t size)
+{
+   (void)data;
+   (void)size;
+}
 
 static unsigned quake_input_device = RETRO_DEVICE_JOYPAD;
 
@@ -1683,13 +1694,16 @@ static int kb_key_now(unsigned id)
    return kb_quake_key(id);
 }
 
+/* (per frontend key: the engine's key it went down as, and when it
+ * next comes again) */
+static unsigned char kb_sent[RETROK_LAST];
+static int           kb_again[RETROK_LAST];
+static unsigned char kb_buttons[5];
+/* (what the mouse moved in the frame before) */
+static int           mx_prev, my_prev;
+
 static void kb_send_keys(void)
 {
-   /* (per frontend key: the engine's key it went down as, and when it
-    * next comes again) */
-   static unsigned char sent[RETROK_LAST];
-   static int           again[RETROK_LAST];
-   static unsigned char buttons[5];
    static const struct { unsigned id; int key; } mouse[5] = {
       { RETRO_DEVICE_ID_MOUSE_LEFT,     K_MOUSE1 },
       { RETRO_DEVICE_ID_MOUSE_RIGHT,    K_MOUSE2 },
@@ -1706,33 +1720,33 @@ static void kb_send_keys(void)
 
       if (id >= RETROK_LAST)
          continue;
-      if (down && !sent[id])
+      if (down && !kb_sent[id])
       {
          const int key = kb_key_now(id);
          if (!key)
             continue;
-         sent[id]  = (unsigned char)key;
-         again[id] = curtime + KB_REPEAT_DELAY;
+         kb_sent[id]  = (unsigned char)key;
+         kb_again[id] = curtime + KB_REPEAT_DELAY;
          Key_Event(key, true, curtime);
       }
-      else if (!down && sent[id])
+      else if (!down && kb_sent[id])
       {
-         Key_Event(sent[id], false, curtime);
-         sent[id] = 0;
+         Key_Event(kb_sent[id], false, curtime);
+         kb_sent[id] = 0;
       }
-      else if (down && cls.key_dest != key_game && curtime - again[id] >= 0)
+      else if (down && cls.key_dest != key_game && curtime - kb_again[id] >= 0)
       {
-         again[id] = curtime + KB_REPEAT_RATE;
-         Key_Event(sent[id], true, curtime);
+         kb_again[id] = curtime + KB_REPEAT_RATE;
+         Key_Event(kb_sent[id], true, curtime);
       }
    }
 
    for (i = 0; i < 5; i++)
    {
       const bool down = input_cb(0, RETRO_DEVICE_MOUSE, 0, mouse[i].id) != 0;
-      if (down != (buttons[i] != 0))
+      if (down != (kb_buttons[i] != 0))
       {
-         buttons[i] = down;
+         kb_buttons[i] = down;
          Key_Event(mouse[i].key, down, curtime);
       }
    }
@@ -2665,6 +2679,16 @@ void retro_init(void)
    if (environ_cb(RETRO_ENVIRONMENT_GET_INPUT_BITMASKS, NULL))
       libretro_supports_bitmasks = true;
 
+   /* (a frontend that knows of these says which states are never loaded by
+    * another run of the core: nothing is held for one, and there is nothing
+    * to let go) */
+   {
+      struct retro_savestate_lifetime lifetime;
+      lifetime.version = RETRO_SAVESTATE_LIFETIME_VERSION;
+      lifetime.release = state_release;
+      environ_cb(RETRO_ENVIRONMENT_SET_SAVESTATE_LIFETIME, &lifetime);
+   }
+
    /* Build keyboard key hash map */
    for (i = 0; i < INPUT_KB_KEYS_LEN; i++)
       RHMAP_SET_STR(input_kb_keys_hash_map, input_kb_keys[i].id_str, &input_kb_keys[i]);
@@ -2712,6 +2736,8 @@ void retro_deinit(void)
    /* Reset the deterministic frame clock so the next load starts curtime from
     * zero instead of carrying the previous session's elapsed time. */
    curtime = 0;
+   ahead_frames       = 0;
+   options_again      = false;
    frame_ms_carry     = 0;
    audio_frames_carry = 0;
 
@@ -3088,6 +3114,7 @@ static void sw_acquire_framebuffer(void)
 }
 
 extern qboolean scr_skip_frame;
+extern qboolean scr_pass_frame;
 extern qboolean scr_frame_drawn;
 
 static void retro_run_video(void)
@@ -3198,6 +3225,7 @@ void retro_run(void)
 {
    bool updated = false;
    int av_enable = 0;
+   bool av_known;
    /* (the game has quit, or ended on an error: the frontend has been asked
     * to shut the core down, and until it does nothing more of it is run) */
    if (shutdown_core)
@@ -3208,8 +3236,8 @@ void retro_run(void)
    }
    /* a frame the frontend will not show (fast-forward's frame skip, run-ahead's
     * frames before the last) is run and not drawn */
-   scr_skip_frame = libretro_can_dupe
-      && environ_cb(RETRO_ENVIRONMENT_GET_AUDIO_VIDEO_ENABLE, &av_enable)
+   av_known       = environ_cb(RETRO_ENVIRONMENT_GET_AUDIO_VIDEO_ENABLE, &av_enable);
+   scr_skip_frame = libretro_can_dupe && av_known
       && !(av_enable & RETRO_AV_ENABLE_VIDEO);
 #ifdef HAVE_RHI
    /* ...nor is one the GPU has no room for: it would be waited for, and
@@ -3218,6 +3246,19 @@ void retro_run(void)
       scr_skip_frame = true;
 #endif
    scr_frame_drawn = false;
+   {
+      enum retro_execution_phase phase = RETRO_EXECUTION_PHASE_RETAINED;
+      if (!environ_cb(RETRO_ENVIRONMENT_GET_EXECUTION_PHASE, &phase))
+         phase = RETRO_EXECUTION_PHASE_RETAINED;
+      Com_SetAhead(phase == RETRO_EXECUTION_PHASE_SPECULATIVE && !first_boot);
+      /* (while the frontend runs ahead, one of a few frames is heard) */
+      if (phase == RETRO_EXECUTION_PHASE_SPECULATIVE)
+         ahead_frames = 2;
+      else if (ahead_frames)
+         ahead_frames--;
+      scr_pass_frame = ahead_frames != 0;
+      s_streams_held = ahead_frames && av_known && !(av_enable & RETRO_AV_ENABLE_AUDIO);
+   }
 #ifdef HAVE_RHI
    if (hw_backend)
       rhi_frame_begin(scr_width, scr_height, 1000.0f / (float)framerate);
@@ -3289,8 +3330,12 @@ void retro_run(void)
       if (curtime - rumble_tick > 500)
          IN_StopRumble(); /* 0.5 sec */
 
-   if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE_UPDATE, &updated) && updated)
+   if ((environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE_UPDATE, &updated) && updated)
+         || options_again)
+   {
+      options_again = false;
       update_variables(false);
+   }
 
    /* Offer SWimp_EndFrame a frontend framebuffer to render directly into,
     * removing a full-frame copy in retro_run_video. No-op unless the frontend
@@ -3377,19 +3422,96 @@ bool retro_load_game_special(unsigned type, const struct retro_game_info *info, 
    return false;
 }
 
+/* What a state is for (qcommon/savestate.c has what is in one). One for
+ * another core beside this, which would load it frame after frame, there is
+ * none: @known is false */
+static ss_use_t state_use(bool *known)
+{
+   int context = RETRO_SAVESTATE_CONTEXT_NORMAL;
+
+   if (!environ_cb(RETRO_ENVIRONMENT_GET_SAVESTATE_CONTEXT, &context))
+      context = RETRO_SAVESTATE_CONTEXT_NORMAL;
+   *known = context != RETRO_SAVESTATE_CONTEXT_RUNAHEAD_SAME_BINARY
+      && context != RETRO_SAVESTATE_CONTEXT_ROLLBACK_NETPLAY;
+   if (context == RETRO_SAVESTATE_CONTEXT_RUNAHEAD_SAME_INSTANCE)
+      return SS_AHEAD;
+   if (context == RETRO_SAVESTATE_CONTEXT_SAME_INSTANCE_MANAGED)
+      return SS_AHEAD;
+   return SS_KEEP;
+}
+
+/* (the consoles of a game across the link bus are more than this one) */
+static bool state_can(void)
+{
+   return !first_boot && !shutdown_core && Link_State(NULL) < LINK_PEERS && SS_Can();
+}
+
 size_t retro_serialize_size(void)
 {
-   return 0;
+   bool known;
+   ss_use_t use = state_use(&known);
+   return known && SS_Can() ? SS_Size(use) : 0;
 }
 
 bool retro_serialize(void *data_, size_t size)
 {
-   return false;
+   bool known;
+   ss_use_t use = state_use(&known);
+   return data_ && known && state_can() && SS_Save(data_, size, use);
 }
 
 bool retro_unserialize(const void *data_, size_t size)
 {
-   return false;
+   struct retro_throttle_state throttle;
+   bool rewinding, known;
+   ss_use_t use = state_use(&known);
+
+   if (!data_ || !known || !state_can())
+      return false;
+   memset(&throttle, 0, sizeof(throttle));
+   rewinding = environ_cb(RETRO_ENVIRONMENT_GET_THROTTLE_STATE, &throttle)
+      && throttle.mode == RETRO_THROTTLE_REWINDING;
+   if (SS_Load(data_, size, use, rewinding) == SS_REFUSED)
+      return false;
+   if (use != SS_AHEAD)
+   {
+      if (rumble_tick)
+         IN_StopRumble();
+      /* (the options are as they are now, not as they were) */
+      options_again = true;
+#ifdef HAVE_RHI
+      rhi_view_jumps();
+#endif
+   }
+   Com_SetAhead(0);
+   return true;
+}
+
+int Sys_GameHasStates (void)
+{
+   return boot_game_module == 0;
+}
+
+const struct retro_vfs_interface_info *Sys_FileInterface (void)
+{
+   return Disc_Interface() ? Disc_Interface() : &vfs_iface_info;
+}
+
+/* The clock, what frames leave over to the next, what the client and the
+ * server have for each other, and which keys are down */
+void Sys_VisitState (ss_visit_t visit, void *ctx)
+{
+   SS_VAR(curtime);
+   SS_VAR(sys_frame_time);
+   SS_VAR(frame_ms_carry);
+   SS_VAR(audio_frames_carry);
+   SS_VAR(loopbacks);
+   SS_VAR(net_loop_sent);
+   SS_VAR(kb_sent);
+   SS_VAR(kb_again);
+   SS_VAR(kb_buttons);
+   SS_VAR(mx_prev);
+   SS_VAR(my_prev);
 }
 
 void *retro_get_memory_data(unsigned id)
@@ -3418,7 +3540,6 @@ void retro_cheat_set(unsigned index, bool enabled, const char *code)
 /* Sound out. The mixer (client/snd_mix.c) writes a frame of it straight
  * into this, as 16-bit or as float pairs, whichever the frontend takes,
  * and it goes to the frontend as it is. */
-#include "../client/snd_loc.h"
 
 static union
 {
@@ -4067,8 +4188,6 @@ void IN_Move (usercmd_t *cmd)
       int mx, my;
       float mx_delta;
       float my_delta;
-      static int mx_prev = 0;
-      static int my_prev = 0;
 
       /* Mouse look */
       mx = input_cb(0, RETRO_DEVICE_MOUSE, 0, RETRO_DEVICE_ID_MOUSE_X);

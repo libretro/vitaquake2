@@ -20,6 +20,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 // cl_view.c -- player rendering positioning
 
 #include "client.h"
+#include "../qcommon/savestate.h"
 #include "../game/soldier/sf_models.h"
 
 //=============
@@ -289,6 +290,8 @@ void CL_PrepRefresh (void)
 	SCR_AddDirtyPoint (0, 0);
 	SCR_AddDirtyPoint (viddef.width-1, viddef.height-1);
 
+	SS_NewWorld ();
+
 	// let the render dll load the map
 	strcpy (mapname, cl.configstrings[CS_MODELS+1] + 5);	// skip "maps/"
 	mapname[strlen(mapname)-4] = 0;		// cut off ".bsp"
@@ -503,14 +506,8 @@ static entity_t *V_SortEntities (entity_t *in, int count)
 	return in;
 }
 
-void V_RenderView( float stereo_separation )
+static void V_MakeView (float stereo_separation)
 {
-	if (cls.state != ca_active)
-		return;
-
-	if (!cl.refresh_prepped)
-		return;			// still loading
-
 	// an invalid frame will just use the exact previous refdef
 	// we can't use the old frame if the video mode has changed, though...
 	if ( cl.frame.valid && (cl.force_refdef || !cl_paused->value) )
@@ -591,7 +588,32 @@ void V_RenderView( float stereo_separation )
 		// sort entities for better cache locality
 		cl.refdef.entities = V_SortEntities (cl.refdef.entities, cl.refdef.num_entities);
 	}
+}
 
+/* A frame nobody is shown, of those the frontend runs ahead: not drawn, but
+ * what the entities leave behind them as they are - a rocket its smoke - is
+ * there in the next */
+void V_PassView (void)
+{
+	if (cls.state == ca_active && cl.refresh_prepped)
+		V_MakeView (0);
+}
+
+/*
+==================
+V_RenderView
+
+==================
+*/
+void V_RenderView( float stereo_separation )
+{
+	if (cls.state != ca_active)
+		return;
+
+	if (!cl.refresh_prepped)
+		return;			// still loading
+
+	V_MakeView (stereo_separation);
 	re.RenderFrame (&cl.refdef);
 	if (cl_stats->value)
 		Com_Printf ("ent:%i  lt:%i  part:%i\n", r_numentities, r_numdlights, r_numparticles);

@@ -36,10 +36,14 @@ char	*com_argv[MAX_NUM_ARGVS+1];
 
 int		realtime;
 
+#include "savestate.h"
+void SCR_UpdateScreen (void);
+
 jmp_buf abortframe;		// an ERR_DROP occured, exit the entire frame
 /* (whether abortframe is a place still on the stack: set while the
  * engine is run from Qcommon_Init, Qcommon_Frame or Qcommon_LinkTurn) */
 static qboolean	abortframe_set;
+static qboolean	com_trying;
 
 
 cvar_t	*developer;
@@ -222,6 +226,18 @@ void Com_Error (int code, char *fmt, ...)
 	va_start (argptr,fmt);
 	vsnprintf (msg, sizeof(com_error_msg),fmt,argptr);
 	va_end (argptr);
+
+	/* (what is only tried ends nothing but itself, and a frame that is run
+	 * ahead neither: if it has to be, the next one that is kept will) */
+	if (code != ERR_FATAL && abortframe_set && (com_trying || Com_Ahead ()))
+	{
+		if (com_trying)
+			Com_Printf ("%s\n", msg);
+		else
+			Com_AheadHold ();
+		com_error_entered = false;
+		longjmp (abortframe, -1);
+	}
 	
 	if (code == ERR_DISCONNECT)
 	{
@@ -1138,6 +1154,11 @@ just cleared malloc with counters now...
 */
 
 #define	Z_MAGIC		0x1d1d
+#define	Z_GAME		0x1d1e
+
+/* The game modules' memory has the tags 765 (the game's) and 766 (the
+ * level's), and nothing else has one */
+#define	Z_ISGAME(tag)	((tag) == 765 || (tag) == 766)
 
 
 typedef struct zhead_s
@@ -1161,6 +1182,10 @@ void Z_Free (void *ptr)
 	zhead_t	*z;
 
 	z = ((zhead_t *)ptr) - 1;
+
+	/* (a game module's memory goes with all of its kind, SS_GameFree) */
+	if (z->magic == Z_GAME)
+		return;
 
 	if (z->magic != Z_MAGIC)
 		Com_Error (ERR_FATAL, "Z_Free: bad magic");
@@ -1193,6 +1218,11 @@ void Z_FreeTags (int tag)
 {
 	zhead_t	*z, *next;
 
+	if (Z_ISGAME (tag))
+	{
+		SS_GameFree (tag);
+		return;
+	}
 	for (z=z_chain.next ; z != &z_chain ; z=next)
 	{
 		next = z->next;
@@ -1234,6 +1264,18 @@ static void *Z_Alloc (int size, int tag, qboolean clear)
 
 void *Z_TagMalloc (int size, int tag)
 {
+	if (Z_ISGAME (tag))
+	{
+		/* (with a head like any other, for Z_Free to know it by) */
+		int		head = (sizeof(zhead_t) + 15) & ~15;
+		byte	*p = (byte *)SS_GameAlloc (size + head, tag);
+		zhead_t	*z = (zhead_t *)(p + head) - 1;
+
+		z->magic = Z_GAME;
+		z->tag = tag;
+		z->size = size;
+		return p + head;
+	}
 	return Z_Alloc (size, tag, true);
 }
 
@@ -1603,6 +1645,14 @@ void Qcommon_Frame (int msec)
 		return;			// an ERR_DROP was thrown
 	}
 	abortframe_set = true;
+	if (Com_AheadShows ())
+	{
+		/* (run ahead of something that is not to be: what there is again) */
+		SCR_UpdateScreen ();
+		abortframe_set = false;
+		return;
+	}
+	SS_Frame ();
 #ifndef __LIBRETRO__
 	if (fixedtime->value)
 		msec = fixedtime->value;
@@ -1640,6 +1690,33 @@ void Qcommon_Frame (int msec)
 	abortframe_set = false;
 }
 
+int Com_Try (void (*what) (void))
+{
+	jmp_buf		outside;
+	qboolean	was = abortframe_set;
+	volatile int	good = 0;
+
+	memcpy (&outside, &abortframe, sizeof(outside));
+	com_trying = true;
+	abortframe_set = true;
+	if (!setjmp (abortframe))
+	{
+		what ();
+		good = 1;
+	}
+	com_trying = false;
+	abortframe_set = was;
+	memcpy (&abortframe, &outside, sizeof(outside));
+	return good;
+}
+
+void Com_VisitState (ss_visit_t visit, void *ctx)
+{
+	SS_VAR (server_state);
+	SS_VAR (com_rand_state);
+	SS_VAR (userinfo_modified);
+}
+
 /*
 =================
 Qcommon_LinkTurn
@@ -1669,6 +1746,7 @@ Qcommon_Shutdown
 */
 void Qcommon_Shutdown (void)
 {
+	SS_Shutdown ();
 	FS_Shutdown ();
 	CM_Shutdown ();
 	Ghoul_Shutdown ();
