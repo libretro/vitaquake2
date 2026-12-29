@@ -65,6 +65,15 @@ check() { # check NAME COMMAND...: one line a test
 
 same() { python3 $T/compare.py "$@"; }
 colour() { python3 $T/colour.py "$@"; }
+darker() { # darker A.rgba B.rgba LEAST MOST: so many pixels of A are, and none is lighter
+   python3 -c "
+import sys
+a, b = (open(n, 'rb').read() for n in sys.argv[1:3])
+d = [sum(b[i:i + 3]) - sum(a[i:i + 3]) for i in range(0, len(a), 4)]
+n, more = sum(v > 12 for v in d), sum(v < -12 for v in d)
+print('darker: %d pixels, lighter: %d' % (n, more))
+sys.exit(len(a) != len(b) or not int(sys.argv[3]) <= n <= int(sys.argv[4]) or more > 0)" "$@"
+}
 # (a brush model - a door, a lift - is lit by its lightmap: the room's
 # panel is magenta, 255 0 255, its sample is 40, a texture is made twice as
 # bright and the core's option is twice as bright again when it is not changed:
@@ -395,6 +404,8 @@ linux() {
    CORE=${CORE_SO:-$ROOT/vitaquake2_libretro.so}
    cc -std=c89 -pedantic -Wall -Wextra -Werror -Wno-long-long -O1 $INC $T/pool.c -o "$WORK/pool" || { fails=$((fails + 1)); return; }
    check "textures' places in the GPU's memory" "$WORK/pool"
+   cc -Wall -O1 -D__LIBRETRO__ $INC -Ilibretro -I. $T/floors.c ref_common/r_floors.c -o "$WORK/floors" -lm || { fails=$((fails + 1)); return; }
+   check "the floors a shadow is laid on" "$WORK/floors"
    references || { echo "FAIL  linux: OpenGL's pictures could not be made (libOSMesa?)"; fails=$((fails + 1)); return; }
    cc -O1 -Wall -D__LIBRETRO__ -DHAVE_VULKAN $INC $T/host_vulkan.c $T/scene.c $T/qgl_defs.c ref_gl/rhi/rhi_qgl.c \
       ref_gl/rhi/rhi_vulkan.c -o "$WORK/host_vulkan" -ldl -lm || { fails=$((fails + 1)); return; }
@@ -481,6 +492,18 @@ linux() {
    check "core on OpenGL: neither of them" env RHITEST_RENDERER=opengl "$WORK/host_gl" "$WORK/dull_gl.rgba" 120 "$CORE" "$WORK/sofshine/base/pak0.pak"
    check "core on OpenGL: ...he does not shine" colour "$WORK/dull_gl.rgba" 960 544 154 124 92 0 0
    check "core on OpenGL: ...nor has he a shadow" colour "$WORK/dull_gl.rgba" 960 544 31 25 0 0 0 360 512 240 32
+   # (the player looks down, on his own shadow, and has none when it is set so)
+   python3 $T/make_pak.py "$WORK/sofself" sofself || fails=$((fails + 1))
+   self_gl() { # self_gl HOST VALUE PICTURE [ARGUMENTS]
+      printf 'set ghl_player_shadow %s\n+lookdown\n' $2 > "$WORK/sofself/base/autoexec.cfg"
+      rm -rf "$WORK/sofself/base/save"
+      env RHITEST_RENDERER=opengl "$WORK/$1" "$3" 150 ${4:-} "$CORE" "$WORK/sofself/base/pak0.pak"
+   }
+   check "core on OpenGL: the player's own shadow" self_gl host_gl 1 "$WORK/self_gl.rgba"
+   check "core on OpenGL: ...and none" self_gl host_gl 0 "$WORK/noself_gl.rgba"
+   check "core on OpenGL: ...is on the floor behind him" darker "$WORK/self_gl.rgba" "$WORK/noself_gl.rgba" 100000 140000
+   check "core on Vulkan: the player's own shadow" self_gl host_vulkan 1 "$WORK/self_vk.rgba" plain
+   check "core on Vulkan: ...as on OpenGL" same "$WORK/self_gl.rgba" "$WORK/self_vk.rgba" 960 544 1.0 0.01
    # (a hull in a box that is half holes, a gun that looks up from it, its
    # origin in a wall, and a crate that leans to one side)
    python3 $T/make_pak.py "$WORK/sofglass" sofglass || fails=$((fails + 1))
@@ -850,6 +873,18 @@ linux() {
    printf 'set ghl_shadows 0\nset ghl_specular 0\n' > "$WORK/sofshine/base/autoexec.cfg"
    check "core in software: ...and he does not when it is set so" sof_seen sofshine 1:7:1 119 189 154 101 0 0
    check "core in software: ...nor has he a shadow" colour "$WORK/seen.rgba" 960 544 33 26 0 0 0 360 512 240 32
+   # (what is so thin that it is hardly there is no wall; and the player's
+   # own shadow, as he looks down)
+   python3 $T/make_pak.py "$WORK/sofself" sofself || fails=$((fails + 1))
+   rm -f "$WORK/sofself/base/autoexec.cfg"
+   check "core in software: something thin stands there" sof_seen sofself 1:7:1 150
+   check "core in software: ...and is seen through" colour "$WORK/seen.rgba" 960 544 0 101 0 0 1000 500 440 240 80
+   printf '+lookdown\n' > "$WORK/sofself/base/autoexec.cfg"
+   check "core in software: the player's own shadow" sof_seen sofself 1:7:1 150
+   cp "$WORK/seen.rgba" "$WORK/self.rgba"
+   printf 'set ghl_player_shadow 0\n+lookdown\n' > "$WORK/sofself/base/autoexec.cfg"
+   check "core in software: ...and none" sof_seen sofself 1:7:1 150
+   check "core in software: ...is on the floor behind him" darker "$WORK/self.rgba" "$WORK/seen.rgba" 100000 140000
    check "core's sound: ...and one of them throws one" env RHITEST_AUDIO=1500 RHITEST_TONES=230:300 "$WORK/host_soft" "$CORE" "$WORK/sofgren/base/pak0.pak" 1000 320x240 320 240
    check "core in software: a pane comes apart into pieces that fly" sof_seen sofbreak 120:13:40 156 0 255 255 10000 20000
    check "core in software: ...and is whole till then" sof_seen sofbreak 1:7:1 156 0 255 255 0 0

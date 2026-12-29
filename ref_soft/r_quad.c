@@ -318,48 +318,65 @@ static void R_QuadTriangle (const quadpaint_t *p, const quadvert_t *a, const qua
 	}
 }
 
-/* one, cut off where it is nearer than that */
-static void R_Quad (const quadpaint_t *paint, const float (*xyz)[3], const float *part)
+/* a flat shape of so many corners, each a place and where that is on the
+ * picture, cut off where it is nearer than that */
+static void R_QuadShape (const quadpaint_t *paint, const float (*points)[5], int numpoints)
 {
-	static const byte	corner_s[4] = { 0, 0, 1, 1 }, corner_t[4] = { 0, 1, 1, 0 };
-	quadvert_t	out[6];
-	float		in[4][5];
+	quadvert_t	first, last, now;
+	float		in[2][5];
 	vec3_t		local;
-	int			i, count = 0;
+	int			i, j, count = 0;
 
-	for (i=0 ; i<4 ; i++)
+	memset (&first, 0, sizeof(first));
+	last = first;
+	for (i=0 ; i<=numpoints ; i++)
 	{
-		VectorSubtract (xyz[i], r_refsoft_origin, local);
-		TransformVector (local, in[i]);
-		in[i][3] = part ? part[corner_s[i]*2] : corner_s[i];
-		in[i][4] = part ? part[corner_t[i]*2 + 1] : corner_t[i];
-	}
-	for (i=0 ; i<4 ; i++)
-	{
-		const float	*a = in[i], *b = in[(i+1) & 3];
+		const float	*p = points[i < numpoints ? i : 0], *a = in[0], *b = in[1];
 		float		v[5], f;
 		int			k, both;
 
+		memcpy (in[0], in[1], sizeof(in[0]));
+		VectorSubtract (p, r_refsoft_origin, local);
+		TransformVector (local, in[1]);
+		in[1][3] = p[3];
+		in[1][4] = p[4];
+		if (!i)
+			continue;
 		both = (a[2] >= QUAD_NEAREST) != (b[2] >= QUAD_NEAREST);
 		for (k=(a[2] >= QUAD_NEAREST ? 0 : 1) ; k<=both ; k++)
 		{
 			f = k ? (QUAD_NEAREST - a[2])/(b[2] - a[2]) : 0;
-			v[0] = a[0] + (b[0] - a[0])*f;
-			v[1] = a[1] + (b[1] - a[1])*f;
-			v[2] = a[2] + (b[2] - a[2])*f;
-			v[3] = a[3] + (b[3] - a[3])*f;
-			v[4] = a[4] + (b[4] - a[4])*f;
-			out[count].zi = 1/v[2];
-			out[count].x = xcenter + xscale*v[0]*out[count].zi;
-			out[count].y = ycenter - yscale*v[1]*out[count].zi;
-			out[count].szi = v[3]*out[count].zi;
-			out[count].tzi = v[4]*out[count].zi;
-			out[count].light = 1;
-			count++;
+			for (j=0 ; j<5 ; j++)
+				v[j] = a[j] + (b[j] - a[j])*f;
+			now.zi = 1/v[2];
+			now.x = xcenter + xscale*v[0]*now.zi;
+			now.y = ycenter - yscale*v[1]*now.zi;
+			now.szi = v[3]*now.zi;
+			now.tzi = v[4]*now.zi;
+			now.light = 1;
+			if (!count++)
+				first = now;
+			else if (count > 2)
+				R_QuadTriangle (paint, &first, &last, &now);
+			last = now;
 		}
 	}
-	for (i=2 ; i<count ; i++)
-		R_QuadTriangle (paint, &out[0], &out[i-1], &out[i]);
+}
+
+/* one, and which part of the picture is on it */
+static void R_Quad (const quadpaint_t *paint, const float (*xyz)[3], const float *part)
+{
+	static const byte	corner_s[4] = { 0, 0, 1, 1 }, corner_t[4] = { 0, 1, 1, 0 };
+	float	points[4][5];
+	int		i;
+
+	for (i=0 ; i<4 ; i++)
+	{
+		VectorCopy (xyz[i], points[i]);
+		points[i][3] = part ? part[corner_s[i]*2] : corner_s[i];
+		points[i][4] = part ? part[corner_t[i]*2 + 1] : corner_t[i];
+	}
+	R_QuadShape (paint, (const float (*)[5])points, 4);
 }
 
 /* A triangle of a figure that is mixed with what is there, as much as its
@@ -407,6 +424,8 @@ void SWR_AddTriangle (const image_t *image, float at[3][3], float uv[3][2], cons
 	R_QuadTriangle (&paint, &v[0], &v[1], &v[2]);
 }
 
+#include "../ref_common/r_floors.h"
+
 /* the shadows of all the figures that were drawn (r_ghoul.h) */
 void SWR_DrawGhoulShadows (void)
 {
@@ -423,7 +442,12 @@ void SWR_DrawGhoulShadows (void)
 		for (j=0 ; j<RSHADOW_SIZE*RSHADOW_SIZE ; j++)
 			((byte *)&texels[j])[3] = r_shadows[i].mask[j];
 		paint.a = (int)(r_shadows[i].alpha*256);
-		R_Quad (&paint, (const float (*)[3])r_shadows[i].xyz, NULL);
+		R_ShadowFloorBegin ();
+		R_ShadowFloors (&r_shadows[i], r_refsoft_worldmodel, r_refsoft_worldmodel->nodes);
+		R_ShadowFloorEnd (&r_shadows[i]);
+		for (j=0 ; j<r_shadowfloor.numfaces ; j++)
+			R_QuadShape (&paint, (const float (*)[5])r_shadowfloor.points[r_shadowfloor.first[j]],
+				r_shadowfloor.first[j + 1] - r_shadowfloor.first[j]);
 	}
 	R_ShadowsClear ();
 }

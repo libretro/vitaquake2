@@ -65,8 +65,8 @@ void R_RenderDlight (dlight_t *light)
 	{
 		a = i/16.0 * M_PI*2;
 		for (j=0 ; j<3 ; j++)
-			*gVertexBuffer++ = light->origin[j] + vright[j]*cos(a)*rad
-				+ vup[j]*sin(a)*rad;
+			*gVertexBuffer++ = light->origin[j] + gl_vright[j]*cos(a)*rad
+				+ gl_vup[j]*sin(a)*rad;
 
 		*gColorBuffer++ = 0.0f;
 		*gColorBuffer++ = 0.0f;

@@ -1124,6 +1124,10 @@ void SF_StartKit(gclient_t *client);
 qboolean SF_Spawn(edict_t *ent);
 qboolean SF_SpawnProp(edict_t *ent);
 void SF_SetModel(edict_t *ent, const char *name);
+const char *SF_MesoOf(const char *map);
+int SF_FindMove(const char *model, const char *list, int *first, int *count, float *ms);
+qboolean SF_PrecacheBody(void);
+void SF_Body(edict_t *ent);
 extern int sf_person_look;
 
 /* why the player has nothing in his hands, in the world's "style" */

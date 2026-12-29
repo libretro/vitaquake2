@@ -711,7 +711,7 @@ is there in this one, in each of the pictures it wears. What has no picture
 has the palette's colour nearest its own.
 ================
 */
-static cvar_t	*ghl_shadows, *ghl_specular;
+static cvar_t	*ghl_shadows, *ghl_player_shadow, *ghl_specular;
 static int		ghoul_casts;	/* the one that is drawn: 1, or -1: it does not, or 0 */
 
 /* what the game's own pages set */
@@ -721,6 +721,7 @@ void SWR_InitGhouls (void)
 
 	SWR_FogRegister ();
 	ghl_shadows = ri.Cvar_Get ("ghl_shadows", "2", keep);
+	ghl_player_shadow = ri.Cvar_Get ("ghl_player_shadow", "1", keep);
 	ghl_specular = ri.Cvar_Get ("ghl_specular", "1", keep);
 	R_ShadowsClear ();
 }
@@ -797,10 +798,11 @@ static void R_AliasDrawGhoulPiece (const rghoul_t *r, int piece)
 	float			thick = 0, most[4];		/* (left, up, right, down) */
 	qboolean		over = !r_refsoft_worldmodel || (r_refsoft_newrefdef.rdflags & (RDF_OVER|RDF_NOWORLDMODEL));
 	qboolean		left = (refsoft_currententity->flags & RF_WEAPONMODEL) && r_refsoft_lefthand->value == 1.0F;
+	qboolean		unseen = (refsoft_currententity->flags & RF_VIEWERMODEL) != 0;	/* but for its shadow */
 	float			alpha = (refsoft_currententity->flags & RF_TRANSLUCENT) ? refsoft_currententity->alpha : 1.0f;
 	float			gun = (refsoft_currententity->flags & RF_WEAPONMODEL) ? R_GhoulGunScale (r_refsoft_newrefdef.fov_y) : 1.0f;
 
-	if (!R_GhoulAny (r, piece, refsoft_currententity->skinnum))
+	if (!R_GhoulAny (r, piece, refsoft_currententity->skinnum) || (unseen && !R_ShadowUnderView (r_refsoft_newrefdef)))
 		return;
 	VectorSubtract (r_refsoft_origin, refsoft_currententity->origin, delta);
 	viewer[0] = DotProduct (delta, s_alias_forward);
@@ -820,16 +822,19 @@ static void R_AliasDrawGhoulPiece (const rghoul_t *r, int piece)
 		VectorCopy (s_alias_forward, axis[0]);
 		VectorCopy (s_alias_right, axis[1]);
 		VectorCopy (s_alias_up, axis[2]);
-		R_GhoulLight (r, piece, r_refsoft_worldmodel->lamps, (refsoft_currententity->flags & RF_FULLBRIGHT) ? 0 : r_refsoft_worldmodel->numlamps,
-			refsoft_currententity->origin, axis, move, ghoul_light);
-		if (!ghoul_casts && ghl_shadows->value > 0 && !(refsoft_currententity->flags & (RF_WEAPONMODEL | RF_NOSHADOW))
-			&& R_ShadowBegin (r, refsoft_currententity->origin, axis, alpha*(1 - thick)))
+		if (!unseen)
+			R_GhoulLight (r, piece, r_refsoft_worldmodel->lamps, (refsoft_currententity->flags & RF_FULLBRIGHT) ? 0 : r_refsoft_worldmodel->numlamps,
+				refsoft_currententity->origin, axis, move, ghoul_light);
+		if (!ghoul_casts && ghl_shadows->value > 0 && (!unseen || ghl_player_shadow->value >= 0.5f) && !(refsoft_currententity->flags & (RF_WEAPONMODEL | RF_NOSHADOW))
+			&& R_ShadowBegin (r, refsoft_currententity->origin, axis, alpha*(1 - thick), unseen ? vup : NULL))
 			ghoul_casts = 1;
 		if (!ghoul_casts)
 			ghoul_casts = -1;
 		if (ghoul_casts > 0)
 			R_ShadowPiece (r, piece, frame, refsoft_currententity->skinnum, move);
 	}
+	if (unseen)
+		return;
 	most[0] = most[1] = 1e6;
 	most[2] = most[3] = -1e6;
 	for (i=0, fv=verts ; i<g->numcorners ; i++, fv++)
@@ -887,9 +892,9 @@ static void R_AliasDrawGhoulPiece (const rghoul_t *r, int piece)
 			R_AliasAddSurface (g, s, verts, image, NULL, 0, 1 - thick, left);
 			continue;
 		}
-		if (m->alpha && !over && image && image->rgb)
+		if ((m->alpha || m->opacity < 1) && !over && image && image->rgb)
 		{
-			R_AliasAddSurface (g, s, verts, image, NULL, r->glass[r->firstmat[piece] + s->material] ? a*(1 - thick) : -a, 1, left);
+			R_AliasAddSurface (g, s, verts, image, NULL, !m->alpha || r->glass[r->firstmat[piece] + s->material] ? a*(1 - thick) : -a, 1, left);
 			continue;
 		}
 		if (image)

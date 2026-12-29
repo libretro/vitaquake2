@@ -152,6 +152,7 @@ REFGL = \
 
 REFCOMMON = \
 	$(CORE_DIR)/ref_common/r_alias_common.c \
+	$(CORE_DIR)/ref_common/r_floors.c \
 	$(CORE_DIR)/ref_common/r_fog.c \
 	$(CORE_DIR)/ref_common/r_ghoul.c \
 	$(CORE_DIR)/ref_common/r_image_common.c

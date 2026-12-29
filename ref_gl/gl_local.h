@@ -155,9 +155,9 @@ extern	int			gl_filter_min, gl_filter_max;
 //
 // view origin
 //
-extern	vec3_t	vup;
+extern	vec3_t	gl_vup;
 extern	vec3_t	vpn;
-extern	vec3_t	vright;
+extern	vec3_t	gl_vright;
 extern	vec3_t	r_origin;
 
 //

@@ -1199,6 +1199,7 @@ SF_View(edict_t *ent)
 
 	/* (nobody sees himself, but in a scene there is a camera) */
 	ent->s.modelindex = camera ? 0 : 255;
+	SF_Body(ent);
 
 	if (level.time < sf_play.shake_until)
 	{

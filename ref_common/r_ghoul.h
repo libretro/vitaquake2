@@ -73,27 +73,52 @@ qboolean R_GhoulShine (const ghoulmat_t *m, int corner, const float *viewer, flo
 /* a level is loaded: they are others */
 void R_GhoulForgetLamps (void);
 
-/* The shadows a scene's figures throw on the floor under them: each is
+/* The shadows a scene's figures throw on the floors under them: each is
  * painted into a square as it is drawn, away from the lamps near it, and all
- * are laid on the floor at once (RSHADOWS of them, no more). R_ShadowBegin
- * comes after the first piece's R_GhoulLight; false: it has none. */
+ * are laid down at once (RSHADOWS of them, no more). R_ShadowBegin comes
+ * after the first piece's R_GhoulLight; false: it has none. With @up, which
+ * is the view's, it is the player's own, whom he does not see: it is straight
+ * under him, and further behind the more he looks down. */
 #define RF_NOSHADOW		8192		/* (game/header/shared.h) an entity has none */
 #define RSHADOWS		16
 #define RSHADOW_SIZE	64
+#define RSHADOW_STEP	40			/* floors that much higher and lower have a part of it */
+#define RSHADOW_FACES	64
+#define RSHADOW_POINTS	512
+#define RSHADOW_CORNERS	32			/* of one face, no more */
 
 typedef struct
 {
 	byte	mask[RSHADOW_SIZE*RSHADOW_SIZE];
-	float	xyz[4][3];			/* the corners (0,0), (0,1), (1,1), (1,0) */
+	float	mins[3], maxs[3];	/* the square, and how far up and down it goes */
 	float	alpha;
 } rshadow_t;
 
-extern rshadow_t	r_shadows[RSHADOWS];
-extern int			r_numshadows;
+/* what is under one: faces, from points[first[i]] to points[first[i+1]],
+ * each point a place and where that is in the mask */
+typedef struct
+{
+	int		numfaces, first[RSHADOW_FACES + 1];
+	float	points[RSHADOW_POINTS][5];
+} rshadowfloor_t;
+
+extern rshadow_t		r_shadows[RSHADOWS];
+extern int				r_numshadows;
+extern rshadowfloor_t	r_shadowfloor;
 
 void R_ShadowsClear (void);
-qboolean R_ShadowBegin (const rghoul_t *r, const float *origin, vec3_t axis[3], float alpha);
+/* (what is under the player's feet is out of the view as long as he looks
+ * ahead: he need not be posed then) */
+#define RSHADOW_DOWN	40
+#define R_ShadowUnderView(refdef)	((refdef).viewangles[PITCH] + (refdef).fov_y*0.5f > RSHADOW_DOWN)
+qboolean R_ShadowBegin (const rghoul_t *r, const float *origin, vec3_t axis[3], float alpha, const float *up);
 void R_ShadowPiece (const rghoul_t *r, int piece, int frame, int skin, const float *move);
 void R_ShadowEnd (void);
+
+/* What is under a shadow, into r_shadowfloor: first nothing, then each face
+ * there is (r_floors.h), then, when there was none, the square itself. */
+void R_ShadowFloorBegin (void);
+void R_ShadowFloorFace (const rshadow_t *s, float xyz[RSHADOW_CORNERS][3], int count, const float *normal);
+void R_ShadowFloorEnd (const rshadow_t *s);
 
 #endif

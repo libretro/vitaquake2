@@ -419,13 +419,29 @@ SF_SameSide(const edict_t *a, const edict_t *b)
 	return (pa ? pa->side : SIDE_OURS) == (pb ? pb->side : SIDE_OURS);
 }
 
-/* the first of a list's there is, from its start; false: none is */
-static qboolean
-SF_Move(edict_t *self, const char *list)
+/* what a level's men are in, after "meso_"; NULL: it is none of the game's */
+const char *
+SF_MesoOf(const char *map)
+{
+	int i;
+
+	for (i = 0; i < (int)(sizeof(sf_places) / sizeof(sf_places[0])); i++)
+	{
+		if (!Q_stricmp(sf_places[i].map, map))
+		{
+			return sf_places[i].meso;
+		}
+	}
+
+	return NULL;
+}
+
+/* the first of a list's movements a model has: its number from 1, or 0 */
+int
+SF_FindMove(const char *model, const char *list, int *first, int *count, float *ms)
 {
 	char name[64];
-	int first, count, seq, n;
-	float ms;
+	int seq, n;
 
 	while (list && *list)
 	{
@@ -444,18 +460,35 @@ SF_Move(edict_t *self, const char *list)
 			list++;
 		}
 
-		seq = GhoulKit_Sequence(self->model, name, &first, &count, &ms);
+		seq = GhoulKit_Sequence(model, name, first, count, ms);
 
 		if (seq >= 0)
 		{
-			P_SEQUENCE(self) = seq + 1;
-			P_ELAPSED(self) = 0;
-			self->s.frame = first;
-			return true;
+			return seq + 1;
 		}
 	}
 
-	return false;
+	return 0;
+}
+
+/* from its start; false: there is none */
+static qboolean
+SF_Move(edict_t *self, const char *list)
+{
+	int first, count, seq;
+	float ms;
+
+	seq = SF_FindMove(self->model, list, &first, &count, &ms);
+
+	if (!seq)
+	{
+		return false;
+	}
+
+	P_SEQUENCE(self) = seq;
+	P_ELAPSED(self) = 0;
+	self->s.frame = first;
+	return true;
 }
 
 static void

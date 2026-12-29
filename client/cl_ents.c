@@ -961,7 +961,7 @@ void CL_AddPacketEntities (frame_t *frame)
 		else
 		{
 			// set skin
-			if (s1->modelindex == 255)
+			if (s1->modelindex == 255 && !(cl.sof && ((unsigned)s1->renderfx & SF_MODEL_MASK)))
 			{	// use custom player skin
 				ent.skinnum = 0;
 				ci = &cl.clientinfo[s1->skinnum & 0xff];
@@ -1078,12 +1078,29 @@ void CL_AddPacketEntities (frame_t *frame)
 			else if (effects & EF_TRACKERTRAIL)					//PGM
 				V_AddLight (ent.origin, 225, -1.0, -1.0, -1.0);	//PGM
 
+			/* (Soldier of Fortune's has a shadow, where the view is) */
+			if (cl.sof && ((unsigned)s1->renderfx & SF_MODEL_MASK) && s1->modelindex && !cl.attractloop)
+			{
+				VectorCopy (cl_player_origin, ent.origin);
+				VectorCopy (cl_player_origin, ent.oldorigin);
+				ent.angles[YAW] = cl.refdef.viewangles[YAW];
+				ent.flags = RF_VIEWERMODEL;
+				ent.key = s1->number + 1;
+				V_AddEntity (&ent);
+			}
 			continue;
 		}
 
 		// if set to invisible, skip
 		if (!s1->modelindex)
 			continue;
+
+		/* (Soldier of Fortune's people stand 32 under theirs, a player 24) */
+		if (cl.sof && s1->modelindex == 255 && ((unsigned)s1->renderfx & SF_MODEL_MASK))
+		{
+			ent.origin[2] += 8;
+			ent.oldorigin[2] += 8;
+		}
 
 		if (effects & EF_BFG)
 		{

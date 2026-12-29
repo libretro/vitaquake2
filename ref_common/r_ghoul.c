@@ -134,7 +134,7 @@ qboolean R_GhoulOpen (rghoul_t *r, const char *name)
 				r->count[m] = R_GhoulList (dir, texture, r->names + r->numimages, RGHOUL_IMAGES - r->numimages);
 			for (k=0 ; k<r->count[m] ; k++)
 			{
-				r->colors[r->numimages] = g->mats[j].additive || g->mats[j].alpha;
+				r->colors[r->numimages] = g->mats[j].additive || g->mats[j].alpha || g->mats[j].opacity < 1;
 				r->solid[r->numimages++] = !g->mats[j].alpha;
 			}
 			if (g->mats[j].gloss && g->mats[j].shine[0] && r->numimages < RGHOUL_IMAGES
@@ -561,6 +561,7 @@ SHADOWS
 #define SHADOW_INDEXES	(3*8192)
 #define SHADOW_REACH	500			/* how high over the floor there still is one */
 #define SHADOW_LEAN		0.4f		/* how far it goes from under it at most, to its height */
+#define SHADOW_BEHIND	25			/* how far the player's own is, at most */
 #define SHADOW_EDGE		4			/* what is left free around it, for the blur */
 
 rshadow_t			r_shadows[RSHADOWS];
@@ -576,7 +577,7 @@ void R_ShadowsClear (void)
 	r_numshadows = 0;
 }
 
-qboolean R_ShadowBegin (const rghoul_t *r, const float *origin, vec3_t axis[3], float alpha)
+qboolean R_ShadowBegin (const rghoul_t *r, const float *origin, vec3_t axis[3], float alpha, const float *up)
 {
 	vec3_t	start, end;
 	trace_t	under;
@@ -595,7 +596,7 @@ qboolean R_ShadowBegin (const rghoul_t *r, const float *origin, vec3_t axis[3], 
 	/* (away from all of its lamps, the more so the nearer they are: which
 	 * they are changes as it walks, and its shadow must not jump) */
 	VectorSet (to, 0, 0, 0.5f);
-	for (i=0 ; i<shade_count ; i++)
+	for (i=0 ; i<shade_count && !up ; i++)
 	{
 		for (j=0 ; j<3 ; j++)
 			d[j] = shade_lamps[i].at[0]*axis[0][j] - shade_lamps[i].at[1]*axis[1][j] + shade_lamps[i].at[2]*axis[2][j];
@@ -617,7 +618,7 @@ qboolean R_ShadowBegin (const rghoul_t *r, const float *origin, vec3_t axis[3], 
 	{
 		for (j=0 ; j<3 ; j++)
 			shadow_to[i][j] = (axis[j][i] - to[i]*axis[j][2]) * (j == 1 ? -1 : 1);
-		shadow_to[i][3] = -to[i]*height;
+		shadow_to[i][3] = up ? -SHADOW_BEHIND*up[i] : -to[i]*height;
 	}
 	VectorCopy (origin, shadow_origin);
 	shadow_origin[2] = origin[2] - height;
@@ -747,11 +748,12 @@ void R_ShadowEnd (void)
 	/* (softer the higher it is) */
 	for (i=0 ; i<2 + (shadow_height > 0.15f) + (shadow_height > 0.3f) ; i++)
 		R_ShadowBlur (s->mask);
-	for (i=0 ; i<4 ; i++)
+	for (i=0 ; i<2 ; i++)
 	{
-		s->xyz[i][0] = shadow_origin[0] + (low[0] + high[0])/2 + (i >= 2 ? half : -half);
-		s->xyz[i][1] = shadow_origin[1] + (low[1] + high[1])/2 + (i == 1 || i == 2 ? half : -half);
-		s->xyz[i][2] = shadow_origin[2] + 0.4f;
+		s->mins[i] = shadow_origin[i] + (low[i] + high[i])/2 - half;
+		s->maxs[i] = shadow_origin[i] + (low[i] + high[i])/2 + half;
 	}
+	s->mins[2] = shadow_origin[2] - RSHADOW_STEP;
+	s->maxs[2] = shadow_origin[2] + RSHADOW_STEP;
 	r_numshadows++;
 }

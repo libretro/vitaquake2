@@ -501,7 +501,7 @@ A piece of a Soldier of Fortune model between two frames: each mesh that
 is there in this one, in each of the pictures it wears.
 =================
 */
-static cvar_t	*ghl_shadows, *ghl_specular;
+static cvar_t	*ghl_shadows, *ghl_player_shadow, *ghl_specular;
 static qboolean	shadow_texture;
 static int		ghoul_casts;	/* the one that is drawn: 1, or -1: it does not, or 0 */
 
@@ -511,6 +511,7 @@ void GL_InitGhouls (void)
 	int		keep = r_look == LOOK_SOF ? CVAR_ARCHIVE : 0;
 
 	ghl_shadows = ri.Cvar_Get ("ghl_shadows", "2", keep);
+	ghl_player_shadow = ri.Cvar_Get ("ghl_player_shadow", "1", keep);
 	ghl_specular = ri.Cvar_Get ("ghl_specular", "1", keep);
 	R_ShadowsClear ();
 	GL_ShadowTexture ();
@@ -597,13 +598,16 @@ static void GL_DrawGhoulShine (const ghoul_t *g, const ghoulsurf_t *s, image_t *
 		qglEnableClientState (GL_TEXTURE_COORD_ARRAY);
 }
 
+#include "../ref_common/r_floors.h"
+
+#define SHADOWS_AT_ONCE	4095		/* corners: as many as one GL_DrawPolygon takes */
+
 /* the shadows of all that were drawn */
 void GL_DrawGhoulShadows (void)
 {
 	static unsigned		pixels[RSHADOW_SIZE*RSHADOW_SIZE];
-	static const byte	corner[6] = { 0, 1, 2, 0, 2, 3 };
 	float				*pos = gVertexBuffer, *color = gColorBuffer, *tex = gTexCoordBuffer;
-	int					i, j;
+	int					i, j, k, c, count = 0;
 
 	if (!r_numshadows)
 		return;
@@ -617,19 +621,29 @@ void GL_DrawGhoulShadows (void)
 			((byte *)&pixels[j])[3] = s->mask[j];
 		qglTexSubImage2D (GL_TEXTURE_2D, 0, x*RSHADOW_SIZE, y*RSHADOW_SIZE, RSHADOW_SIZE, RSHADOW_SIZE,
 			GL_RGBA, GL_UNSIGNED_BYTE, pixels);
-		for (j=0 ; j<6 ; j++)
+		R_ShadowFloorBegin ();
+		R_ShadowFloors (s, r_worldmodel, r_worldmodel->nodes);
+		R_ShadowFloorEnd (s);
+		for (j=0 ; j<r_shadowfloor.numfaces ; j++)
 		{
-			int		c = corner[j];
+			for (k=r_shadowfloor.first[j] + 2 ; k<r_shadowfloor.first[j + 1] && count + 3 <= SHADOWS_AT_ONCE ; k++)
+			{
+				for (c=0 ; c<3 ; c++)
+				{
+					const float	*p = r_shadowfloor.points[c ? k - 2 + c : r_shadowfloor.first[j]];
 
-			*gVertexBuffer++ = s->xyz[c][0];
-			*gVertexBuffer++ = s->xyz[c][1];
-			*gVertexBuffer++ = s->xyz[c][2];
-			*gTexCoordBuffer++ = (x + (c >= 2))*0.25f;
-			*gTexCoordBuffer++ = (y + (c == 1 || c == 2))*0.25f;
-			*gColorBuffer++ = 0;
-			*gColorBuffer++ = 0;
-			*gColorBuffer++ = 0;
-			*gColorBuffer++ = s->alpha;
+					*gVertexBuffer++ = p[0];
+					*gVertexBuffer++ = p[1];
+					*gVertexBuffer++ = p[2];
+					*gTexCoordBuffer++ = (x + p[3])*0.25f;
+					*gTexCoordBuffer++ = (y + p[4])*0.25f;
+					*gColorBuffer++ = 0;
+					*gColorBuffer++ = 0;
+					*gColorBuffer++ = 0;
+					*gColorBuffer++ = s->alpha;
+					count++;
+				}
+			}
 		}
 	}
 	qglDepthMask (GL_FALSE);
@@ -641,7 +655,7 @@ void GL_DrawGhoulShadows (void)
 	glVertexAttribPointerMapped (0, pos);
 	glVertexAttribPointerMapped (1, tex);
 	glVertexAttribPointerMapped (2, color);
-	GL_DrawPolygon (GL_TRIANGLES, r_numshadows*6);
+	GL_DrawPolygon (GL_TRIANGLES, count);
 	qglDisableClientState (GL_COLOR_ARRAY);
 	qglEnable (GL_CULL_FACE);
 	qglDisable (GL_BLEND);
@@ -694,8 +708,9 @@ static void GL_DrawGhoul (const rghoul_t *r, int piece, float backlerp)
 	float				alpha = (currententity->flags & RF_TRANSLUCENT) ? currententity->alpha : 1.0f;
 	qboolean			over = (r_newrefdef.rdflags & (RDF_OVER|RDF_NOWORLDMODEL)) != 0;
 	qboolean			bright = (currententity->flags & RF_FULLBRIGHT) != 0;
+	qboolean			unseen = (currententity->flags & RF_VIEWERMODEL) != 0;	/* but for its shadow */
 
-	if (!R_GhoulAny (r, piece, currententity->skinnum))
+	if (!R_GhoulAny (r, piece, currententity->skinnum) || (unseen && !R_ShadowUnderView (r_newrefdef)))
 		return;
 	if (!over && !(currententity->flags & RF_WEAPONMODEL))
 		thick = GL_FogAt (currententity->origin, &fog);
@@ -711,16 +726,18 @@ static void GL_DrawGhoul (const rghoul_t *r, int piece, float backlerp)
 	move[1] = -DotProduct (delta, vectors[1]) * backlerp;
 	move[2] = DotProduct (delta, vectors[2]) * backlerp;
 	/* (but for a menu's, by the level's lamps) */
-	if (!over)
+	if (!over && !unseen)
 		R_GhoulLight (r, piece, r_worldmodel ? r_worldmodel->lamps : NULL, !r_worldmodel || bright ? 0 : r_worldmodel->numlamps,
 			currententity->origin, vectors, move, shadelight);
-	if (!ghoul_casts && !over && r_worldmodel && shadow_texture && ghl_shadows->value > 0 && !(currententity->flags & (RF_WEAPONMODEL | RF_NOSHADOW))
-		&& R_ShadowBegin (r, currententity->origin, vectors, alpha*(1 - thick)))
+	if (!ghoul_casts && !over && r_worldmodel && shadow_texture && ghl_shadows->value > 0 && (!unseen || ghl_player_shadow->value >= 0.5f) && !(currententity->flags & (RF_WEAPONMODEL | RF_NOSHADOW))
+		&& R_ShadowBegin (r, currententity->origin, vectors, alpha*(1 - thick), unseen ? gl_vup : NULL))
 		ghoul_casts = 1;
 	if (!ghoul_casts)
 		ghoul_casts = -1;
 	if (ghoul_casts > 0)
 		R_ShadowPiece (r, piece, frame, currententity->skinnum, move);
+	if (unseen)
+		return;
 
 	qglEnableClientState (GL_COLOR_ARRAY);
 	for (i=0 ; i<g->numsurfs ; i++)

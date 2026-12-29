@@ -27,7 +27,7 @@ import sys
 
 # (Soldier of Fortune's layout)
 SOF_MODES = ('sof', 'sofbare', 'sofman', 'sofpast', 'soffoe', 'sofscene', 'sofsound', 'sofeffect', 'sofequip', 'sofmission', 'sofdog', 'sofmenu', 'sofpage', 'sofhead', 'sofarm', 'sofsleeve', 'sofmask', 'sofblown', 'sofgren', 'sofbreak', 'soflamp', 'sofgun', 'sofdekker', 'sofuse', 'sofgone',
-             'soforder', 'sofkill', 'sofhostage', 'sofhostages', 'sofmonitor', 'sofbang', 'sofsides', 'sofbody', 'sofshine', 'sofaim', 'sofaims', 'sofglass', 'sofhalf', 'soffog', 'sofedge', 'sofneck', 'sofgroin', 'sofsaves', 'sofcarry', 'sofalarm')
+             'soforder', 'sofkill', 'sofhostage', 'sofhostages', 'sofmonitor', 'sofbang', 'sofsides', 'sofbody', 'sofshine', 'sofaim', 'sofaims', 'sofglass', 'sofhalf', 'soffog', 'sofedge', 'sofneck', 'sofgroin', 'sofsaves', 'sofcarry', 'sofalarm', 'sofself')
 
 
 def pcx(width, height, pixels, palette):
@@ -1185,14 +1185,14 @@ def sof_menus():
     return files
 
 
-def ghb(texture, size, bolts=(), sequences=(('BOX', ()),), place=(0.0, 0.0, 0.0), parts=None, shine=(0, 0, 0), holes=False):
+def ghb(texture, size, bolts=(), sequences=(('BOX', ()),), place=(0.0, 0.0, 0.0), parts=None, shine=(0, 0, 0), holes=False, opacity=1):
     """A model of Soldier of Fortune's: a box that grows by half over the
     second half of a sequence, one frame to a chunk; with a node for each of
     the bolts. A sequence is a name and what happens in it, and when; what
     goes by STD_W in it goes 5 units a frame, by its QUAKE_ORIGIN. Its parts,
     if it is not one box: a name, a texture and two corners of each, 0 to 1. What
     shines of it: how red it is, how narrow, and how much. With holes, its
-    picture's alpha counts."""
+    picture's alpha counts; and its opacity."""
     parts = parts or (('BOX', texture, (0, 0, 0), (1, 1, 1)),)
     def string(text):
         return struct.pack('<I', len(text)) + text.encode()
@@ -1248,7 +1248,7 @@ def ghb(texture, size, bolts=(), sequences=(('BOX', ()),), place=(0.0, 0.0, 0.0)
         a += string(picture) + string('') + bytes((1, 0, 1, 1)) + const(b'\0') + const(unit) + b'\x01'
         a += string('') + string('') + bytes(4) + const(b'\0') + const(unit) + b'\x01'
         a += const(struct.pack('<3f', 1, 1, 1)) + const(struct.pack('<3f', shine[0], 0, 0))
-        a += b''.join(const(struct.pack('<f', v)) for v in (shine[1], shine[2], 0, 1))
+        a += b''.join(const(struct.pack('<f', v)) for v in (shine[1], shine[2], 0, opacity))
     a += bytes(2) + box
     a += struct.pack('<II', 0x05DC159C, len(bolts))
     for name, bolt in bolts:
@@ -1691,6 +1691,12 @@ def main():
                 ('STD_L_N_MS_2', ()), ('STD_SUNHURT_BK_MRS_2', ()), ('STD_STOKNEES_2BK_N_N', ()), ('STD_WNORMAL_N_PK_A', ()), ('STD_WFAST_N_A_N', ()), ('STD_IWAVE_N_A_A', ()))
                 + ((('STD_TGRENADE_N_A_N', ((50.0, 'throw', ''),)),) if mode == 'sofgren' else ()))
             files[man + 'b.tga'] = tga(32, 32, lambda x, y: (120, 160, 90))
+            if mode == 'sofself':
+                # (the player's own body, where a level has none for him)
+                files[man + 'meso_player.ghb'] = ghb('B', 48.0, bolts, sequences=(('STD_ISTAND_N_A_N', ()), ('CCH_A_FWD_P_2', ())))
+                files[man + 'john_poff.gsq'] = b'#everyone_poff\r\n'
+                # (...and something so thin that it is hardly there)
+                files['ghoul/objects/generic/chair_office/base.ghb'] = ghb('OFFICE', 30.0, [('DUMMY02', (0.0, 0.0, 20.0))], opacity=0.1)
             files[man + ('irqrepgdb' if mode == 'sofgren' else 'irqsoldier2b') + '_poff.gsq'] = b'#everyone_poff\r\n'
             files[man + 'dekker2_poff.gsq'] = b'#everyone_poff\r\n'
             files[man + 'everyone_poff.gsq'] = b'box\r\n' if mode == 'sofpast' else b'_crewhead\r\n'

@@ -853,8 +853,12 @@ lit by the light where they stand and the three nearest lamps of the level
 of a material shines in those lamps is added over it (`R_GhoulShine`), in
 software in 16 bits (`SWR_AddTriangle`), as any surface that is added is. Who
 is under `ghoul/enemy/` has a shadow, a small mask that is filled as he is
-drawn (`R_ShadowBegin`) and laid on the floor under him. The game's own
-settings turn both off: `ghl_specular`, `ghl_shadows`. A material with holes
+drawn (`R_ShadowBegin`) and laid on the level's floors under him, each step
+its part (`r_floors.h`, `r_floors.c`); the game's own is one flat square. The
+player has a body of the level's people too (`SF_Body`), of which he sees no
+more than its shadow (`RF_VIEWERMODEL`); it is all worked out from how he
+moves, and never saved. The game's own settings turn these off:
+`ghl_specular`, `ghl_shadows`, `ghl_player_shadow`. A material with holes
 or glass is mixed with what is behind it, in software in 16 bits as well; 255
 in an 8-bit picture is a hole, never a color to draw. A model leans as
 `AngleVectors` has it, unlike Quake II's on OpenGL. Its
