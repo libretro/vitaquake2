@@ -712,6 +712,7 @@ void	FS_ExecAutoexec (void);
 
 int		FS_FOpenFile (char *filename, RFILE **file);
 void	FS_FCloseFile (RFILE *f);
+qboolean	FS_IsSmacker (const char *name);
 // note: this can't be called from another DLL, due to MS libc issues
 
 /* ghoul.c: Soldier of Fortune's models that are not asked for between the

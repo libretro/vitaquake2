@@ -238,7 +238,7 @@ static int		fs_miss_count;
 static qboolean FS_MissKind (const char *name)
 {
 	static const char *kinds[] = { ".wal", ".pcx", ".tga", ".jpg", ".png",
-		".md2", ".sp2", ".wav", ".ogg", ".bsp", ".cin", ".m32", ".ghb", ".ifl", ".adp" };
+		".md2", ".sp2", ".wav", ".ogg", ".bsp", ".cin", ".smk", ".m32", ".ghb", ".ifl", ".adp" };
 	size_t	len = strlen (name);
 	int		i;
 
@@ -266,6 +266,49 @@ static void FS_MissClear (void)
 {
 	memset (fs_miss, 0, sizeof(fs_miss));
 	fs_miss_count = 0;
+}
+
+/* One of Heretic II's films */
+qboolean FS_IsSmacker (const char *name)
+{
+	size_t	len = strlen (name);
+
+	return len > 4 && !Q_strcasecmp ((char *)name + len - 4, ".smk");
+}
+
+/* The kinds of file that Heretic II has beside its paks, in capitals or
+ * not as it came: "Intro.smk" and "Default.cfg" are asked for as
+ * "intro.smk" and "default.cfg". */
+static qboolean FS_BesidePaks (const char *name)
+{
+	size_t	len = strlen (name);
+
+	return FS_IsSmacker (name) || (len > 4 && !Q_strcasecmp ((char *)name + len - 4, ".cfg"));
+}
+
+/* The file of a directory that is @path's but for capitals: into @path */
+static qboolean FS_AnyCase (char *path)
+{
+	char	all[MAX_OSPATH], *name = strrchr (path, '/'), *found;
+	qboolean	same = false;
+
+	if (!name)
+		return false;
+	name++;
+	Com_sprintf (all, sizeof(all), "%.*s*", (int)(name - path), path);
+	for (found = Sys_FindFirst (all, 0, 0); found; found = Sys_FindNext (0, 0))
+	{
+		char	*is = strrchr (found, '/');
+
+		if (is && !Q_strcasecmp (is + 1, name))
+		{
+			strcpy (name, is + 1);
+			same = true;
+			break;
+		}
+	}
+	Sys_FindClose ();
+	return same;
 }
 
 /* Where @filename is: in a pak (*pak and *index set, nothing opened) or
@@ -333,6 +376,8 @@ static int FS_Locate (char *filename, RFILE **file, pack_t **pak_out, int *index
 			Com_sprintf (netpath, sizeof(netpath), "%s/%s",search->filename, filename);
 			
 			*file = rfopen (netpath, "rb");
+			if (!*file && FS_BesidePaks (filename) && FS_AnyCase (netpath))
+				*file = rfopen (netpath, "rb");
 			if (!*file)
 				continue;
 			

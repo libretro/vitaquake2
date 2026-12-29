@@ -70,7 +70,7 @@ uint32_t	scaled[1024*1024];
 /* Where a texture is made ready: the memory the renderer in use uploads
  * from when it lends it - nothing is then copied on the way - and the
  * scratch otherwise */
-static uint32_t *GL_UploadDest (int texels)
+uint32_t *GL_UploadDest (int texels)
 {
 #ifdef HAVE_RHI
 	if (rhi_active ())

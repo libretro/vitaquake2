@@ -503,16 +503,43 @@ void SV_InitGame (void)
 }
 
 
-/* What is behind a level's name that is a Smacker film's ("" for nothing),
- * or NULL: it is none */
+/* Heretic II's films: what is behind one's name, "" for nothing, or NULL
+ * where the level is none. Behind a "+" is the level that follows, and
+ * behind an "@" the menu that does. */
 static char *SV_AfterFilm (char *levelstring)
 {
-	char	*plus = strchr (levelstring, '+');
-	size_t	n = plus ? (size_t)(plus - levelstring) : strlen (levelstring);
+	size_t	n = strcspn (levelstring, "+@");
 
 	if (n < 4 || Q_strncasecmp (levelstring + n - 4, ".smk", 4))
 		return NULL;
-	return plus ? plus + 1 : levelstring + n;
+	return levelstring + n;
+}
+
+/* The command that brings up the menu behind a film: the file that names
+ * it is the game's, and no other command is taken from it */
+static char *SV_MenuAfterFilm (const char *after)
+{
+	size_t	n;
+
+	if (*after != '@')
+		return "disconnect\nmenu_main\n";
+	n = strspn (after + 1, "abcdefghijklmnopqrstuvwxyz_");
+	if (after[1 + n] || strncmp (after + 1, "menu_", 5) || !Cmd_Exists ((char *)after + 1))
+		return "disconnect\nmenu_main\n";
+	return va("disconnect\n%s\n", after + 1);
+}
+
+static qboolean SV_HasFilm (const char *levelstring, size_t n)
+{
+	char	name[MAX_QPATH];
+	RFILE	*file;
+
+	Com_sprintf (name, sizeof(name), "video/%.*s", (int)n, levelstring);
+	FS_FOpenFile (name, &file);
+	if (!file)
+		return false;
+	FS_FCloseFile (file);
+	return true;
 }
 
 /*
@@ -537,6 +564,7 @@ void SV_Map (qboolean attractloop, char *levelstring, qboolean loadgame)
 	char	*ch;
 	int		l;
 	char	spawnpoint[MAX_QPATH];
+	qboolean	film = false;
 
 	sv.loadgame = loadgame;
 	sv.attractloop = attractloop;
@@ -558,16 +586,19 @@ void SV_Map (qboolean attractloop, char *levelstring, qboolean loadgame)
 		SV_InitGame ();	// the game is just starting
 	}
 
-	/* (Heretic II's films are not played: what comes after one is gone to at
-	 * once, and after the last of them the menu is) */
+	/* (one of Heretic II's films that is not there: what comes after it is
+	 * gone to at once) */
 	while ((ch = SV_AfterFilm (levelstring)) != NULL)
 	{
-		if (!*ch)
+		film = SV_HasFilm (levelstring, ch - levelstring);
+		if (film)
+			break;
+		if (*ch != '+')
 		{
-			Cbuf_AddText ("killserver\nmenu_main\n");
+			Cbuf_AddText (SV_MenuAfterFilm (ch));
 			return;
 		}
-		levelstring = ch;
+		levelstring = ch + 1;
 	}
 
 	strcpy (level, levelstring);
@@ -578,6 +609,12 @@ void SV_Map (qboolean attractloop, char *levelstring, qboolean loadgame)
 	{
 		*ch = 0;
 			Cvar_Set ("nextserver", va("gamemap \"%s\"", ch+1));
+	}
+	else if (film)
+	{
+		ch = SV_AfterFilm (level);
+		Cvar_Set ("nextserver", SV_MenuAfterFilm (ch));
+		*ch = 0;
 	}
 	else
 		Cvar_Set ("nextserver", "");
@@ -605,7 +642,7 @@ void SV_Map (qboolean attractloop, char *levelstring, qboolean loadgame)
 	}
 
 	l = strlen(level);
-	if (l > 4 && !strcmp (level+l-4, ".cin") )
+	if (film || (l > 4 && !strcmp (level+l-4, ".cin")))
 	{
 		SCR_BeginLoadingPlaque ();			// for local system
 		SV_BroadcastCommand ("changing\n");

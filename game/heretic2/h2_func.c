@@ -957,8 +957,8 @@ H2_trigger_mission_take(edict_t *ent)
 
 /* ----------------------------------------------------------- the end */
 
-/* trigger_endgame: the game is played through. Who made it, and the menu
- * behind that. */
+/* trigger_endgame: the game is played through. Its last film, who made it,
+ * and the menu behind that. */
 void
 H2_EndgameUse(edict_t *self, edict_t *other /* unused */, edict_t *activator)
 {
@@ -969,7 +969,7 @@ H2_EndgameUse(edict_t *self, edict_t *other /* unused */, edict_t *activator)
 
 	self->use = NULL;
 	self->touch = NULL;
-	gi.AddCommandString("disconnect\nmenu_credits\n");
+	gi.AddCommandString("map outro.smk@menu_credits\n");
 }
 
 void

@@ -281,57 +281,37 @@ extern unsigned	r_rawpalette[256];
 
 void Draw_StretchRaw (int x, int y, int w, int h, int cols, int rows, byte *data)
 {
-	/* 300 KiB of scratch: keep it off the stack, which is small on consoles
-	 * such as the Switch and 3DS. The renderer is single-threaded, so a
-	 * file-scope buffer is safe and is fully rewritten before use here. */
-	static unsigned	image32[320*240];
-	int			i, j, trows;
-	byte		*source;
-	int			frac, fracstep;
-	float		hscale;
-	int			row;
-	float		t;
-	
+	uint32_t	*texels, *dest;
+	int			i, j, tw, th;
+
+	if (cols < 1 || rows < 1 || cols > 1024 || rows > 1024)
+		return;
+	/* a texel for every pixel there is, in a corner of a texture whose
+	 * sides every device takes; the rest of that is never looked at */
+	for (tw = 1; tw < cols; tw <<= 1)
+		;
+	for (th = 1; th < rows; th <<= 1)
+		;
+
 	GL_Bind (0);
-
-	if (rows<=256)
+	texels = GL_UploadDest (tw * th);
+	for (i = 0; i < rows; i++, data += cols)
 	{
-		hscale = 1;
-		trows = rows;
-	}
-	else
-	{
-		hscale = rows/256.0;
-		trows = 256;
-	}
-	t = rows*hscale / 256;
-
-	unsigned *dest;
-
-	for (i=0 ; i<trows ; i++)
-	{
-		row = (int)(i*hscale);
-		if (row > rows)
-			break;
-		source = data + cols*row;
-		dest = &image32[i*256];
-		fracstep = cols*0x10000/256;
-		frac = fracstep >> 1;
-		for (j=0 ; j<256 ; j++)
-		{
-			dest[j] = r_rawpalette[source[frac>>16]];
-			frac += fracstep;
-		}
+		dest = texels + (size_t)i * tw;
+		for (j = 0; j < cols; j++)
+			dest[j] = r_rawpalette[data[j]];
 	}
 
-	qglTexImage2D(GL_TEXTURE_2D, 0, gl_tex_solid_format, 256, 256, 0, GL_RGBA, GL_UNSIGNED_BYTE, image32);
-	
+	qglTexImage2D(GL_TEXTURE_2D, 0, gl_tex_solid_format, tw, th, 0, GL_RGBA, GL_UNSIGNED_BYTE, texels);
+
 	qglTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
 	qglTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
 
 	qglDisable(GL_ALPHA_TEST);
 
-	DrawPic(x, y, w, h, 0, 0, 1, t);
+	/* (from the middle of its first pixel to that of its last: nothing is
+	 * mixed in from outside it) */
+	DrawPic(x, y, w, h, 0.5f / tw, 0.5f / th, (cols - 0.5f) / tw, (rows - 0.5f) / th);
 
 	qglEnable(GL_ALPHA_TEST);
 }

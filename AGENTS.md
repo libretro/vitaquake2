@@ -232,6 +232,17 @@ film's length. What a film says of itself sizes nothing unchecked: the
 header is validated, the decoder stops at the end of its input and of its
 frame, and a film cut short ends - it is never an error.
 
+Heretic II's are Smacker films (`client/smacker.c`, which knows nothing of
+the engine; `tools/codectest/smktest.c` makes films, holds what comes out
+to what was put in, and damages them). A frame is made from the one
+before, so it is given that one and decodes into the other of the two
+buffers. A second of sound comes with the first frame: it is kept beside
+the picture and fed to the mixer a frame at a time, or a pause would leave
+the two apart. `map intro.smk+level` goes on to a level and
+`map outro.smk@menu_credits` to a menu - only a menu - and a film that is
+not there is passed over. Films and `.cfg` files beside Heretic II's paks
+are found whatever their capitals (`FS_AnyCase`).
+
 ### Zero-copy
 
 Geometry is written once, into the memory the GPU reads: every backend

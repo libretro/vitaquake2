@@ -21,6 +21,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include <libretro_file.h>
 
 #include "client.h"
+#include "smacker.h"
 
 cvar_t *cin_force43;
 extern bool is_soft_render;
@@ -48,6 +49,20 @@ typedef struct
 	byte	*pic_pending;
 	qboolean	pic_ready;
 	qboolean	pending_ready;
+	/* the colours of the frame last decoded, and whether they are others
+	 * than those of the one shown */
+	byte	palette[768];
+	qboolean	recoloured;
+	/* frames a second: @fps_num / @fps_den */
+	int		fps_num, fps_den;
+
+	/* A Smacker film (Heretic II's), and its sound that is ahead of its
+	 * picture - a second of it comes with the first frame - which is kept
+	 * back, so that the two stay together through a pause */
+	smk_t	*smk;
+	byte	*ahead;
+	int		ahead_at, ahead_end, ahead_room;
+	int		ahead_max;		/* the most that comes with a frame */
 
 	// order 1 huffman stuff
 	int		*hnodes1;	// [256][256][2];
@@ -188,6 +203,14 @@ void SCR_StopCinematic (void)
 {
 	cl.cinematictime = 0;	// done
 	cin.pic_ready = cin.pending_ready = false;
+	cin.recoloured = false;
+	SMK_Close (cin.smk);
+	cin.smk = NULL;
+	if (cin.ahead)
+	{
+		Z_Free (cin.ahead);
+		cin.ahead = NULL;
+	}
 	if (cin.pic)
 	{
 		Z_Free (cin.pic);
@@ -396,6 +419,59 @@ static void Huff1Decompress (cblock_t in, byte *out, int size)
 		memset (out + done, 0, size - done);
 }
 
+/* The frame a film is at after @ms, and when a frame is due */
+static int cin_frame_at (int ms)
+{
+	return (int)((int64_t)ms * cin.fps_num / ((int64_t)cin.fps_den * 1000));
+}
+
+static int cin_time_of (int frame)
+{
+	return (int)((int64_t)frame * 1000 * cin.fps_den / cin.fps_num);
+}
+
+/* A film's bytes for the Smacker decoder */
+static int cin_smk_read (void *user, void *buffer, int len)
+{
+	(void)user;
+	return cin_read (buffer, len) ? len : 0;
+}
+
+static qboolean SCR_ReadSmackerFrame (byte *pic)
+{
+	int		recoloured, came, size = cin.s_width * cin.s_channels, bytes;
+
+	/* (what is still ahead goes to the front where there is no room
+	 * behind it: once in many frames) */
+	if (cin.ahead && cin.ahead_room - cin.ahead_end < cin.ahead_max)
+	{
+		memmove (cin.ahead, cin.ahead + cin.ahead_at, cin.ahead_end - cin.ahead_at);
+		cin.ahead_end -= cin.ahead_at;
+		cin.ahead_at = 0;
+	}
+	/* (a film whose sound runs away from its picture loses it) */
+	if (cin.ahead && cin.ahead_room - cin.ahead_end < cin.ahead_max)
+		cin.ahead_at = cin.ahead_end = 0;
+	if (!SMK_Frame (cin.smk, cin.pic_ready ? cin.pic : NULL, pic, cin.palette, &recoloured,
+			cin.ahead ? cin.ahead + cin.ahead_end : NULL, &came))
+		return false;
+	if (recoloured)
+		cin.recoloured = true;
+	if (cin.ahead)
+	{
+		cin.ahead_end += came;
+		/* this frame's part of what there is */
+		bytes = (int)((int64_t)(cl.cinematicframe + 1) * cin.s_rate * cin.fps_den / cin.fps_num
+				- (int64_t)cl.cinematicframe * cin.s_rate * cin.fps_den / cin.fps_num) * size;
+		if (bytes > cin.ahead_end - cin.ahead_at)
+			bytes = cin.ahead_end - cin.ahead_at;
+		S_RawSamples (bytes / size, cin.s_rate, cin.s_width, cin.s_channels, cin.ahead + cin.ahead_at);
+		cin.ahead_at += bytes;
+	}
+	cl.cinematicframe++;
+	return true;
+}
+
 /*
 ==================
 SCR_ReadNextFrame
@@ -415,6 +491,9 @@ static qboolean SCR_ReadNextFrame (byte *pic)
 	cblock_t	in;
 	int		start, end, count;
 
+	if (cin.smk)
+		return SCR_ReadSmackerFrame (pic);
+
 	/* read the next frame */
 	if (!cin_read (&command, 4))
 		return false;
@@ -424,9 +503,9 @@ static qboolean SCR_ReadNextFrame (byte *pic)
 
 	if (command == 1)
 	{	/* read palette */
-		if (!cin_read (cl.cinematicpalette, sizeof(cl.cinematicpalette)))
+		if (!cin_read (cin.palette, sizeof(cin.palette)))
 			return false;
-		cl.cinematicpalette_active=0;	/* dubious....  exposes an edge case */
+		cin.recoloured = true;
 	}
 
 	/* decompress the next frame */
@@ -457,6 +536,16 @@ static qboolean SCR_ReadNextFrame (byte *pic)
 	return true;
 }
 
+/* The frame last decoded is the one that is shown: with its own colours */
+static void SCR_ShowFrameColours (void)
+{
+	if (!cin.recoloured)
+		return;
+	memcpy (cl.cinematicpalette, cin.palette, sizeof(cl.cinematicpalette));
+	cl.cinematicpalette_active = false;
+	cin.recoloured = false;
+}
+
 /*
 ==================
 SCR_RunCinematic
@@ -479,23 +568,26 @@ void SCR_RunCinematic (void)
 
 	if (cls.key_dest != key_game)
 	{	// pause if menu or console is up
-		cl.cinematictime = cls.realtime - cl.cinematicframe*1000/14;
+		cl.cinematictime = cls.realtime - cin_time_of (cl.cinematicframe);
 		return;
 	}
 
-	frame = (cls.realtime - cl.cinematictime)*14.0/1000;
+	frame = cin_frame_at (cls.realtime - cl.cinematictime);
 	if (frame <= cl.cinematicframe)
 		return;
 	if (frame > cl.cinematicframe+1)
 	{
 		Com_Printf ("Dropped frame: %i > %i\n", frame, cl.cinematicframe+1);
-		cl.cinematictime = cls.realtime - cl.cinematicframe*1000/14;
+		cl.cinematictime = cls.realtime - cin_time_of (cl.cinematicframe);
 	}
+	/* (the first frame stays until there is another) */
+	if (cin.pending_ready)
 	{
 		byte	*shown = cin.pic;
 		cin.pic = cin.pic_pending;
 		cin.pic_pending = shown;
-		cin.pic_ready = cin.pending_ready;
+		cin.pic_ready = true;
+		SCR_ShowFrameColours ();
 	}
 	cin.pending_ready = cin.pic_pending && SCR_ReadNextFrame (cin.pic_pending);
 	if (!cin.pending_ready)
@@ -584,12 +676,15 @@ qboolean SCR_DrawCinematic (void)
 
 	if (cin_force43->value)
 	{
+		/* (a .cin fills a 4:3 screen; Heretic II's are wider than that,
+		 * their pixels square) */
+		int shape_w = cin.smk ? cin.width : 4, shape_h = cin.smk ? cin.height : 3;
 		int border_color = is_soft_render ? darkest_color : 0;
 
-		w  = viddef.height * 4 / 3;
+		w  = viddef.height * shape_w / shape_h;
 		w  = (w > viddef.width) ? viddef.width : w;
 		w &= ~3;
-		h  = w * 3 / 4;
+		h  = w * shape_h / shape_w;
 		x  = (viddef.width - w) >> 1;
 		y  = (viddef.height - h) >> 1;
 
@@ -620,6 +715,45 @@ qboolean SCR_DrawCinematic (void)
 	return true;
 }
 
+/* One of Heretic II's films, whose file is open */
+static void SCR_PlaySmacker (char *name, int length)
+{
+	smk_info_t	info;
+
+	cin.smk = SMK_Open (cin_smk_read, NULL, length, &info);
+	if (!cin.smk)
+	{
+		Com_Printf ("%s: not a cinematic that is played\n", name);
+		rfclose (cl.cinematic_file);
+		cl.cinematic_file = NULL;
+		SCR_FinishCinematic ();
+		cl.cinematictime = 0;	/* done */
+		return;
+	}
+	cin.width = info.width;
+	cin.height = info.height;
+	cin.fps_num = 1000000;
+	cin.fps_den = info.frame_us;
+	cin.s_rate = info.rate;
+	cin.s_width = info.sample_bytes;
+	cin.s_channels = info.channels;
+	cin.ahead_at = cin.ahead_end = 0;
+	if (info.rate)
+	{
+		cin.ahead_max = info.sound_max;
+		cin.ahead_room = info.sound_max * 4;
+		cin.ahead = Z_Malloc (cin.ahead_room);
+	}
+	memset (cin.palette, 0, sizeof(cin.palette));
+	cin.recoloured = true;
+	cin.pic = Z_Malloc (cin.width * cin.height);
+	cin.pic_pending = Z_Malloc (cin.width * cin.height);
+	cin.pending_ready = false;
+	cin.pic_ready = SCR_ReadNextFrame (cin.pic);
+	SCR_ShowFrameColours ();
+	cl.cinematictime = curtime;
+}
+
 /*
 ==================
 SCR_PlayCinematic
@@ -628,7 +762,7 @@ SCR_PlayCinematic
 */
 void SCR_PlayCinematic (char *arg)
 {
-	int		width, height;
+	int		width, height, length;
 	byte	*palette;
 	char	name[MAX_OSPATH], *dot;
 
@@ -661,7 +795,7 @@ void SCR_PlayCinematic (char *arg)
 	}
 
 	Com_sprintf (name, sizeof(name), "video/%s", arg);
-	FS_FOpenFile (name, &cl.cinematic_file);
+	length = FS_FOpenFile (name, &cl.cinematic_file);
 	if (!cl.cinematic_file)
 	{
 //		Com_Error (ERR_DROP, "Cinematic %s not found.\n", name);
@@ -673,6 +807,12 @@ void SCR_PlayCinematic (char *arg)
 	SCR_EndLoadingPlaque ();
 
 	cls.state = ca_active;
+
+	if (FS_IsSmacker (arg))
+	{
+		SCR_PlaySmacker (name, length);
+		return;
+	}
 
 	cin_read (&width, 4);
 	cin_read (&height, 4);
@@ -701,11 +841,14 @@ void SCR_PlayCinematic (char *arg)
 	}
 
 	Huff1TableInit ();
+	cin.fps_num = 14;
+	cin.fps_den = 1;
 
 	cl.cinematicframe = 0;
 	cin.pic = Z_Malloc (cin.width * cin.height);
 	cin.pic_pending = Z_Malloc (cin.width * cin.height);
 	cin.pending_ready = false;
 	cin.pic_ready = SCR_ReadNextFrame (cin.pic);
+	SCR_ShowFrameColours ();
 	cl.cinematictime = curtime;
 }

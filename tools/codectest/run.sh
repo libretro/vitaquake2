@@ -32,6 +32,9 @@ ${CC:-cc} -O2 -g $CFLAGS -D__LIBRETRO__ $INC tools/codectest/aliastest.c ref_com
 # (...and Soldier of Fortune's models and levels: ghoultest.c)
 ${CC:-cc} -O2 -g $CFLAGS -D__LIBRETRO__ $INC tools/codectest/ghoultest.c qcommon/ghoul.c qcommon/bsp46.c -o "$T/ghoultest" -lm
 "$T/ghoultest"
+# (...and Heretic II's films: smktest.c)
+${CC:-cc} -O2 -g $CFLAGS -D__LIBRETRO__ $INC tools/codectest/smktest.c client/smacker.c -o "$T/smktest" -lm
+"$T/smktest"
 
 MINGW=${MINGW:-x86_64-w64-mingw32-gcc}
 WINE=${WINE:-}

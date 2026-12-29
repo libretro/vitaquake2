@@ -945,7 +945,43 @@ open(sys.argv[1] + '/h2film/base/autoexec.cfg', 'w').write('alias d1 \"map intro
       RHITEST_VERBOSE=1 "$WORK/host_soft" "$CORE" "$WORK/h2film/base/Htic2-0.pak" 120 960x544 960 544 > "$WORK/log.txt" 2>&1 || return 1
       ! grep -a "smk" "$WORK/log.txt"
    }
-   check "core in software: ...and its film is passed over for the level behind it" h2_film
+   check "core in software: ...and a film that is not there is passed over for the level behind it" h2_film
+   # (...one that is there, in the capitals it came with, is played: much
+   # of it is five colours. Then the level behind it is up; and the
+   # one a game begins with, which its Default.cfg names, has the menu)
+   if cc -O1 -I. tools/codectest/smktest.c client/smacker.c -o "$WORK/smktest" -lm; then
+      mkdir -p "$WORK/h2film/base/video" "$WORK/h2menu/base/video"
+      "$WORK/smktest" "$WORK/h2film/base/video/Intro.smk" 60 && cp "$WORK/h2film/base/video/Intro.smk" "$WORK/h2menu/base/video/Bumper.smk" || fails=$((fails + 1))
+      h2_plays() { # h2_plays DIRECTORY FRAMES AT_LEAST AT_MOST: the film's red in the picture, and no click in the sound
+         RHITEST_AUDIO=1500 RHITEST_PICTURE="$WORK/h2film.rgba" "$WORK/host_soft" "$CORE" "$WORK/$1/base/Htic2-0.pak" $2 960x544 960 544 || return 1
+         colour "$WORK/h2film.rgba" 960 544 203 0 0 $3 $4
+      }
+      check "core in software: ...one that is there is played" h2_plays h2film 150 45000 75000
+      check "core in software: ...and gives way to the level" h2_plays h2film 420 0 200
+      check "core on OpenGL: Heretic II's film" env RHITEST_RENDERER=opengl "$WORK/host_gl" "$WORK/h2film_gl.rgba" 150 "$CORE" "$WORK/h2film/base/Htic2-0.pak"
+      check "core on OpenGL: ...as large" colour "$WORK/h2film_gl.rgba" 960 544 203 0 0 45000 75000
+      python3 -c "
+import re, struct, sys
+base = sys.argv[1] + '/h2menu/base/'
+pak = bytearray(open(base + 'Htic2-0.pak', 'rb').read())
+at, size = struct.unpack_from('<2i', pak, 4)
+for entry in range(at, at + size, 64):
+    if pak[entry:entry + 12] == b'default.cfg\0':
+        first, length = struct.unpack_from('<2i', pak, entry + 56)
+        text = bytes(pak[first:first + length])
+        pak[entry:entry + 11] = b'nothing.cfg'
+open(base + 'Htic2-0.pak', 'wb').write(pak)
+open(base + 'Default.cfg', 'wb').write(text + b'\nalias demo_loop \"map bumper.smk@menu_main\"\n')" "$WORK" || fails=$((fails + 1))
+      check "core in software: ...the one a game begins with is played" h2_plays h2menu 150 45000 75000
+      h2_menu_after() {
+         one=$("$WORK/host_soft" "$CORE" "$WORK/h2menu/base/Htic2-0.pak" 420 960x544 960 544 2>&1 | grep "^picture hash") || return 1
+         two=$(RHITEST_PAD=380:5:3 "$WORK/host_soft" "$CORE" "$WORK/h2menu/base/Htic2-0.pak" 420 960x544 960 544 2>&1 | grep "^picture hash")
+         [ -n "$two" ] && [ "$one" != "$two" ] || { echo "no menu is seen: $one"; return 1; }
+      }
+      check "core in software: ...and has the menu behind it" h2_menu_after
+   else
+      fails=$((fails + 1))
+   fi
    sof_throw() {
       rm -rf "$WORK/sofequip/base/save"
       RHITEST_VERBOSE=1 RHITEST_PAD=$1 "$WORK/host_soft" "$CORE" "$WORK/sofequip/base/pak0.pak" 420 960x544 960 544 > "$WORK/log.txt" 2>&1 || { tail -5 "$WORK/log.txt"; return 1; }
