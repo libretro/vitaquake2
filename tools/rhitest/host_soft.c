@@ -233,7 +233,7 @@ static int16_t RETRO_CALLCONV input_state(unsigned port, unsigned device, unsign
          button = (unsigned)strtoul(script + 1, (char **)&script, 10);
       if (*script == ':')
          held = (unsigned)strtoul(script + 1, (char **)&script, 10);
-      if (runs >= at && runs < at + held && button < 15)
+      if (runs >= at && runs < at + held && button < 16)
          mask |= (int16_t)(1 << button);
       if (*script == ',')
          script++;
@@ -242,7 +242,7 @@ static int16_t RETRO_CALLCONV input_state(unsigned port, unsigned device, unsign
    }
    if (id == RETRO_DEVICE_ID_JOYPAD_MASK)
       return mask;
-   return (id < 15 && (mask & (1 << id))) ? 1 : 0;
+   return (id < 16 && (mask & (1 << id))) ? 1 : 0;
 }
 
 int main(int argc, char **argv)

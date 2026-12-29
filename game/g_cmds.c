@@ -1668,6 +1668,14 @@ ClientCommand(edict_t *ent)
 	{
 		Cmd_InvUse_f(ent);
 	}
+	else if (sof_active && (!Q_stricmp(cmd, "weapondrop") || !Q_stricmp(cmd, "invdrop")))
+	{
+		SF_DropWeapon(ent);
+	}
+	else if (sof_active && !Q_stricmp(cmd, "itemdrop"))
+	{
+		SF_DropEquip(ent);
+	}
 	else if (Q_stricmp(cmd, "invdrop") == 0)
 	{
 		Cmd_InvDrop_f(ent);

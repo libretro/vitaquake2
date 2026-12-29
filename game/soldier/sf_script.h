@@ -94,6 +94,5 @@ qboolean SF_TellVehicle(edict_t *ent, const sf_told_t *told);
 void SF_FollowVehicles(void);
 
 /* a scene is played: those who are not in it wait */
-qboolean SF_InScene(void);
 
 #endif

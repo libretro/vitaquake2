@@ -826,6 +826,15 @@ game before it saves (`MaySave`, NULL where there is no limit), and what is
 counted of a level (`SF_Count`, a new one last) goes into its saved state;
 of the levels before, into `stat_..._base`.
 
+Noise raises an alarm (`sf_alarm.c`; `SF_Alarm` beside `SF_Noise`), and while
+it is up more of them come: whom a level's `spawn1` to `spawn3` name, from
+the places in its `maps/<name>.nvb` that the player does not see, as often as
+the skill and the scripts' `ai_spawnfrequency` have it. They are loaded with
+the level, and none come where a level is near the number of entities there
+may be. The status bar has it (`STAT_SF_ALARM`); `part`, `meter` and `blink`
+draw a part of a picture. What a weapon weighs, and how loud it is, is in
+`sf_weapons`.
+
 Guns that nobody holds (`sf_guns.c`) are a base that is hit and parts that
 turn on it, each an entity placed by what it is on. Who is not a player hurts
 him by `SF_ToPlayer`. A prop's `skin` is the line of its picture's `.ifl`.

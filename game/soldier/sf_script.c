@@ -108,6 +108,7 @@ static struct
 	sf_flight_t flight;
 	vec3_t zones[RIDES][RIDE_POINTS];
 	int more[SF_COUNTS - SF_COUNTS_FIRST]; /* (more of counts.of) */
+	sf_alarm_t alarm;
 } sf_play;
 
 /* (what is read from files, again when a level is loaded) */
@@ -140,6 +141,12 @@ int *
 SF_Count(int of)
 {
 	return (of < SF_COUNTS_FIRST) ? &sf_play.counts.of[of] : &sf_play.more[of - SF_COUNTS_FIRST];
+}
+
+sf_alarm_t *
+SF_AlarmState(void)
+{
+	return &sf_play.alarm;
 }
 
 float *
@@ -2645,9 +2652,11 @@ SF_RunScript(int slot)
 				b = SF_Pop(&run);
 				a = SF_Pop(&run);
 
-				if (a.string && b.string && !strncmp(a.string, "menu_", 5))
+				/* (a number or a text) */
+				if (a.string && (!strncmp(a.string, "menu_", 5) || !strcmp(a.string, "ai_spawnfrequency") ||
+						!strcmp(a.string, "stat_moneyadd")))
 				{
-					gi.cvar_set((char *)a.string, (char *)b.string);
+					gi.cvar_set((char *)a.string, b.string ? (char *)b.string : va("%g", SF_Float(&b)));
 				}
 
 				if (a.string && b.string && !strcmp(a.string, "menu_nextmap"))
@@ -3038,6 +3047,7 @@ SF_LevelScript(const char *name)
 	SF_AddPackage(level.mapname);
 	SF_AddPackage("general");
 	SF_AddPackage("singleplr");
+	SF_AddPackage("items");
 	SF_LoadBriefing();
 
 	if (!name)

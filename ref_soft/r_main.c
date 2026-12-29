@@ -1470,6 +1470,7 @@ refexport_t SWR_GetRefAPI (refimport_t rimp)
 
    re.DrawGetPicSize    = SWR_Draw_GetPicSize;
    re.DrawPic           = SWR_Draw_Pic;
+   re.DrawPicPart       = SWR_Draw_PicPart;
    re.DrawStretchPic    = SWR_Draw_StretchPic;
    re.DrawChar          = SWR_Draw_Char;
    re.DrawTileClear     = SWR_Draw_TileClear;

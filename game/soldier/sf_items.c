@@ -87,9 +87,79 @@ SF_InitItems(gitem_t *list, int first)
 	return first + (int)(sizeof(sf_items) / sizeof(sf_items[0]));
 }
 
+/* Lets go of one: it lies before him. What a weapon has in it is in its
+ * dmg, and one more. */
+edict_t *
+SF_DropItem(edict_t *ent, const char *classname)
+{
+	edict_t *drop = G_Spawn();
+	vec3_t way, forward, at;
+	trace_t tr;
+
+	drop->classname = (char *)classname;
+	drop->spawnflags = DROPPED_ITEM;
+	VectorCopy(ent->s.origin, drop->s.origin);
+
+	if (!SF_SpawnItem(drop) || !drop->inuse)
+	{
+		return NULL;
+	}
+
+	VectorSet(way, 0, ent->client->v_angle[YAW], 0);
+	AngleVectors(way, forward, NULL, NULL);
+	VectorMA(ent->s.origin, 20, forward, at);
+	tr = gi.trace(ent->s.origin, drop->mins, drop->maxs, at, ent, MASK_SOLID);
+	VectorCopy(tr.endpos, drop->s.origin);
+	drop->s.angles[YAW] = random() * 360;
+	VectorScale(forward, 250, drop->velocity);
+	drop->velocity[2] = 150;
+	drop->solid = SOLID_TRIGGER;
+	drop->movetype = MOVETYPE_TOSS;
+	drop->touch = Touch_Item;
+	drop->owner = ent;
+	drop->timestamp = level.time + 2;
+	/* (it stays, except where there are ever more of them) */
+	drop->think = deathmatch->value ? G_FreeEdict : NULL;
+	drop->nextthink = deathmatch->value ? level.time + 20 : 0;
+	gi.linkentity(drop);
+	gi.cprintf(ent, PRINT_HIGH, "Dropped a %s\n", drop->item->pickup_name);
+	return drop;
+}
+
+/* There is one more than he can carry: the rounds in it he takes, once, and
+ * is told. It stays. */
+#define TOO_MUCH_TOLD(ent) ((ent)->touch_debounce_time)
+#define EMPTIED 0x00100000
+
+static void
+SF_TooMuch(edict_t *ent, edict_t *other)
+{
+	char line[256];
+
+	if (level.time < TOO_MUCH_TOLD(ent))
+	{
+		return;
+	}
+
+	TOO_MUCH_TOLD(ent) = level.time + 5;
+
+	if (!(ent->spawnflags & EMPTIED) && (ent->dmg != 1) && SF_TakeRounds(other->client, ent->item, ent->dmg))
+	{
+		ent->spawnflags |= EMPTIED;
+		ent->dmg = 1;
+		gi.sound(other, CHAN_ITEM, gi.soundindex(ent->item->pickup_sound), 1, ATTN_NORM, 0);
+	}
+
+	/* (strip/items.sp; a game saved before it was read has not got it) */
+	gi.centerprintf(other, "%s", SF_Line(0x332, line, sizeof(line)) ? line : "You can't carry any more weapons.\n");
+}
+
 static qboolean
 SF_Pickup(edict_t *ent, edict_t *other)
 {
+	/* (of ammunition for how many come, and of armor for how tough) */
+	static const float ammo_times[] = { 2, 1, 1, 1, 5 }, armor_times[] = { 2, 1, 1, 1, 0.5f };
+
 	gclient_t *client = other->client;
 	int kind = ent->item->tag / 1000, most = ent->item->tag % 1000;
 	int count = ent->count ? ent->count : ent->item->quantity;
@@ -103,6 +173,17 @@ SF_Pickup(edict_t *ent, edict_t *other)
 	}
 
 	have = &client->pers.inventory[ITEM_INDEX(store)];
+
+	/* (he has just let go of it) */
+	if ((ent->owner == other) && (level.time < ent->timestamp))
+	{
+		return false;
+	}
+
+	if (!deathmatch->value && ((kind == KIND_AMMO) || (kind == KIND_ARMOR)))
+	{
+		count = (int)(count * ((kind == KIND_AMMO) ? ammo_times[SF_Spawning()] : armor_times[SF_Tough()]));
+	}
 
 	switch (kind)
 	{
@@ -138,11 +219,23 @@ SF_Pickup(edict_t *ent, edict_t *other)
 
 			if (*have)
 			{
-				return (ent->spawnflags & DROPPED_ITEM) && SF_TakeRounds(client, ent->item);
+				return (ent->spawnflags & DROPPED_ITEM) && (ent->dmg != 1) && SF_TakeRounds(client, ent->item, ent->dmg);
+			}
+
+			if (SF_CarryMost() && (SF_Weight(ent->item) + SF_Carried(client) > SF_CarryMost()))
+			{
+				SF_TooMuch(ent, other);
+				return false;
 			}
 
 			*have = 1;
 			SF_FillClip(client, ent->item);
+
+			if (ent->dmg)
+			{
+				SF_SetClip(client, ent->item, ent->dmg - 1);
+			}
+
 			client->newweapon = ent->item;
 			g_edicts->style = 0;
 			break;

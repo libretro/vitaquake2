@@ -1020,6 +1020,29 @@ open(base + 'Default.cfg', 'wb').write(text + b'\nalias demo_loop \"map bumper.s
       ! [ -d "$WORK/sofsaves/base/save/quick0" ] || { echo "one was saved that was refused"; return 1; }
    }
    check "core in software: ...a level has as many saves as it is played with" sof_saves
+   # (how much he can carry, and that he lets go of what he has: what was too
+   # much is his then. And somebody comes from behind, where the alarm is up,
+   # and shoots him; where a level has nobody come, he stays as he was)
+   for m in sofcarry sofalarm; do python3 $T/make_pak.py "$WORK/$m" $m || fails=$((fails + 1)); done
+   check "core in software: Soldier of Fortune: a weapon too many is left, and one is dropped for it" sof_says sofcarry 200:15:4,400:15:4 500 "That is too much." "Dropped a Combat shotgun" "Dropped a Heavy machine gun"
+   sof_alarm() { # sof_alarm RATE FILE
+      sed "s/ai_spawnfrequency 10/ai_spawnfrequency $1/" $T/make_pak.py > "$WORK/alarm_pak.py" && python3 "$WORK/alarm_pak.py" "$WORK/sofalarm" sofalarm || return 1
+      RHITEST_PAD=150:13:400 RHITEST_PICTURE="$2" "$WORK/host_soft" "$CORE" "$WORK/sofalarm/base/pak0.pak" 1200 960x544 960 544
+   }
+   sof_alarmed() {
+      sof_alarm 10 "$WORK/alarm.rgba" && sof_alarm 0 "$WORK/calm.rgba" || return 1
+      python3 -c "
+import sys
+def bar(name):
+    data = open(name, 'rb').read()
+    row = data[(544 - 25) * 960 * 4:][:170 * 4]
+    return sum(row[i] > 150 and row[i + 1] < 40 and row[i + 2] < 40 for i in range(0, len(row), 4))
+hurt, well = bar(sys.argv[1]), bar(sys.argv[2])
+print(hurt, well)
+sys.exit(not (well > 110 and hurt < well - 10))" "$WORK/alarm.rgba" "$WORK/calm.rgba"
+   }
+   check "core in software: ...what he shoots has somebody come from behind" sof_alarmed
+   check "core in software: ...damaged lists of a level's places" damaged "$WORK/host_soft" maps/box.nvb 40 sofalarm base
    dog_lives() { ! sof_says sofdog 1:7:1 400 "The dog is dead"; }
    check "core in software: ...lives if nobody shoots it" dog_lives
    check "core in software: ...and dies if somebody does" sof_says sofdog 60:13:330 400 "The dog is dead"

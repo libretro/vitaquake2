@@ -42,44 +42,47 @@ typedef struct
 	/* what else it can do, what comes after that, and the rounds it takes */
 	const char *alt, *after;
 	int cost, other;
+	/* how much each of the two raises the alarm, and what it weighs */
+	float heard, alt_heard;
+	int weight;
 } sf_weapon_t;
 
 static const sf_weapon_t sf_weapons[] = {
 	{ "item_weapon_knife", "knife", "READY", "IDLE", "FIRE1_1A", NULL, "DONE", NULL,
-	  NULL, 0, 22, 0, 0, 0, 64, 0, NULL, SHOOTS_BULLET, NULL, NULL, "FIRE2_1", "FIRE2_2", 1, ALT_THROW },
+	  NULL, 0, 22, 0, 0, 0, 64, 0, NULL, SHOOTS_BULLET, NULL, NULL, "FIRE2_1", "FIRE2_2", 1, ALT_THROW, 0, 0, 0 },
 	{ "item_weapon_pistol1", "pistol1", "READY_A", "IDLE_A", "FIRE1_A", "RELOAD_A", "DONE_A", "DRYFIRE_1HAND",
 	  "item_ammo_sp_pistol", 18, 45, 0, 0.3f, 1.5f, 1536, 1, "weapons/gpistol/fire.wav",
-	  SHOOTS_BULLET, NULL, NULL, NULL, NULL, 0, ALT_NONE },
+	  SHOOTS_BULLET, NULL, NULL, NULL, NULL, 0, ALT_NONE, 0.03f, 0, 1 },
 	{ "item_weapon_pistol2", "pistol2", "READY_A", "IDLE_A", "FIRE1_A", "RELOAD_A", "DONE_A", "DRYFIRE_LHAND",
 	  "item_ammo_sp_pistol2", 9, 120, 0, 0.2f, 0.8f, 2400, 5, "weapons/dpistol/fire.wav",
-	  SHOOTS_BULLET, NULL, NULL, NULL, NULL, 0, ALT_NONE },
+	  SHOOTS_BULLET, NULL, NULL, NULL, NULL, 0, ALT_NONE, 0.08f, 0, 1 },
 	{ "item_weapon_machinepistol", "mpistol", "READY", "IDLE", "FIRE2_1", "RELOAD", "DONE", "DRYFIRE",
 	  "item_ammo_sp_pistol", 32, 40, 0, 0.6f, 3.5f, 1536, 0, "weapons/ipistol/fire.wav",
-	  SHOOTS_BULLET, NULL, NULL, NULL, NULL, 0, ALT_NONE },
+	  SHOOTS_BULLET, NULL, NULL, NULL, NULL, 0, ALT_NONE, 0, 0, 2 },
 	{ "item_weapon_assault_rifle", "assaultrifle", "READY", "IDLE_A", "FIRE1_A", "RELOAD_A", "DONE_A", "DRYFIRE_UP",
 	  "item_ammo_sp_auto", 40, 45, 0, 0.4f, 1.8f, 1536, 0, "weapons/assault/fire.wav",
-	  SHOOTS_BULLET, NULL, NULL, NULL, NULL, 0, ALT_NONE },
+	  SHOOTS_BULLET, NULL, NULL, NULL, NULL, 0, ALT_NONE, 0.03f, 0, 2 },
 	{ "item_weapon_sniper_rifle", "sniperrifle", "READY", "IDLE_A", "FIRE1", "RELOAD", "DONE_A", "DRYFIRE",
 	  "item_ammo_sp_auto", 6, 80, 0, 0, 0, 4800, 2, "weapons/sniper/fire.wav",
-	  SHOOTS_BULLET, NULL, NULL, "SCOPEIN", NULL, 0, ALT_SCOPE },
+	  SHOOTS_BULLET, NULL, NULL, "SCOPEIN", NULL, 0, ALT_SCOPE, 0, 0, 2 },
 	{ "item_weapon_shotgun", "shotgun", "READY", "IDLE", "FIRE1", "RELOAD_LOOP", "DONE", "DRYFIRE",
 	  "item_ammo_sp_shotgun", 8, 14, 12, 3.5f, 3.5f, 1024, 5, "weapons/shotgun/fire.wav",
-	  SHOOTS_BULLET, NULL, NULL, NULL, NULL, 0, ALT_NONE },
+	  SHOOTS_BULLET, NULL, NULL, NULL, NULL, 0, ALT_NONE, 0.2f, 0, 2 },
 	{ "item_weapon_autoshotgun", "autoshotgun", "READY", "IDLE", "FIRE1", "RELOAD", "DONE", "DRYFIRE",
 	  "item_ammo_sp_slug", 10, 100, 0, 1.5f, 1.5f, 1536, 4, "weapons/autoshot/fire.wav",
-	  SHOOTS_SLUG, NULL, NULL, "FIRE2", NULL, 2, ALT_BLAST },
+	  SHOOTS_SLUG, NULL, NULL, "FIRE2", NULL, 2, ALT_BLAST, 0.04f, 0.02f, 2 },
 	{ "item_weapon_machinegun", "machinegun", "READY", "IDLE", "FIRE1_1", "RELOAD", "DONE", "DRYFIRE",
 	  "item_ammo_sp_auto", 40, 100, 0, 0.1f, 0.4f, 2400, 0, "weapons/mgun/fire.wav",
-	  SHOOTS_BULLET, NULL, NULL, "FIRE2", NULL, 10, ALT_BURNING },
+	  SHOOTS_BULLET, NULL, NULL, "FIRE2", NULL, 10, ALT_BURNING, 0.08f, 0.01f, 2 },
 	{ "item_weapon_rocketlauncher", "rocket", "READY", "IDLE", "FIRE1", "RELOAD", "DONE", "DRYFIRE",
 	  "item_ammo_sp_rocket", 4, 250, 0, 0, 0, 0, 0, "weapons/rocket/fire.wav",
-	  SHOOTS_ROCKET, NULL, NULL, "FIRE2", NULL, 1, ALT_SPLIT },
+	  SHOOTS_ROCKET, NULL, NULL, "FIRE2", NULL, 1, ALT_SPLIT, 0.2f, 0.1f, 3 },
 	{ "item_weapon_flamegun", "flamegun", "READY", "IDLE", "FIRE1_1", NULL, "DONE", "DRYFIRE",
 	  NULL, 60, 10, 0, 0, 0, 280, 0, "weapons/flamegun/fire.wav",
-	  SHOOTS_FLAME, "FIRE1_IDLE", "FIRE1_2", "FIRE2_1", "FIRE2_2", 6, ALT_FIREBALL },
+	  SHOOTS_FLAME, "FIRE1_IDLE", "FIRE1_2", "FIRE2_1", "FIRE2_2", 6, ALT_FIREBALL, 0, 0.3f, 3 },
 	{ "item_weapon_microwavepulse", "mpg", "READY", "IDLE", "FIRE2", "RELOAD", "DONE", "DRYFIRE",
 	  "item_ammo_sp_battery", 30, 20, 0, 0, 0, 1024, 0, "weapons/mpg/fire.wav",
-	  SHOOTS_BEAM, "FIRE2_LOOP", "FIRE2_END", "FIRE1", "CHARGE", 10, ALT_BURST }
+	  SHOOTS_BEAM, "FIRE2_LOOP", "FIRE2_END", "FIRE1", "CHARGE", 10, ALT_BURST, 0, 0, 3 }
 };
 
 #define SF_WEAPONS ((int)(sizeof(sf_weapons) / sizeof(sf_weapons[0])))
@@ -145,6 +148,40 @@ SF_ClipSize(const gitem_t *item)
 	return weapon ? weapon->clip : 0;
 }
 
+void
+SF_SetClip(gclient_t *client, const gitem_t *item, int rounds)
+{
+	const sf_weapon_t *weapon = SF_Weapon(item);
+
+	if (weapon)
+	{
+		SF_CLIP(client, weapon) = (rounds > weapon->clip) ? weapon->clip : (rounds < 0) ? 0 : rounds;
+	}
+}
+
+int
+SF_Weight(const gitem_t *item)
+{
+	const sf_weapon_t *weapon = SF_Weapon(item);
+
+	return weapon ? weapon->weight : 0;
+}
+
+int
+SF_Carried(const gclient_t *client)
+{
+	const gitem_t *item;
+	int i, all = 0;
+
+	for (i = 0; i < SF_WEAPONS; i++)
+	{
+		item = FindItemByClassname((char *)sf_weapons[i].classname);
+		all += (item && client->pers.inventory[ITEM_INDEX(item)]) ? sf_weapons[i].weight : 0;
+	}
+
+	return all;
+}
+
 /* (a weapon that is found has a full magazine) */
 void
 SF_FillClip(gclient_t *client, const gitem_t *item)
@@ -208,6 +245,8 @@ SF_PrecacheWeapon(const gitem_t *item)
 	}
 
 	SV_GhoulIndex(SF_WeaponModel(weapon));
+	/* (it may be let go of) */
+	SV_GhoulIndex(item->world_model);
 
 	if (weapon->noise)
 	{
@@ -471,6 +510,7 @@ SF_Fire(edict_t *ent, const sf_weapon_t *weapon)
 	gi.WriteByte(MZ_SILENCED | MZ_BLASTER2);
 	gi.multicast(ent->s.origin, MULTICAST_PVS);
 	PlayerNoise(ent, start, PNOISE_WEAPON);
+	SF_Alarm(weapon->heard);
 }
 
 /* what else a weapon can do is done */
@@ -511,6 +551,7 @@ SF_AltFire(edict_t *ent, const sf_weapon_t *weapon)
 	}
 
 	PlayerNoise(ent, start, PNOISE_WEAPON);
+	SF_Alarm(weapon->alt_heard);
 }
 
 /* the rounds there are besides those in the magazine */
@@ -522,9 +563,10 @@ SF_Reserve(gclient_t *client, const sf_weapon_t *weapon)
 	return item ? &client->pers.inventory[ITEM_INDEX(item)] : NULL;
 }
 
-/* (what is in a weapon like one's own) */
+/* (what is in a weapon like one's own; rounds: what is told of it, and one
+ * more) */
 qboolean
-SF_TakeRounds(gclient_t *client, const gitem_t *item)
+SF_TakeRounds(gclient_t *client, const gitem_t *item, int rounds)
 {
 	const sf_weapon_t *weapon = SF_Weapon(item);
 	int *reserve = weapon ? SF_Reserve(client, weapon) : NULL;
@@ -535,7 +577,7 @@ SF_TakeRounds(gclient_t *client, const gitem_t *item)
 		return false;
 	}
 
-	*reserve += (weapon->clip + 1) / 2;
+	*reserve += rounds ? rounds - 1 : (weapon->clip + 1) / 2;
 	*reserve = (*reserve > most) ? most : *reserve;
 	return true;
 }
@@ -633,6 +675,37 @@ SF_TakeAnother(edict_t *ent)
 	}
 
 	client->newweapon = FindItemByClassname((char *)sf_weapons[best].classname);
+}
+
+static void SF_Draw(edict_t *ent);
+
+/* What he has in his hand is before him, with what is in it. (The knife he
+ * keeps.) */
+void
+SF_DropWeapon(edict_t *ent)
+{
+	gclient_t *client = ent->client;
+	const sf_weapon_t *weapon = SF_Weapon(client->pers.weapon);
+	edict_t *drop;
+
+	if (!weapon || (weapon == sf_weapons) || (ent->health <= 0) || SF_Held(ent) ||
+		(g_edicts->style & (SF_UNARMED | SF_HOLSTERED)))
+	{
+		return;
+	}
+
+	drop = SF_DropItem(ent, weapon->classname);
+
+	if (!drop)
+	{
+		return;
+	}
+
+	drop->dmg = weapon->clip ? SF_CLIP(client, weapon) + 1 : 0;
+	SF_CLIP(client, weapon) = 0;
+	client->pers.inventory[ITEM_INDEX(client->pers.weapon)] = 0;
+	SF_TakeAnother(ent);
+	SF_Draw(ent);
 }
 
 static void
@@ -1017,6 +1090,7 @@ SF_SetStats(edict_t *ent)
 	client->ps.stats[STAT_AMMO] = (weapon && weapon->clip) ? SF_CLIP(client, weapon) : 0;
 	client->ps.stats[STAT_SELECTED_ICON] = reserve ? *reserve : 0;
 	client->ps.stats[STAT_SF_SCOPE] = (weapon && SF_ZOOMED(client) && !ent->client->ps.stats[STAT_H2_CAMERA]) ? 1 : 0;
+	client->ps.stats[STAT_SF_ALARM] = deathmatch->value ? 0 : SF_AlarmStat();
 	SF_EquipStats(ent);
 }
 

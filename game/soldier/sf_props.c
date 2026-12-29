@@ -413,6 +413,7 @@ SF_PropDie(edict_t *self, edict_t *inflictor, edict_t *attacker, int damage, vec
 	{
 		SF_Effect(SF_EffectIndex("weapons/world/airexplode"), self->s.origin, up, NULL);
 		SF_Noise(self->s.origin);
+		SF_Alarm(0.5f);
 		SF_Blast(self, attacker, self, self->s.origin, (float)blast, 0, radius, MOD_BARREL);
 	}
 

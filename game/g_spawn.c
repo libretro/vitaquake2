@@ -759,6 +759,11 @@ SpawnEntities(const char *mapname, char *entities, const char *spawnpoint)
 
 	G_FindTeams();
 
+	if (sof_active)
+	{
+		SF_AlarmReady();
+	}
+
 	PlayerTrail_Init();
 }
 
@@ -984,7 +989,7 @@ SP_worldspawn(edict_t *ent)
 
 	if (sof_active)
 	{
-		gi.configstring(CS_STATUSBAR, (char *)sf_statusbar);
+		gi.configstring(CS_STATUSBAR, (char *)SF_StatusBar());
 		SF_PrecacheHeld();
 		SF_PrecacheEquipHeld();
 	}

@@ -713,13 +713,35 @@ SF_SpawnerUse(edict_t *self, edict_t *other, edict_t *activator)
 	self->timestamp = -1000;
 }
 
+/* (they are loaded with the level) */
+void
+SF_LoadPeople(char **names, int count)
+{
+	edict_t *one;
+	int i, look;
+
+	for (i = 0; i < count; i++)
+	{
+		for (look = 0; names[i] && names[i][0] && (look < 2); look++)
+		{
+			one = G_Spawn();
+			one->classname = names[i];
+			sf_person_look = 0x50 + look;
+
+			if (SF_SpawnPerson(one) && one->inuse)
+			{
+				level.total_monsters -= (one->monsterinfo.aiflags & AI_GOOD_GUY) ? 0 : 1;
+			}
+
+			sf_person_look = -1;
+			G_FreeEdict(one);
+		}
+	}
+}
+
 static void
 SF_spawner(edict_t *ent)
 {
-	edict_t *one;
-	char *name;
-	int i, look;
-
 	ent->svflags |= SVF_NOCLIENT;
 
 	if (!strcmp(ent->classname, "spawner_boosterpack"))
@@ -747,26 +769,7 @@ SF_spawner(edict_t *ent)
 		ent->nextthink = ((ent->spawnflags & 1) && !(ent->spawnflags & SPAWNER_AMBUSH)) ? 0 : level.time + 1;
 	}
 
-	/* (they are loaded with the level) */
-	for (i = 0; i < 3; i++)
-	{
-		name = (i == 0) ? ent->pathtarget : (i == 1) ? ent->combattarget : ent->deathtarget;
-
-		for (look = 0; name && name[0] && (look < 2); look++)
-		{
-			one = G_Spawn();
-			one->classname = name;
-			sf_person_look = 0x50 + look;
-
-			if (SF_SpawnPerson(one) && one->inuse)
-			{
-				level.total_monsters -= (one->monsterinfo.aiflags & AI_GOOD_GUY) ? 0 : 1;
-			}
-
-			sf_person_look = -1;
-			G_FreeEdict(one);
-		}
-	}
+	SF_LoadPeople(st.spawns, 3);
 }
 
 typedef struct

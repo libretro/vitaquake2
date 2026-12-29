@@ -27,7 +27,7 @@ import sys
 
 # (Soldier of Fortune's layout)
 SOF_MODES = ('sof', 'sofbare', 'sofman', 'sofpast', 'soffoe', 'sofscene', 'sofsound', 'sofeffect', 'sofequip', 'sofmission', 'sofdog', 'sofmenu', 'sofpage', 'sofhead', 'sofarm', 'sofsleeve', 'sofmask', 'sofblown', 'sofgren', 'sofbreak', 'soflamp', 'sofgun', 'sofdekker', 'sofuse', 'sofgone',
-             'soforder', 'sofkill', 'sofhostage', 'sofhostages', 'sofmonitor', 'sofbang', 'sofsides', 'sofbody', 'sofshine', 'sofaim', 'sofaims', 'sofglass', 'sofhalf', 'soffog', 'sofedge', 'sofneck', 'sofgroin', 'sofsaves')
+             'soforder', 'sofkill', 'sofhostage', 'sofhostages', 'sofmonitor', 'sofbang', 'sofsides', 'sofbody', 'sofshine', 'sofaim', 'sofaims', 'sofglass', 'sofhalf', 'soffog', 'sofedge', 'sofneck', 'sofgroin', 'sofsaves', 'sofcarry', 'sofalarm')
 
 
 def pcx(width, height, pixels, palette):
@@ -495,6 +495,9 @@ def box_map(mode=''):
         mode = 'h2base'
     busy = mode in ('busy', 'still', 'busyarrays', 'stillarrays')
     lo, hi = (-128.0, -128.0, -64.0), (128.0, 128.0, 64.0)
+    # (sofalarm: a long room, that goes on behind the player)
+    if mode == 'sofalarm':
+        lo = (-896.0, -128.0, -64.0)
     planes = []
 
     def plane(normal, dist):
@@ -519,7 +522,7 @@ def box_map(mode=''):
             wall_faces = len(faces)
             # (the ceiling and the water are one face each, the walls and
             # the floor one, or in a busy room as many as a level's)
-            grid = 16 if busy and (axis, side) not in ((2, 1), (1, 1)) else 1
+            grid = 16 if busy and (axis, side) not in ((2, 1), (1, 1)) else 4 if mode == 'sofalarm' else 1
 
             def cell_corners(i, j):
                 out = []
@@ -565,7 +568,7 @@ def box_map(mode=''):
                     for x in range(su):
                         light = [60 + (x + cell % grid) * 11, 60 + (y + cell // grid) * 11, 90 + axis * 60]
                         # (dim, in a busy room: what lights a model shows)
-                        lighting += bytes(v // 6 for v in light) if busy else bytes(light)
+                        lighting += bytes(v // 6 for v in light) if busy else bytes(min(v, 255) for v in light)
                 if kind == 'flicker':
                     # (style 1 is the game's first flicker: its samples follow)
                     styles = (0, 1, 255, 255)
@@ -784,6 +787,13 @@ def box_map(mode=''):
             entities = entities.rstrip(b'\0') + (
                 b'{\n"classname" "item_equip_grenade"\n"origin" "-64 0 -40"\n}\n'
                 b'{\n"classname" "item_weapon_sniper_rifle"\n"origin" "-64 0 -40"\n}\n\0')
+        if mode == 'sofcarry':
+            # (two that he can carry, at his feet, and one that is too much)
+            entities = entities.rstrip(b'\0') + b''.join(
+                b'{\n"classname" "item_weapon_%s"\n"origin" "%d 0 -40"\n}\n' % (name, x)
+                for name, x in ((b'shotgun', -64), (b'assault_rifle', -64), (b'machinegun', -58))) + b'\0'
+        if mode == 'sofalarm':
+            entities = entities.replace(b'"classname" "worldspawn"\n', b'"classname" "worldspawn"\n"spawn1" "m_irq_msoldier2b"\n', 1)
         if mode == 'sofdog':
             # (a dog across the room, that has seen the player)
             entities = entities.replace(b'"classname" "misc_iraq_pottery"\n"origin" "40 30 -40"',
@@ -1414,6 +1424,10 @@ def main():
         start = b'map box;w10;w10;save fire;w10;load fire'
     if played or mode == 'sofscene':
         start = b'map box;w100;w100;save scene;w10;load scene'
+    if mode == 'sofcarry':
+        start = b'set skill 3;map box'
+    if mode == 'sofalarm':
+        start = b'set skill 4;map box;w10;ai_spawnfrequency 10'
     if mode == 'sofsaves':
         # (three to a level, and a fourth that is refused; the first of them
         # has two behind it; and where there is no end to them)
@@ -1502,6 +1516,18 @@ def main():
         if mode in ('sofhostage', 'sofhostages'):
             files['strip/singleplr.sp'] = (b'VERSION 1\r\nID 6\r\nREFERENCE SINGLEPLR\r\n'
                                            b'INDEX 0\r\n{\r\n   REFERENCE HOSTAGE_HIT\r\n   TEXT_ENGLISH "Not her."\r\n}\r\n')
+        if mode == 'sofcarry':
+            files['strip/items.sp'] = b'VERSION 1\r\nID 3\r\nREFERENCE ITEMS\r\nINDEX 50\r\n{\r\n   TEXT_ENGLISH "That is too much.\\n"\r\n}\r\n'
+            for name in ('shotgun', 'assault_rifle', 'machinegun', 'pistol1'):
+                files['ghoul/enemy/bolt/w_%s.ghb' % name] = ghb('BOX', 4.0)
+            files['ghoul/enemy/bolt/box.tga'] = tga(32, 32, lambda x, y: (90, 90, 90))
+        if mode == 'sofalarm':
+            # (its places: none, where he is, and one behind him, of which
+            # each leads to the other)
+            files['maps/box.nvb'] = struct.pack('<2i', 40, 3) + b''.join(
+                struct.pack('<2i3fi', 1, n, *at, len(to)) + b''.join(struct.pack('<ifi', t, 640.0, 0) for t in to)
+                + bytes(3 * 3) + struct.pack('<if5i', 0, 60.0, 0, 0, 0, 0, 0)
+                for n, at, to in ((0, (9999.0, 9999.0, 9999.0), ()), (1, (-64.0, 0.0, -40.0), (2,)), (2, (-600.0, 0.0, -40.0), (1,)))) + bytes(12)
         if mode == 'sofsaves':
             files['strip/singleplr.sp'] = b'VERSION 1\r\nID 6\r\nREFERENCE SINGLEPLR\r\n' + b''.join(
                 b'INDEX %d\r\n{\r\n   TEXT_ENGLISH "%s\\n"\r\n}\r\n' % (n, text) for n, text in (

@@ -155,7 +155,7 @@ typedef struct
 
 
 
-#define	API_VERSION		3
+#define	API_VERSION		4
 
 //
 // these are the functions exported by the refresh module
@@ -195,6 +195,8 @@ typedef struct
 
 	void	(*DrawGetPicSize) (int *w, int *h, char *name);	// will return 0 0 if not found
 	void	(*DrawPic) (int x, int y, char *name, float scale);
+	/* (the @w by @h of it that are at @sx, @sy) */
+	void	(*DrawPicPart) (int x, int y, char *name, int sx, int sy, int w, int h, float scale);
 	void	(*DrawStretchPic) (int x, int y, int w, int h, char *name);
 	void	(*DrawChar) (int x, int y, int c, float scale);
 	void	(*DrawTileClear) (int x, int y, int w, int h, char *name);

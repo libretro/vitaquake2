@@ -169,13 +169,27 @@ SF_Tough(void)
 	return SF_FromTo(SF_Chosen(0), 0, 4);
 }
 
+int
+SF_Spawning(void)
+{
+	return SF_FromTo(SF_Chosen(1), 0, 4);
+}
+
+/* (a pistol is 1, and none more than 3) */
+int
+SF_CarryMost(void)
+{
+	static const int most[] = { 0, 10, 7, 5, 5 };
+
+	return deathmatch->value ? 0 : most[SF_FromTo(SF_Chosen(3), 0, 4)];
+}
+
 /* What money is worth: more, the harder it is made */
 static float
 SF_Worth(void)
 {
-	static const int little[] = { 0, 10, 7, 5, 5 };
-	int s = (int)skill->value, saves = SF_Chosen(2), spawning = SF_FromTo(SF_Chosen(1), 0, 4), tough = SF_Tough();
-	int carried = little[SF_FromTo(SF_Chosen(3), 0, 4)];
+	int s = (int)skill->value, saves = SF_Chosen(2), spawning = SF_Spawning(), tough = SF_Tough();
+	int carried = SF_CarryMost();
 	float worth = (saves < 0) ? 0.4f : saves ? 1 - saves * 0.05f : 2;
 
 	if (((s >= 0) && (s < SF_SKILLS)) ? sf_skills[s].cheats : (sv_cheats->value != 0))

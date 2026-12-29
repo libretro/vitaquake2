@@ -603,6 +603,7 @@ G_RunFrame(void)
 	if (sof_active)
 	{
 		SF_RunScripts();
+		SF_AlarmFrame();
 	}
 
 	/* see if it is time to end a deathmatch */

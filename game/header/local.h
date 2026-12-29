@@ -1118,7 +1118,7 @@ extern qboolean sof_active;
 #define SF_DOOR_LOCKED 16
 #define SF_DOOR_FIELD 128 /* (func_door: it opens to who comes near) */
 #define SF_DOOR_KEY 0x2000 /* (the key opens it, whatever else does) */
-extern const char *sf_statusbar;
+const char *SF_StatusBar(void);
 void SF_Init(void);
 void SF_StartKit(gclient_t *client);
 qboolean SF_Spawn(edict_t *ent);
@@ -1149,6 +1149,32 @@ void SF_SetSkill(void); /* sf_outfit.c: what the skill says of the rest */
 int SF_Tough(void); /* 0 to 4: how much they are up to */
 void SF_Earn(int money);
 qboolean SF_MaySave(void);
+int SF_Spawning(void); /* 0 to 4: how many of them come */
+int SF_CarryMost(void); /* what he can carry, 0: whatever he likes */
+int SF_Weight(const gitem_t *item);
+int SF_Carried(const gclient_t *client);
+void SF_DropWeapon(edict_t *ent);
+void SF_DropEquip(edict_t *ent);
+edict_t *SF_DropItem(edict_t *ent, const char *classname);
+void SF_SetClip(gclient_t *client, const gitem_t *item, int rounds);
+
+/* sf_alarm.c */
+typedef struct
+{
+	float up; /* 0 to 1 */
+	float up_until; /* it is all up till then */
+	float warned, came; /* when he was last told of it, and somebody came */
+	float rate; /* ai_spawnfrequency, once... */
+	qboolean rate_told;
+} sf_alarm_t;
+sf_alarm_t *SF_AlarmState(void); /* sf_script.c: saved with the level */
+void SF_AlarmLevel(char **come);
+void SF_AlarmReady(void);
+void SF_AlarmFrame(void);
+void SF_Alarm(float much);
+int SF_AlarmStat(void);
+void SF_LoadPeople(char **names, int count);
+qboolean SF_InScene(void);
 void SF_KeepCounts(void);
 qboolean SF_MenuAsks(const char *what);
 qboolean SF_SpawnVehicle(edict_t *ent);
@@ -1173,7 +1199,7 @@ void SF_PrecacheHeld(void);
 void SF_WeaponThink(edict_t *ent);
 void SF_UseWeapon(edict_t *ent, gitem_t *item);
 void SF_SetStats(edict_t *ent);
-qboolean SF_TakeRounds(gclient_t *client, const gitem_t *item);
+qboolean SF_TakeRounds(gclient_t *client, const gitem_t *item, int rounds);
 qboolean SF_SpawnPerson(edict_t *ent);
 qboolean SF_SpawnGun(edict_t *ent);
 qboolean SF_CanBeTold(const edict_t *ent);

@@ -3014,6 +3014,8 @@ bool retro_load_game(const struct retro_game_info *info)
    {
       if (input_desc[i].device == RETRO_DEVICE_JOYPAD && input_desc[i].id == RETRO_DEVICE_ID_JOYPAD_A)
          input_desc[i].description = (game_is(GAME_MODULE_HERETIC2) || game_is(GAME_MODULE_SOF)) ? "Push / Menu Select" : "Menu Select";
+      if (input_desc[i].device == RETRO_DEVICE_JOYPAD && input_desc[i].id == RETRO_DEVICE_ID_JOYPAD_R3)
+         input_desc[i].description = game_is(GAME_MODULE_SOF) ? "Drop Weapon" : "Drop Inventory Item";
    }
    environ_cb(RETRO_ENVIRONMENT_SET_INPUT_DESCRIPTORS, input_desc);
    if (game_module == 0 && !strstr(path_lower, game_modules[0].dir))

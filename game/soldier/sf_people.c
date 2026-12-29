@@ -76,6 +76,11 @@ static const sf_arm_t sf_arms[] = {
 		"weapons/othermz/gb_dekmz", "ghoul/enemy/bolt/w_mpg.ghb" }
 };
 
+/* (how much each raises the alarm) */
+static const float arm_heard[] = {
+	0, 0.03f, 0.08f, 0, 0.03f, 0, 0.04f, 0.2f, 0.04f, 0.2f, 0, 0, 0, 0, 0.02f
+};
+
 /* what they do with each kind, the first there is */
 static const char *moves_stand[ARMS_KINDS] = {
 	"STD_ISTAND_N_A_N STD_IALERT_N_P_N STD_ISTAND_N_MRS_2",
@@ -1344,6 +1349,7 @@ SF_ShootAt(edict_t *self, vec3_t start, vec3_t dir)
 
 	SF_Flash(self, start, dir);
 	SF_Noise(start);
+	SF_Alarm(arm_heard[who->weapon]);
 	SF_Danger((self->enemy && self->enemy->client) ? self->enemy : NULL);
 
 	if (arm->kind == ARMS_LAUNCHER)

@@ -169,6 +169,8 @@ SF_GoOff(edict_t *self, vec3_t up)
 	}
 
 	SF_Noise(self->s.origin);
+	SF_Alarm((T_KIND(self) == THROWN_C4) ? 0.6f : (T_KIND(self) == THROWN_BLAST) ? 0.1f :
+			(T_KIND(self) == THROWN_BURNING) ? 0.3f : (T_KIND(self) == THROWN_FLASHPACK) ? 0 : 0.4f);
 
 	switch (T_KIND(self))
 	{
@@ -712,6 +714,7 @@ SF_HalfTouch(edict_t *self, edict_t *other, cplane_t *plane, csurface_t *surf)
 	SF_Effect(SF_EffectIndex(self->count ? "weapons/world/rocketexplode" : "weapons/world/rocketexplode_alt"),
 			self->s.origin, up, NULL);
 	SF_Noise(self->s.origin);
+	SF_Alarm(0.4f);
 	SF_Blast(self, owner, other, self->s.origin, 200, 32, 150, MOD_R_SPLASH);
 	SF_Dazzle(self->s.origin, 1000, 0.7f, 1);
 	G_FreeEdict(self);
@@ -1038,6 +1041,31 @@ SF_SelectEquip(gclient_t *client, const gitem_t *item)
 	if ((now < 0) || !client->pers.inventory[now] || !SF_Equip(&itemlist[now]))
 	{
 		client->pers.selected_item = ITEM_INDEX(item);
+	}
+}
+
+/* what he has of it is before him, to be taken again */
+void
+SF_DropEquip(edict_t *ent)
+{
+	gclient_t *client = ent->client;
+	int now = client->pers.selected_item;
+	const sf_equip_t *e = ((now >= 0) && client->pers.inventory[now]) ? SF_Equip(&itemlist[now]) : NULL;
+	edict_t *drop;
+
+	/* (goggles that are on are not put away) */
+	if (!e || (ent->health <= 0) || SF_Held(ent) || ((e->kind == EQUIP_GOGGLES) && SF_GOGGLES(client)))
+	{
+		return;
+	}
+
+	drop = SF_DropItem(ent, itemlist[now].classname);
+
+	if (drop)
+	{
+		drop->count = client->pers.inventory[now];
+		client->pers.inventory[now] = 0;
+		ValidateSelectedItem(ent);
 	}
 }
 
