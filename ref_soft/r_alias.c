@@ -519,6 +519,7 @@ static qboolean R_AliasSetupSkin (void)
 	r_affinetridesc.pskin = pskindesc->pixels[0];
 	r_affinetridesc.skinwidth = pskindesc->width;
 	r_affinetridesc.skinheight = pskindesc->height;
+	r_affinetridesc.prgb = NULL;
 
 	R_PolysetUpdateTables ();		// FIXME: precalc edge lookups
 

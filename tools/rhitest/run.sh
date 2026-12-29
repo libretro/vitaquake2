@@ -387,6 +387,8 @@ saved() { # saved DIR: a game was saved there, and loading it made it the curren
 }
 
 state_whole() { # state_whole FRAMES [GAME]: every variable that a frame changes is in a state, or is known not to be (state_ignore.txt)
+   # (a sanitizer has what lies between them guarded, and it cannot be read)
+   [ -z "${LD_PRELOAD:-}" ] || { env RHITEST_SAVES="$WORK/state.dir" "$WORK/host_state" "$CORE" "$WORK/fight/${2:-baseq2}/pak0.pak" "$1" replay 60; return; }
    env RHITEST_DUMP="$WORK/state" RHITEST_SAVES="$WORK/state.dir" "$WORK/host_state" "$CORE" "$WORK/fight/${2:-baseq2}/pak0.pak" "$1" replay 60 || return 1
    python3 $T/state_diff.py "$CORE" "$WORK/state" $T/state_ignore.txt
 }
@@ -436,8 +438,12 @@ states() { # the frontend's save states (qcommon/savestate.c)
    # the player, effects)
    for mode in h2spell h2scene h2lead sofalarm sofscene sofdekker sofeffect; do
       MAKE_PAK_QUIET=1 python3 $T/make_pak.py "$WORK/fight.$mode" $mode || { fails=$((fails + 1)); continue; }
-      in_mode() { env RHITEST_SAVES="$WORK/state.dir" RHITEST_DUMP="$WORK/state" "$WORK/host_state" "$CORE" "$(ls "$WORK/fight.$mode"/base/*.pak)" "$@"; }
-      mode_whole() { in_mode 160 replay 30 && python3 $T/state_diff.py "$CORE" "$WORK/state" $T/state_ignore.txt; }
+      in_mode() { env RHITEST_SAVES="$WORK/state.dir" ${dump:-} "$WORK/host_state" "$CORE" "$(ls "$WORK/fight.$mode"/base/*.pak)" "$@"; }
+      mode_whole() {
+         [ -z "${LD_PRELOAD:-}" ] || { in_mode 160 replay 30; return; }
+         dump="RHITEST_DUMP=$WORK/state"; in_mode 160 replay 30; set -- $?; dump=
+         [ $1 = 0 ] && python3 $T/state_diff.py "$CORE" "$WORK/state" $T/state_ignore.txt
+      }
       mode_kept() { in_mode 200 save "$WORK/kept.state" && RHITEST_IDLE=1 in_mode 20 load "$WORK/kept.state"; }
       check "states: $mode, played again from one, with all that a frame changes" mode_whole
       check "states: $mode, ...run ahead" in_mode 160 ahead 2
@@ -564,6 +570,8 @@ linux() {
    }
    check "core on OpenGL: the player's own shadow" self_gl host_gl 1 "$WORK/self_gl.rgba"
    check "core on OpenGL: ...and none" self_gl host_gl 0 "$WORK/noself_gl.rgba"
+   check "core on OpenGL: Soldier of Fortune's health, all of it" colour "$WORK/noself_gl.rgba" 960 544 255 0 135 2800 3300
+   check "core on OpenGL: ...and no armor" colour "$WORK/noself_gl.rgba" 960 544 0 255 135 0 0
    check "core on OpenGL: ...is on the floor behind him" darker "$WORK/self_gl.rgba" "$WORK/noself_gl.rgba" 100000 140000
    check "core on Vulkan: the player's own shadow" self_gl host_vulkan 1 "$WORK/self_vk.rgba" plain
    check "core on Vulkan: ...as on OpenGL" same "$WORK/self_gl.rgba" "$WORK/self_vk.rgba" 960 544 1.0 0.01

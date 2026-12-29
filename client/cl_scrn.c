@@ -915,6 +915,8 @@ void SCR_TouchPics (void)
 		for (i=0 ; i<10 ; i++)
 			re.RegisterPic (va("no_%d", i));
 		re.RegisterPic ("frame_health");
+		re.RegisterPic ("health");
+		re.RegisterPic ("armor");
 		re.RegisterPic ("frame_stealth");
 		re.RegisterPic ("frame_bottom");
 	}
@@ -1103,17 +1105,19 @@ void SCR_ExecuteLayoutString (char *s)
 			continue;
 		}
 
-		if (!strcmp(token, "part") || !strcmp(token, "meter"))
+		if (!strcmp(token, "part") || !strcmp(token, "meter") || !strcmp(token, "gauge"))
 		{	/* a part of a picture; and of that as many hundredth parts,
-			 * from its left, as a stat is over 1 */
+			 * from its left, as a stat is, or - a meter - is over 1 */
 			char	name[MAX_QPATH];
 			int		at[4], i;
 
 			value = 100;
-			if (token[0] == 'm')
+			if (token[0] != 'p')
 			{
+				int		none = token[0] == 'm';
+
 				token = COM_Parse (&s);
-				value = cl.frame.playerstate.stats[atoi(token) & (MAX_STATS - 1)] - 1;
+				value = cl.frame.playerstate.stats[atoi(token) & (MAX_STATS - 1)] - none;
 				value = (value < 0) ? 0 : (value > 100) ? 100 : value;
 			}
 			token = COM_Parse (&s);
@@ -1212,25 +1216,6 @@ void SCR_ExecuteLayoutString (char *s)
 			re.DrawFill (x, y, 204*scale, 10*scale, 0);
 			if (value)
 				re.DrawFill (x+2*scale, y+2*scale, 2*value*scale, 6*scale, 0x90);
-			continue;
-		}
-
-		if (!strcmp(token, "gauge"))
-		{	/* Soldier of Fortune's health: a stat's hundredth parts of a
-			 * bar as wide and as high as is said */
-			int		high;
-
-			token = COM_Parse (&s);
-			value = cl.frame.playerstate.stats[atoi(token) & (MAX_STATS - 1)];
-			value = (value < 0) ? 0 : (value > 100) ? 100 : value;
-			token = COM_Parse (&s);
-			width = atoi(token);
-			token = COM_Parse (&s);
-			high = atoi(token);
-			SCR_AddDirtyPoint (x, y);
-			SCR_AddDirtyPoint (x+(width-1)*scale, y+(high-1)*scale);
-			if (value)
-				re.DrawFill (x, y, width*value/100*scale, high*scale, 0x90);
 			continue;
 		}
 

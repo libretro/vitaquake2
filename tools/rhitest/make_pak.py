@@ -1710,10 +1710,15 @@ def main():
                 ('STD_L_N_MS_2', ()), ('STD_SUNHURT_BK_MRS_2', ()), ('STD_STOKNEES_2BK_N_N', ()), ('STD_WNORMAL_N_PK_A', ()), ('STD_WFAST_N_A_N', ()), ('STD_IWAVE_N_A_A', ()))
                 + ((('STD_TGRENADE_N_A_N', ((50.0, 'throw', ''),)),) if mode == 'sofgren' else ()))
             files[man + 'b.tga'] = tga(32, 32, lambda x, y: (120, 160, 90))
+            if mode == 'sofalarm':
+                files['pics/interface2/health.m32'] = m32('health', 128, 16, bytes((250, 0, 0, 255)) * 2048)
             if mode == 'sofself':
                 # (the player's own body, where a level has none for him)
                 files[man + 'meso_player.ghb'] = ghb('B', 48.0, bolts, sequences=(('STD_ISTAND_N_A_N', ()), ('CCH_A_FWD_P_2', ())))
                 files[man + 'john_poff.gsq'] = b'#everyone_poff\r\n'
+                # (how he is: the health's picture, and the armor's)
+                files['pics/interface2/health.m32'] = m32('health', 128, 16, bytes((250, 0, 120, 255)) * 2048)
+                files['pics/interface2/armor.m32'] = m32('armor', 256, 32, bytes((0, 250, 120, 255)) * 8192)
                 # (...and something so thin that it is hardly there)
                 files['ghoul/objects/generic/chair_office/base.ghb'] = ghb('OFFICE', 30.0, [('DUMMY02', (0.0, 0.0, 20.0))], opacity=0.1)
             files[man + ('irqrepgdb' if mode == 'sofgren' else 'irqsoldier2b') + '_poff.gsq'] = b'#everyone_poff\r\n'

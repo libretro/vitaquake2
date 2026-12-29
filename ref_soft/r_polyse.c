@@ -930,26 +930,105 @@ void R_PolysetDrawSpans8_Holes (spanpackage_t *pspanpackage)
 }
 
 
-/* the light at the first corner, and how it changes along and down */
-static struct { int u, v; float at[3], du[3], dv[3]; } rgb_light;
+/* the light at the first corner, and how it changes along and down; then how
+ * near it is, and where on the picture, by how near that is */
+enum { RGB_LIGHT, RGB_NEAR = 3, RGB_S, RGB_T, RGB_PLANES };
+static struct
+{
+	int			u, v;
+	float		at[RGB_PLANES], du[RGB_PLANES], dv[RGB_PLANES];
+	float		low[RGB_PLANES], high[RGB_PLANES];	/* (of the last three, at the corners: a place is no texel) */
+	qboolean	deep;		/* those are needed: it goes away from the eye */
+} rgb_light;
+
+#define RGB_RUN		16			/* pixels between two places that are worked out */
 
 static void R_PolysetColorGradients (void)
 {
-	const finalvert_t	*a = aliastriangleparms.a, *b = aliastriangleparms.b, *c = aliastriangleparms.c;
-	float	bu = (float)(b->u - a->u), bv = (float)(b->v - a->v), cu = (float)(c->u - a->u), cv = (float)(c->v - a->v);
-	float	scale = 1/(bu*cv - cu*bv), db, dc;
-	int		i;
+	const finalvert_t	*v[3];
+	float	bu, bv, cu, cv, scale, at[3][RGB_PLANES], place[3][2], wide = 0, d;
+	int		i, j;
 
-	rgb_light.u = a->u;
-	rgb_light.v = a->v;
-	for (i=0 ; i<3 ; i++)
+	v[0] = aliastriangleparms.a;
+	v[1] = aliastriangleparms.b;
+	v[2] = aliastriangleparms.c;
+	bu = (float)(v[1]->u - v[0]->u);
+	bv = (float)(v[1]->v - v[0]->v);
+	cu = (float)(v[2]->u - v[0]->u);
+	cv = (float)(v[2]->v - v[0]->v);
+	scale = 1/(bu*cv - cu*bv);
+	for (j=0 ; j<3 ; j++)
 	{
-		db = (float)(b->rgb[i] - a->rgb[i]);
-		dc = (float)(c->rgb[i] - a->rgb[i]);
-		rgb_light.at[i] = (float)a->rgb[i];
+		for (i=0 ; i<3 ; i++)
+			at[j][RGB_LIGHT + i] = (float)v[j]->rgb[i];
+		place[j][0] = (float)v[j]->s;
+		place[j][1] = (float)v[j]->t;
+		at[j][RGB_NEAR] = v[j]->zi*(1/65536.0f);
+		at[j][RGB_S] = place[j][0]*at[j][RGB_NEAR];
+		at[j][RGB_T] = place[j][1]*at[j][RGB_NEAR];
+	}
+	for (i=RGB_NEAR ; i<RGB_PLANES ; i++)
+	{
+		rgb_light.low[i] = rgb_light.high[i] = i == RGB_NEAR ? at[0][i] : place[0][i - RGB_S];
+		for (j=1 ; j<3 ; j++)
+		{
+			d = i == RGB_NEAR ? at[j][i] : place[j][i - RGB_S];
+			rgb_light.low[i] = d < rgb_light.low[i] ? d : rgb_light.low[i];
+			rgb_light.high[i] = d > rgb_light.high[i] ? d : rgb_light.high[i];
+		}
+		d = rgb_light.high[i] - rgb_light.low[i];
+		if (i != RGB_NEAR && d > wide)
+			wide = d;
+	}
+	/* (drawn as if it were flat, the middle of it is off by a quarter of
+	 * this: from half a texel on it is not) */
+	rgb_light.deep = rgb_light.low[RGB_NEAR] > 0
+		&& wide*(rgb_light.high[RGB_NEAR] - rgb_light.low[RGB_NEAR]) > 2*65536.0f*rgb_light.high[RGB_NEAR];
+	rgb_light.u = v[0]->u;
+	rgb_light.v = v[0]->v;
+	for (i=0 ; i<(rgb_light.deep ? RGB_PLANES : RGB_NEAR) ; i++)
+	{
+		float	db = at[1][i] - at[0][i], dc = at[2][i] - at[0][i];
+
+		rgb_light.at[i] = at[0][i];
 		rgb_light.du[i] = (db*cv - dc*bv)*scale;
 		rgb_light.dv[i] = (dc*bu - db*cu)*scale;
 	}
+}
+
+/* where on the picture a pixel of it is */
+static INLINE void R_PolysetPlace (int x, int y, int *s, int *t)
+{
+	float	plane[RGB_PLANES];
+	int		i;
+
+	for (i=RGB_NEAR ; i<RGB_PLANES ; i++)
+		plane[i] = rgb_light.at[i] + (x - rgb_light.u)*rgb_light.du[i] + (y - rgb_light.v)*rgb_light.dv[i];
+	/* (an end of a span may be a little outside of the triangle) */
+	if (plane[RGB_NEAR] < rgb_light.low[RGB_NEAR])
+		plane[RGB_NEAR] = rgb_light.low[RGB_NEAR];
+	for (i=RGB_S ; i<RGB_PLANES ; i++)
+	{
+		plane[i] /= plane[RGB_NEAR];
+		plane[i] = plane[i] < rgb_light.low[i] ? rgb_light.low[i] : plane[i] > rgb_light.high[i] ? rgb_light.high[i] : plane[i];
+	}
+	*s = (int)plane[RGB_S];
+	*t = (int)plane[RGB_T];
+}
+
+/* a pixel in its own color and those of its light */
+static INLINE void R_PolysetPixelRGB (byte *dest, unsigned short *over, const unsigned *color, const int *light, int more)
+{
+	const byte	*c = (const byte *)color;
+	int			r = (c[0]*light[0]) >> 16, g = (c[1]*light[1]) >> 16, b = (c[2]*light[2]) >> 16, to;
+
+	r += more - (r >> 5);
+	g += (more >> 1) - (g >> 6);
+	b += more - (b >> 5);
+	to = ((r >> 3) << 11) | ((g >> 2) << 5) | (b >> 3);
+	*over = (unsigned short)to;
+	/* (there is no black in the overlay) */
+	*dest = to ? SKY_SENTINEL_INDEX : palmap2[0][0][0];
 }
 
 /* A figure in its own colors, and in those of its light: into the overlay,
@@ -959,9 +1038,9 @@ void R_PolysetDrawSpansRGB (void *spans)
 	spanpackage_t	*pspanpackage = (spanpackage_t *)spans;
 	const byte		*skin = (const byte *)r_affinetridesc.pskin;
 	const unsigned	*colors = r_affinetridesc.prgb;
-	size_t			size = (size_t)(r_affinetridesc.skinwidth*r_affinetridesc.skinheight);
+	int				width = r_affinetridesc.skinwidth;
+	size_t			size = (size_t)(width*r_affinetridesc.skinheight);
 	qboolean		holes = r_affinetridesc.holes;
-	byte			black = palmap2[0][0][0];	/* (there is none in the overlay) */
 
 	do
 	{
@@ -984,9 +1063,8 @@ void R_PolysetDrawSpansRGB (void *spans)
 			const byte		*spread = r_spread[y & 3], *lptex = (const byte *)pspanpackage->ptex;
 			short			*lpz = pspanpackage->pz;
 			int				lsfrac = pspanpackage->sfrac, ltfrac = pspanpackage->tfrac, lzi = pspanpackage->zi;
-			int				light[3], step[3], i;
+			int				light[3], step[3], i, s, t, s2, t2;
 
-			/* (an end of it may be a little outside of the triangle) */
 			for (i=0 ; i<3 ; i++)
 			{
 				float	from = rgb_light.at[i] + (x - rgb_light.u)*rgb_light.du[i] + (y - rgb_light.v)*rgb_light.dv[i];
@@ -997,7 +1075,41 @@ void R_PolysetDrawSpansRGB (void *spans)
 				light[i] = (int)from;
 				step[i] = lcount > 1 ? ((int)to - light[i])/(lcount - 1) : 0;
 			}
-			do
+			if (rgb_light.deep)
+				R_PolysetPlace (x, y, &s, &t);
+			while (rgb_light.deep && lcount > 0)
+			{
+				int		n = lcount < RGB_RUN ? lcount : RGB_RUN, ds, dt;
+
+				R_PolysetPlace (x + n, y, &s2, &t2);
+				ds = (s2 - s)/n;
+				dt = (t2 - t)/n;
+				for (i=0 ; i<n ; i++, s+=ds, t+=dt)
+				{
+					if ((lzi >> 16) >= lpz[i])
+					{
+						size_t	at = (size_t)((t >> 16)*width + (s >> 16));
+
+						if (at < size && (!holes || skin[at] != 255))
+						{
+							R_PolysetPixelRGB (&lpdest[i], &over[i], &colors[at], light, spread[(x + i) & 3]);
+							lpz[i] = lzi >> 16;
+						}
+					}
+					ADD_WRAP(lzi, r_zistepx);
+					light[0] += step[0];
+					light[1] += step[1];
+					light[2] += step[2];
+				}
+				lpdest += n;
+				over += n;
+				lpz += n;
+				x += n;
+				lcount -= n;
+				s = s2;
+				t = t2;
+			}
+			for ( ; lcount > 0 ; lcount--)
 			{
 				if ((lzi >> 16) >= *lpz)
 				{
@@ -1007,16 +1119,7 @@ void R_PolysetDrawSpansRGB (void *spans)
 						at = lptex < skin ? 0 : size - 1;
 					if (!holes || skin[at] != 255)
 					{
-						const byte	*c = (const byte *)&colors[at];
-						int			r = (c[0]*light[0]) >> 16, g = (c[1]*light[1]) >> 16, b = (c[2]*light[2]) >> 16;
-						int			more = spread[x & 3], to;
-
-						r += more - (r >> 5);
-						g += (more >> 1) - (g >> 6);
-						b += more - (b >> 5);
-						to = ((r >> 3) << 11) | ((g >> 2) << 5) | (b >> 3);
-						*over = (unsigned short)to;
-						*lpdest = to ? SKY_SENTINEL_INDEX : black;
+						R_PolysetPixelRGB (lpdest, over, &colors[at], light, spread[x & 3]);
 						*lpz = lzi >> 16;
 					}
 				}
@@ -1035,10 +1138,10 @@ void R_PolysetDrawSpansRGB (void *spans)
 				ltfrac += a_tstepxfrac;
 				if (ltfrac & 0x10000)
 				{
-					lptex += r_affinetridesc.skinwidth;
+					lptex += width;
 					ltfrac &= 0xFFFF;
 				}
-			} while (--lcount);
+			}
 		}
 		pspanpackage++;
 	} while (pspanpackage->count != -999999);

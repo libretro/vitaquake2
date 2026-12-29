@@ -886,7 +886,8 @@ as they are read, and Soldier of Fortune's lightmaps do too. The player's
 gamma, brightness and contrast come on top. Soldier of Fortune's figures are
 lit, in its colors, by the light where they stand and the three nearest lamps of the level
 (`R_GhoulLight`, `R_GhoulShade`); the software renderer draws them in their
-own colors into the overlay, as it does walls (`R_PolysetDrawSpansRGB`), and
+own colors into the overlay, as it does walls (`R_PolysetDrawSpansRGB`), with
+perspective where a triangle would be off by half a texel without, and
 from the palette under water or with the option off. What
 of a material shines in those lamps is added over it (`R_GhoulShine`), in
 software in 16 bits (`SWR_AddTriangle`), as any surface that is added is. Who

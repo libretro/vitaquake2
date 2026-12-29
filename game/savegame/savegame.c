@@ -1281,6 +1281,9 @@ ReadLevel(const char *filename)
 	{
 		void *state = gi.TagMalloc(SF_ScriptsSize(), TAG_LEVEL);
 
+		/* (the level brings the status bar of the build that saved it) */
+		gi.configstring(CS_STATUSBAR, (char *)SF_StatusBar());
+
 		/* (one of an earlier build ends sooner: what it had not is none) */
 		memset(state, 0, SF_ScriptsSize());
 

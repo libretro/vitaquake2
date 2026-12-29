@@ -40,6 +40,76 @@ static int below(int limit)
    return (int)((seed & 0xffffff) % (unsigned)limit);
 }
 
+/* a wall that goes away from the eye, and what a pixel of it has: a skin of
+ * which each texel says where it is */
+static int slanted(void)
+{
+   static unsigned place[256 * 256];
+   static byte plain[256 * 256];
+   const float eye = 100, left = 30, right = 200;   /* (how far off its sides are) */
+   finalvert_t v[4];
+   int i, x, y, seen = 0, most = 0;
+
+   for (i = 0; i < 256 * 256; i++)
+   {
+      byte is[4];
+
+      is[0] = (byte)(i & 255);
+      is[1] = (byte)(i >> 8);
+      is[2] = 0;
+      is[3] = 255;
+      memcpy(&place[i], is, 4);
+   }
+   memset(v, 0, sizeof(v));
+   memset(depth, 0, sizeof(depth));
+   memset(picture, 0, sizeof(picture));
+   memset(overlay, 0, sizeof(overlay));
+   r_affinetridesc.pskin = plain;
+   r_affinetridesc.prgb = place;
+   r_affinetridesc.skinwidth = r_affinetridesc.skinheight = 256;
+   d_pdrawspans = (void (*)(spanpackage_t *))R_PolysetDrawSpansRGB;
+   for (i = 0; i < 4; i++)
+   {
+      float away = (i == 1 || i == 2) ? right : left;
+
+      v[i].u = (i == 1 || i == 2) ? 300 : 20;
+      v[i].v = HEIGHT / 2 + (int)((i >= 2 ? 30 : -30) * eye / away);
+      v[i].s = (i == 1 || i == 2) ? 255 << 16 : 0;
+      v[i].t = i >= 2 ? 255 << 16 : 0;
+      v[i].zi = (int)(0x8000 * (float)0x10000 / away);
+      v[i].rgb[0] = v[i].rgb[1] = v[i].rgb[2] = 65536;
+   }
+   for (i = 1; i < 3; i++)
+   {
+      aliastriangleparms.a = &v[0];
+      aliastriangleparms.b = &v[i];
+      aliastriangleparms.c = &v[i + 1];
+      R_DrawTriangle();
+      aliastriangleparms.b = &v[i + 1];
+      aliastriangleparms.c = &v[i];
+      R_DrawTriangle();
+   }
+   for (y = 0; y < HEIGHT; y++)
+      for (x = 21; x < 299; x++)
+      {
+         float at = (x - 20) / 280.0f, away = 1 / ((1 - at) / left + at / right);
+         int s = (int)(255 * at * away / right), off = ((overlay[y * WIDTH + x] >> 11) << 3) - s;
+
+         if (!overlay[y * WIDTH + x])
+            continue;
+         seen++;
+         off = off < 0 ? -off : off;
+         most = off > most ? off : most;
+      }
+   /* (the overlay has it to 8, and it is told to the next 16 pixels) */
+   if (seen < 5000 || most > 14)
+   {
+      printf("skin: a slanted one: %d pixels, the worst is off by %d texels\n", seen, most);
+      return 1;
+   }
+   return 0;
+}
+
 int main(void)
 {
    finalvert_t v[3];
@@ -120,6 +190,8 @@ int main(void)
       printf("skin: %d and %d pixels drawn, %d of what is not the skin's\n", drawn, colored, wrong);
       return 1;
    }
+   if (slanted())
+      return 1;
    printf("skin: ok\n");
    return 0;
 }

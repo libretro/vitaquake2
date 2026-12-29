@@ -12,10 +12,11 @@
 
 qboolean sof_active;
 
-/* (its frame has room for a bar of 125 by 10) */
+/* (how much of health and armor there is, is how much is seen of a picture) */
 static const char *sf_bar_left =
 	"xl 7 yb -38 part frame_health 3 1 155 27 "
-	"xl 35 yb -30 gauge 1 125 10 "
+	"xl 33 yb -27 gauge 1 health 2 3 124 9 "
+	"xl 23 yb -38 gauge 5 armor 57 1 141 12 "
 	"blink 1 1 24 "
 	"	xl 19 yb -29 part frame_health 181 10 7 7 "
 	"endif "
@@ -32,10 +33,6 @@ static const char *sf_bar_rest =
 	"	xr -132 yb -66 pic 2 "
 	"	xr -110 yb -28 snum 6 "
 	"	xr -73 yb -47 num 2 3 "
-	"endif "
-	/* (armor) */
-	"if 5 "
-	"	xl 164 yb -28 snum 5 "
 	"endif "
 	"if 27 "
 	"	xv 0 yt 52 cstring2 \"MISSION OBJECTIVES UPDATED\" "

@@ -42,6 +42,24 @@ static void R_ClipColors (const finalvert_t *from, const finalvert_t *to, finalv
 		out->rgb[i] = from->rgb[i] + (int)((to->rgb[i] - from->rgb[i])*scale);
 }
 
+/* ...at an edge of the view. Where on its picture that is depends on how far
+ * off both of them are (the other games' have it as it was) */
+static void R_ClipAtEdge (const finalvert_t *from, const finalvert_t *to, finalvert_t *out, float scale)
+{
+	float	a, b;
+
+	R_ClipColors (from, to, out, scale);
+	if (!r_affinetridesc.prgb)
+		return;
+	a = (float)from->zi*(1 - scale);
+	b = (float)to->zi*scale;
+	if (!(a + b > 0))
+		return;
+	b /= a + b;
+	out->s = from->s + (int)((to->s - from->s)*b);
+	out->t = from->t + (int)((to->t - from->t)*b);
+}
+
 /*
 ================
 R_Alias_clip_z
@@ -82,7 +100,7 @@ void R_Alias_clip_left (finalvert_t *pfv0, finalvert_t *pfv1, finalvert_t *out)
 		out->t  = pfv0->t  + ( pfv1->t  - pfv0->t ) * scale + 0.5;
 		out->l  = pfv0->l  + ( pfv1->l  - pfv0->l ) * scale + 0.5;
 		out->zi = pfv0->zi + ( pfv1->zi - pfv0->zi) * scale + 0.5;
-		R_ClipColors (pfv0, pfv1, out, scale);
+		R_ClipAtEdge (pfv0, pfv1, out, scale);
 	}
 	else
 	{
@@ -94,7 +112,7 @@ void R_Alias_clip_left (finalvert_t *pfv0, finalvert_t *pfv1, finalvert_t *out)
 		out->t  = pfv1->t  + ( pfv0->t  - pfv1->t ) * scale + 0.5;
 		out->l  = pfv1->l  + ( pfv0->l  - pfv1->l ) * scale + 0.5;
 		out->zi = pfv1->zi + ( pfv0->zi - pfv1->zi) * scale + 0.5;
-		R_ClipColors (pfv1, pfv0, out, scale);
+		R_ClipAtEdge (pfv1, pfv0, out, scale);
 	}
 }
 
@@ -113,7 +131,7 @@ void R_Alias_clip_right (finalvert_t *pfv0, finalvert_t *pfv1, finalvert_t *out)
 		out->t  = pfv0->t  + ( pfv1->t  - pfv0->t ) * scale + 0.5;
 		out->l  = pfv0->l  + ( pfv1->l  - pfv0->l ) * scale + 0.5;
 		out->zi = pfv0->zi + ( pfv1->zi - pfv0->zi) * scale + 0.5;
-		R_ClipColors (pfv0, pfv1, out, scale);
+		R_ClipAtEdge (pfv0, pfv1, out, scale);
 	}
 	else
 	{
@@ -125,7 +143,7 @@ void R_Alias_clip_right (finalvert_t *pfv0, finalvert_t *pfv1, finalvert_t *out)
 		out->t  = pfv1->t  + ( pfv0->t  - pfv1->t ) * scale + 0.5;
 		out->l  = pfv1->l  + ( pfv0->l  - pfv1->l ) * scale + 0.5;
 		out->zi = pfv1->zi + ( pfv0->zi - pfv1->zi) * scale + 0.5;
-		R_ClipColors (pfv1, pfv0, out, scale);
+		R_ClipAtEdge (pfv1, pfv0, out, scale);
 	}
 }
 
@@ -144,7 +162,7 @@ void R_Alias_clip_top (finalvert_t *pfv0, finalvert_t *pfv1, finalvert_t *out)
 		out->t  = pfv0->t  + ( pfv1->t  - pfv0->t ) * scale + 0.5;
 		out->l  = pfv0->l  + ( pfv1->l  - pfv0->l ) * scale + 0.5;
 		out->zi = pfv0->zi + ( pfv1->zi - pfv0->zi) * scale + 0.5;
-		R_ClipColors (pfv0, pfv1, out, scale);
+		R_ClipAtEdge (pfv0, pfv1, out, scale);
 	}
 	else
 	{
@@ -156,7 +174,7 @@ void R_Alias_clip_top (finalvert_t *pfv0, finalvert_t *pfv1, finalvert_t *out)
 		out->t  = pfv1->t  + ( pfv0->t  - pfv1->t ) * scale + 0.5;
 		out->l  = pfv1->l  + ( pfv0->l  - pfv1->l ) * scale + 0.5;
 		out->zi = pfv1->zi + ( pfv0->zi - pfv1->zi) * scale + 0.5;
-		R_ClipColors (pfv1, pfv0, out, scale);
+		R_ClipAtEdge (pfv1, pfv0, out, scale);
 	}
 }
 
@@ -177,7 +195,7 @@ void R_Alias_clip_bottom (finalvert_t *pfv0, finalvert_t *pfv1,
 		out->t  = pfv0->t  + ( pfv1->t  - pfv0->t ) * scale + 0.5;
 		out->l  = pfv0->l  + ( pfv1->l  - pfv0->l ) * scale + 0.5;
 		out->zi = pfv0->zi + ( pfv1->zi - pfv0->zi) * scale + 0.5;
-		R_ClipColors (pfv0, pfv1, out, scale);
+		R_ClipAtEdge (pfv0, pfv1, out, scale);
 	}
 	else
 	{
@@ -190,7 +208,7 @@ void R_Alias_clip_bottom (finalvert_t *pfv0, finalvert_t *pfv1,
 		out->t  = pfv1->t  + ( pfv0->t  - pfv1->t ) * scale + 0.5;
 		out->l  = pfv1->l  + ( pfv0->l  - pfv1->l ) * scale + 0.5;
 		out->zi = pfv1->zi + ( pfv0->zi - pfv1->zi) * scale + 0.5;
-		R_ClipColors (pfv1, pfv0, out, scale);
+		R_ClipAtEdge (pfv1, pfv0, out, scale);
 	}
 }
 
