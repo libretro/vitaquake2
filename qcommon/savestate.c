@@ -367,6 +367,32 @@ static void SS_GetText (ss_stream_t *s, int put)
 		cmd_text.cursize = n[0];
 }
 
+/* What the port on the link bus is at, and what came over it and is not read */
+static void SS_PutLink (ss_stream_t *s)
+{
+	int		len = 0;
+	byte	*p = SS_Take (s, sizeof(len));
+
+	if (!p)
+		return;
+	len = Sys_LinkSave (s->data + s->pos, (int)(s->size - s->pos));
+	memcpy (p, &len, sizeof(len));
+	SS_Take (s, len);
+}
+
+static void SS_GetLink (ss_stream_t *s, int put)
+{
+	int		len;
+	byte	*p = SS_Take (s, sizeof(len));
+
+	if (!p)
+		return;
+	memcpy (&len, p, sizeof(len));
+	p = SS_Take (s, len);
+	if (!p || !Sys_LinkLoad (p, len, put))
+		s->failed = 1;
+}
+
 /* ------------------------------------------------------------------------- */
 
 /* A block that was added since is at the end of its list, and empty again: what
@@ -425,6 +451,7 @@ static void SS_GetChunks (ss_stream_t *s, int put)
 static void SS_VisitAll (ss_visit_t visit, void *ctx)
 {
 	CL_VisitState (visit, ctx);
+	CL_MainVisitState (visit, ctx);
 	CL_FxVisitState (visit, ctx);
 	CL_EntsVisitState (visit, ctx);
 	CL_TentVisitState (visit, ctx);
@@ -433,6 +460,7 @@ static void SS_VisitAll (ss_visit_t visit, void *ctx)
 	CL_InputVisitState (visit, ctx);
 	SCR_VisitState (visit, ctx);
 	Con_VisitState (visit, ctx);
+	M_VisitState (visit, ctx);
 	Key_VisitState (visit, ctx);
 	S_VisitState (visit, ctx);
 	S_MixVisitState (visit, ctx);
@@ -506,11 +534,6 @@ void SS_Shutdown (void)
 	Com_SetAhead (0);
 }
 
-int SS_Can (void)
-{
-	return Sys_GameHasStates ();
-}
-
 size_t SS_Size (ss_use_t use)
 {
 	return sizeof(ss_header_t) + SS_IMAGE_ROOM + (use == SS_KEEP ? SS_GAME_ROOM : 0);
@@ -522,7 +545,7 @@ int SS_Save (void *data, size_t size, ss_use_t use)
 	ss_stream_t	s;
 
 	/* (while a level starts there is nothing yet that could be kept) */
-	if (!SS_Can () || size < sizeof(h) || (use == SS_KEEP && CL_Starting ()))
+	if (size < sizeof(h) || (use == SS_KEEP && CL_Starting ()))
 		return 0;
 	memset (&h, 0, sizeof(h));
 	h.magic = SS_MAGIC;
@@ -538,6 +561,7 @@ int SS_Save (void *data, size_t size, ss_use_t use)
 	SS_VisitAll (SS_Put, &s);
 	SS_PutCvars (&s);
 	SS_PutText (&s);
+	SS_PutLink (&s);
 	if (s.failed)
 	{
 		Com_DPrintf ("SS_Save: the state does not fit\n");
@@ -566,7 +590,7 @@ ss_result_t SS_Load (const void *data, size_t size, ss_use_t use, int rewinding)
 	ss_stream_t	s;
 	int			put;
 
-	if (!SS_Can () || size < sizeof(h))
+	if (size < sizeof(h))
 		return SS_REFUSED;
 	memcpy (&h, data, sizeof(h));
 	if (h.magic != SS_MAGIC || h.version != SS_VERSION || h.head != sizeof(h)
@@ -592,6 +616,7 @@ ss_result_t SS_Load (const void *data, size_t size, ss_use_t use, int rewinding)
 			SS_VisitAll (put ? SS_Get : SS_Pass, &s);
 			SS_GetCvars (&s, use, put);
 			SS_GetText (&s, put);
+			SS_GetLink (&s, put);
 			if (!put && (s.failed || s.pos != s.size))
 				return SS_REFUSED;
 			if (!put && use != SS_AHEAD)

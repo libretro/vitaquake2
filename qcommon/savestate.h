@@ -39,8 +39,6 @@ typedef void (*ss_visit_t) (void *ctx, void *ptr, int len);
 #define	SS_TAIL(s, type, from)	visit (ctx, (char *)&(s) + offsetof(type, from), \
 		(int)(sizeof(s) - offsetof(type, from)))
 
-/* Whether the game that is played has states at all */
-int			SS_Can (void);
 /* The room a state takes: the same as long as the core is up */
 size_t		SS_Size (ss_use_t use);
 int			SS_Save (void *data, size_t size, ss_use_t use);
@@ -76,6 +74,8 @@ void		Com_VisitState (ss_visit_t visit, void *ctx);
 void		Cbuf_VisitState (ss_visit_t visit, void *ctx);
 void		CM_VisitState (ss_visit_t visit, void *ctx);
 void		CM_StateLoaded (void);
+void		CL_MainVisitState (ss_visit_t visit, void *ctx);
+void		M_VisitState (ss_visit_t visit, void *ctx);
 void		SV_VisitState (ss_visit_t visit, void *ctx);
 void		SV_VisitWorld (ss_visit_t visit, void *ctx);
 void		CL_VisitState (ss_visit_t visit, void *ctx);
@@ -114,7 +114,10 @@ unsigned	SV_StateWorld (unsigned hash);
  * what is kept of the other levels */
 void		SV_StateForget (int levels);
 void		SV_StateShutdown (void);
-/* (the platform's: whether the module played has all of itself in a state) */
-int			Sys_GameHasStates (void);
+/* (the platform's: whether the module played writes savegames) */
+int			Sys_GameHasSaves (void);
+/* (...and its port on the link bus: Link_StateSave, Link_StateLoad) */
+int			Sys_LinkSave (unsigned char *data, int room);
+int			Sys_LinkLoad (const unsigned char *data, int len, int put);
 
 #endif

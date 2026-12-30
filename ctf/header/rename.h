@@ -89,6 +89,7 @@
 #define CTFWarp ctf_CTFWarp
 #define CTFWeapon_Grapple ctf_CTFWeapon_Grapple
 #define CTFWhat_Tech ctf_CTFWhat_Tech
+#define CTF_VisitState ctf_CTF_VisitState
 #define CanDamage ctf_CanDamage
 #define ChangeWeapon ctf_ChangeWeapon
 #define ChaseNext ctf_ChaseNext
@@ -104,6 +105,7 @@
 #define ClientEndServerFrame ctf_ClientEndServerFrame
 #define ClientThink ctf_ClientThink
 #define ClientUserinfoChanged ctf_ClientUserinfoChanged
+#define Client_VisitState ctf_Client_VisitState
 #define ClosestPointOnBounds ctf_ClosestPointOnBounds
 #define Cmd_Help_f ctf_Cmd_Help_f
 #define Cmd_Score_f ctf_Cmd_Score_f
@@ -137,6 +139,7 @@
 #define G_TouchSolids ctf_G_TouchSolids
 #define G_TouchTriggers ctf_G_TouchTriggers
 #define G_UseTargets ctf_G_UseTargets
+#define G_VisitState ctf_G_VisitState
 #define GetGameAPI ctf_GetGameAPI
 #define GetItemByIndex ctf_GetItemByIndex
 #define Info_RemoveKey ctf_Info_RemoveKey
@@ -149,6 +152,7 @@
 #define InitGame ctf_InitGame
 #define InitItems ctf_InitItems
 #define IsZeroVector ctf_IsZeroVector
+#define Items_VisitState ctf_Items_VisitState
 #define KillBox ctf_KillBox
 #define LerpAngle ctf_LerpAngle
 #define LittleFloat ctf_LittleFloat
@@ -169,6 +173,7 @@
 #define OnSameTeam ctf_OnSameTeam
 #define PMenu_Close ctf_PMenu_Close
 #define PMenu_Do_Update ctf_PMenu_Do_Update
+#define PMenu_Init ctf_PMenu_Init
 #define PMenu_Next ctf_PMenu_Next
 #define PMenu_Open ctf_PMenu_Open
 #define PMenu_Prev ctf_PMenu_Prev
@@ -344,6 +349,7 @@
 #define VectorNormalize2 ctf_VectorNormalize2
 #define VectorScale ctf_VectorScale
 #define VectorToQuat ctf_VectorToQuat
+#define View_VisitState ctf_View_VisitState
 #define Weapon_BFG ctf_Weapon_BFG
 #define Weapon_Blaster ctf_Weapon_Blaster
 #define Weapon_Chaingun ctf_Weapon_Chaingun
@@ -356,6 +362,7 @@
 #define Weapon_RocketLauncher ctf_Weapon_RocketLauncher
 #define Weapon_Shotgun ctf_Weapon_Shotgun
 #define Weapon_SuperShotgun ctf_Weapon_SuperShotgun
+#define Weapon_VisitState ctf_Weapon_VisitState
 #define WriteGame ctf_WriteGame
 #define WriteLevel ctf_WriteLevel
 #define _DotProduct ctf__DotProduct

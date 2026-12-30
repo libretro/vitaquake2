@@ -1137,15 +1137,16 @@ qboolean NET_IsLinkAdr (netadr_t a)
  * is asked for, where this console sits, how many were asked for and who
  * plays here. Nothing here is random - two consoles started alike run
  * alike - but no two are in one place at one time. Never 0. */
+static unsigned	link_given;
+
 int NET_LinkChallenge (void)
 {
-   static unsigned	given;
    const char		*name = Cvar_VariableString ("name");
    unsigned			h = 2166136261u;
 
    h = (h ^ (unsigned)curtime) * 16777619u;
    h = (h ^ (unsigned)(Link_Index () + 1)) * 16777619u;
-   h = (h ^ ++given) * 16777619u;
+   h = (h ^ ++link_given) * 16777619u;
    while (*name)
       h = (h ^ (unsigned char)*name++) * 16777619u;
    h ^= h >> 15;
@@ -3360,7 +3361,9 @@ void retro_run(void)
       frame_ms_carry = total % (unsigned)framerate;
       if (msec < 1)
          msec = 1;
-      curtime += (int)msec;
+      /* (one that shows again what there is shows it as it was) */
+      if (!Com_AheadShows ())
+         curtime += (int)msec;
       /* the link bus is told where the frame stands before any of it runs,
        * and a connection in the making gets its turns within the frame */
       if (Link_FrameBegin (framerate, CL_LinkConnecting () || SV_LinkConnecting () || Link_Courting ()))
@@ -3374,7 +3377,9 @@ void retro_run(void)
             unsigned talk = Link_Traffic () + net_loop_sent;
             int quiet = 0;
             /* (a packet out is answered two turns on) */
-            while (quiet < 4 && Link_Step ())
+            /* (one that is run ahead of a menu or a level that starts is
+             * not run: what comes over the link is for the next) */
+            while (quiet < 4 && !Com_AheadShows () && Link_Step ())
             {
                Link_Turn ();
                if (talk == Link_Traffic () + net_loop_sent)
@@ -3441,17 +3446,18 @@ static ss_use_t state_use(bool *known)
    return SS_KEEP;
 }
 
-/* (the consoles of a game across the link bus are more than this one) */
+/* (of a game across the link bus every console has a state of its own, and the
+ * frontend one of the bus: it loads them all) */
 static bool state_can(void)
 {
-   return !first_boot && !shutdown_core && Link_State(NULL) < LINK_PEERS && SS_Can();
+   return !first_boot && !shutdown_core;
 }
 
 size_t retro_serialize_size(void)
 {
    bool known;
    ss_use_t use = state_use(&known);
-   return known && SS_Can() ? SS_Size(use) : 0;
+   return known ? SS_Size(use) : 0;
 }
 
 bool retro_serialize(void *data_, size_t size)
@@ -3488,7 +3494,18 @@ bool retro_unserialize(const void *data_, size_t size)
    return true;
 }
 
-int Sys_GameHasStates (void)
+int Sys_LinkSave (unsigned char *data, int room)
+{
+   return Link_StateSave(data, room);
+}
+
+int Sys_LinkLoad (const unsigned char *data, int len, int put)
+{
+   return Link_StateLoad(data, len, put);
+}
+
+/* (Capture the Flag's module writes no savegame) */
+int Sys_GameHasSaves (void)
 {
    return boot_game_module != GAME_MODULE_CTF;
 }
@@ -3506,6 +3523,7 @@ void Sys_VisitState (ss_visit_t visit, void *ctx)
    SS_VAR(sys_frame_time);
    SS_VAR(frame_ms_carry);
    SS_VAR(audio_frames_carry);
+   SS_VAR(link_given);
    SS_VAR(loopbacks);
    SS_VAR(net_loop_sent);
    SS_VAR(kb_sent);

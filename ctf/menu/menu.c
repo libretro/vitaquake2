@@ -26,14 +26,58 @@
 
 #include "../header/local.h"
 
-/* Note that the pmenu entries are duplicated 
-   this is so that a static set of pmenu entries can be used 
-   for multiple clients and changed without interference 
-   note that arg will be freed when the menu is closed, it
-    must be allocated memory */
-pmenuhnd_t *
-PMenu_Open(edict_t *ent, pmenu_t *entries, int cur, int num, void *arg)
+/* A client's menu: the entries are a copy of the set it is opened from, so
+ * that one set does for all clients and is changed for each on its own. The
+ * room is the game's from its start (PMenu_Init): a save state has the menus
+ * with it, and nothing is allocated for one in play. */
+typedef struct
 {
+	pmenuhnd_t hnd;
+	pmenu_t entries[PMENU_MAX_ENTRIES];
+	char text[PMENU_MAX_ENTRIES][PMENU_MAX_TEXT];
+	union
+	{
+		char bytes[PMENU_MAX_ARG];
+		void *align;
+	} arg;
+} pmenuslot_t;
+
+static pmenuslot_t *slots; /* game.maxclients of them */
+
+/* Called once game.clients is there */
+void
+PMenu_Init(void)
+{
+	int i;
+
+	slots = gi.TagMalloc(game.maxclients * sizeof(*slots), TAG_GAME);
+
+	for (i = 0; i < game.maxclients; i++)
+	{
+		game.clients[i].menu = NULL;
+	}
+}
+
+static void
+PMenu_Text(char *to, const char *text)
+{
+	size_t len = strlen(text);
+
+	if (len >= PMENU_MAX_TEXT)
+	{
+		len = PMENU_MAX_TEXT - 1;
+	}
+
+	memcpy(to, text, len);
+	to[len] = '\0';
+}
+
+/* @arg, of @arg_size bytes, is copied too: hnd->arg is the menu's own */
+pmenuhnd_t *
+PMenu_Open(edict_t *ent, pmenu_t *entries, int cur, int num, const void *arg,
+		size_t arg_size)
+{
+	pmenuslot_t *slot;
 	pmenuhnd_t *hnd;
 	pmenu_t *p;
 	int i;
@@ -49,23 +93,30 @@ PMenu_Open(edict_t *ent, pmenu_t *entries, int cur, int num, void *arg)
 		PMenu_Close(ent);
 	}
 
-	hnd = malloc(sizeof(*hnd));
-
-	hnd->arg = arg;
-	if (num <= 0)
+	if ((num <= 0) || (num > PMENU_MAX_ENTRIES) || (arg_size > PMENU_MAX_ARG))
 	{
-		free(hnd);
 		return NULL;
 	}
-	hnd->entries = calloc((size_t)num, sizeof(pmenu_t));
-	memcpy(hnd->entries, entries, sizeof(pmenu_t) * (size_t)num);
 
-	/* duplicate the strings since they may be from static memory */
+	slot = &slots[ent->client - game.clients];
+	hnd = &slot->hnd;
+	hnd->entries = slot->entries;
+	hnd->arg = NULL;
+
+	if (arg)
+	{
+		memcpy(slot->arg.bytes, arg, arg_size);
+		hnd->arg = slot->arg.bytes;
+	}
+
 	for (i = 0; i < num; i++)
 	{
+		slot->entries[i] = entries[i];
+
 		if (entries[i].text)
 		{
-			hnd->entries[i].text = strdup(entries[i].text);
+			PMenu_Text(slot->text[i], entries[i].text);
+			slot->entries[i].text = slot->text[i];
 		}
 	}
 
@@ -108,49 +159,26 @@ PMenu_Open(edict_t *ent, pmenu_t *entries, int cur, int num, void *arg)
 void
 PMenu_Close(edict_t *ent)
 {
-	int i;
-	pmenuhnd_t *hnd;
-
 	if (!ent->client->menu)
 	{
 		return;
 	}
 
-	hnd = ent->client->menu;
-
-	for (i = 0; i < hnd->num; i++)
-	{
-		if (hnd->entries[i].text)
-		{
-			free(hnd->entries[i].text);
-		}
-	}
-
-	free(hnd->entries);
-
-	if (hnd->arg)
-	{
-		free(hnd->arg);
-	}
-
-	free(hnd);
 	ent->client->menu = NULL;
 	ent->client->showscores = false;
 }
 
-/* 
- * Only use on pmenu's that have been called with PMenu_Open 
+/*
+ * Only use on the entries of a menu that PMenu_Open has opened
  */
 void
 PMenu_UpdateEntry(pmenu_t *entry, const char *text, int align,
 		SelectFunc_t SelectFunc)
 {
-	if (entry->text)
-	{
-		free(entry->text);
-	}
+	pmenuslot_t *slot = &slots[((char *)entry - (char *)slots) / sizeof(*slots)];
 
-	entry->text = strdup(text);
+	entry->text = slot->text[entry - slot->entries];
+	PMenu_Text(entry->text, text);
 	entry->align = align;
 	entry->SelectFunc = SelectFunc;
 }

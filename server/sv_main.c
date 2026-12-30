@@ -830,32 +830,33 @@ that is not heard from for half a second after is dropped - not after
 the timeout's two minutes.
 ==================
 */
+int		sv_link_lost_at;
+
 void SV_LinkLost (int consoles)
 {
-	static int	lost_at;
 	int			i;
 	client_t	*c;
 
 	if (!svs.initialized)
 	{
-		lost_at = 0;
+		sv_link_lost_at = 0;
 		return;
 	}
 	if (consoles >= 0)
-		lost_at = curtime ? curtime : 1;
-	if (!lost_at || (consoles != 0 && consoles != 1 && curtime - lost_at < 500))
+		sv_link_lost_at = curtime ? curtime : 1;
+	if (!sv_link_lost_at || (consoles != 0 && consoles != 1 && curtime - sv_link_lost_at < 500))
 		return;
 	for (i=0, c = svs.clients ; i<maxclients->value; i++, c++)
 	{
 		if (c->state < cs_connected || !c->netchan.tag)
 			continue;
-		if (consoles == 0 || consoles == 1 || c->netchan.last_received < lost_at)
+		if (consoles == 0 || consoles == 1 || c->netchan.last_received < sv_link_lost_at)
 		{
 			SV_BroadcastPrintf (PRINT_HIGH, "%s left the link\n", c->name);
 			SV_DropClient (c);
 		}
 	}
-	lost_at = 0;
+	sv_link_lost_at = 0;
 }
 
 void SV_Frame (int msec)

@@ -34,6 +34,11 @@ enum
 	PMENU_ALIGN_RIGHT
 };
 
+/* The most a menu has: of entries, of an entry's text, and of what goes with it */
+#define PMENU_MAX_ENTRIES 20
+#define PMENU_MAX_TEXT 64
+#define PMENU_MAX_ARG 64
+
 typedef struct pmenuhnd_s
 {
 	struct pmenu_s *entries;
@@ -55,7 +60,9 @@ pmenuhnd_t *PMenu_Open(edict_t *ent,
 		pmenu_t *entries,
 		int cur,
 		int num,
-		void *arg);
+		const void *arg,
+		size_t arg_size);
+void PMenu_Init(void);
 void PMenu_Close(edict_t *ent);
 void PMenu_UpdateEntry(pmenu_t *entry,
 		const char *text,

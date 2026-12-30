@@ -73,4 +73,13 @@ int Link_Courting(void);
  * for a port that is cabled to nothing). -1 when nothing was lost. */
 int Link_Lost(void);
 
+/* The port in a save state: where it stands and what has come that was not
+ * read yet. (The bus is the frontend's, which has it in the session's state.)
+ * Link_StateSave: into at most @room bytes, how many or -1. Link_StateLoad:
+ * whether the @len bytes at @data are one; with @put they are taken, in
+ * retro_unserialize only: the port stays attached, or is attached or detached
+ * for it to be as it was. */
+int Link_StateSave(unsigned char *data, int room);
+int Link_StateLoad(const unsigned char *data, int len, int put);
+
 #endif

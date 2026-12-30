@@ -30,6 +30,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include <vitasdk.h>
 #endif
 #include "client.h"
+#include "../qcommon/savestate.h"
 #include "../client/qmenu.h"
 
 static int	m_main_cursor;
@@ -2520,7 +2521,8 @@ void NullCursorDraw( void *self )
 {
 }
 
-static int joinserver_asked;
+static int		joinserver_asked;		/* when, and with how many consoles there */
+static unsigned	joinserver_consoles;
 
 void SearchLocalGames( void )
 {
@@ -2593,27 +2595,43 @@ void JoinServer_MenuInit( void )
 
 void JoinServer_MenuDraw(void)
 {
-	static unsigned	consoles_seen;
-	unsigned		consoles = 0;
+	M_Banner( "m_banner_join_server" );
+	Menu_SetStatusBar( &s_joinserver_menu, M_LinkStatus () );
+	Menu_Draw( &s_joinserver_menu );
+}
 
-	/* a game hosted while the menu is up shows by itself: asked for again
-	 * every second, and at once when a console comes onto the link, the
-	 * list kept */
+/* Every frame, drawn or not: a game hosted while the menu is up shows by
+ * itself. It is asked for again every second, and at once when a console
+ * comes onto the link, the list kept */
+void M_Frame (void)
+{
+	unsigned	consoles = 0;
+
+	if (cls.key_dest != key_menu || m_drawfunc != JoinServer_MenuDraw)
+		return;
 	NET_LinkState (&consoles);
-	if (consoles != consoles_seen)
+	if (consoles != joinserver_consoles)
 	{
 		/* (who sits where on the bus has changed: the list is made anew) */
-		consoles_seen = consoles;
+		joinserver_consoles = consoles;
 		SearchLocalGames();
 	}
-	else if (curtime - joinserver_asked >= 1000)
+	else if ((unsigned)(curtime - joinserver_asked) >= 1000)
 	{
 		CL_PingServers_f();
 		joinserver_asked = curtime;
 	}
-	M_Banner( "m_banner_join_server" );
-	Menu_SetStatusBar( &s_joinserver_menu, M_LinkStatus () );
-	Menu_Draw( &s_joinserver_menu );
+}
+
+/* What the consoles on the link were asked and have said: the menus
+ * themselves are the player's and stay as they are */
+void M_VisitState (ss_visit_t visit, void *ctx)
+{
+	SS_VAR (joinserver_asked);
+	SS_VAR (joinserver_consoles);
+	SS_VAR (m_num_servers);
+	SS_VAR (local_server_names);
+	SS_VAR (local_server_netadr);
 }
 
 

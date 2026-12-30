@@ -4053,7 +4053,7 @@ CTFChaseCam(edict_t *ent, pmenuhnd_t *p)
 	PMenu_Close(ent);
 	PMenu_Open(ent, nochasemenu, -1,
 			sizeof(nochasemenu) / sizeof(pmenu_t),
-			NULL);
+			NULL, 0);
 }
 
 void
@@ -4247,7 +4247,7 @@ CTFOpenJoinMenu(edict_t *ent)
 		team = 6;
 	}
 
-	PMenu_Open(ent, joinmenu, team, sizeof(joinmenu) / sizeof(pmenu_t), NULL);
+	PMenu_Open(ent, joinmenu, team, sizeof(joinmenu) / sizeof(pmenu_t), NULL, 0);
 }
 
 void
@@ -4256,7 +4256,7 @@ CTFCredits(edict_t *ent, pmenuhnd_t *p)
 	PMenu_Close(ent);
 	PMenu_Open(ent, creditsmenu, -1,
 			sizeof(creditsmenu) / sizeof(pmenu_t),
-			NULL);
+			NULL, 0);
 }
 
 qboolean
@@ -4987,31 +4987,25 @@ pmenu_t def_setmenu[] = {
 static void
 CTFAdmin_Settings(edict_t *ent, pmenuhnd_t *p)
 {
-	admin_settings_t *settings;
+	admin_settings_t settings;
 	pmenuhnd_t *menu;
 
 	PMenu_Close(ent);
 
-	settings = malloc(sizeof(*settings));
-	if (!settings)
-	{
-		gi.error("%s: malloc failed\n", __func__);
-		return;
-	}
-
-	settings->matchlen = matchtime->value;
-	settings->matchsetuplen = matchsetuptime->value;
-	settings->matchstartlen = matchstarttime->value;
-	settings->weaponsstay = !!((int)dmflags->value & DF_WEAPONS_STAY);
-	settings->instantitems = !!((int)dmflags->value & DF_INSTANT_ITEMS);
-	settings->quaddrop = !!((int)dmflags->value & DF_QUAD_DROP);
-	settings->instantweap = instantweap->value != 0;
-	settings->matchlock = matchlock->value != 0;
+	memset(&settings, 0, sizeof(settings));
+	settings.matchlen = matchtime->value;
+	settings.matchsetuplen = matchsetuptime->value;
+	settings.matchstartlen = matchstarttime->value;
+	settings.weaponsstay = !!((int)dmflags->value & DF_WEAPONS_STAY);
+	settings.instantitems = !!((int)dmflags->value & DF_INSTANT_ITEMS);
+	settings.quaddrop = !!((int)dmflags->value & DF_QUAD_DROP);
+	settings.instantweap = instantweap->value != 0;
+	settings.matchlock = matchlock->value != 0;
 
 	menu =
 		PMenu_Open(ent, def_setmenu, -1,
 				sizeof(def_setmenu) / sizeof(pmenu_t),
-				settings);
+				&settings, sizeof(settings));
 	CTFAdmin_UpdateSettings(ent, menu);
 }
 
@@ -5111,7 +5105,7 @@ CTFOpenAdminMenu(edict_t *ent)
 		adminmenu[3].SelectFunc = CTFAdmin_MatchMode;
 	}
 
-	PMenu_Open(ent, adminmenu, -1, sizeof(adminmenu) / sizeof(pmenu_t), NULL);
+	PMenu_Open(ent, adminmenu, -1, sizeof(adminmenu) / sizeof(pmenu_t), NULL, 0);
 }
 
 void
@@ -5412,3 +5406,9 @@ CTFSetPowerUpEffect(edict_t *ent, int def)
 	}
 }
 
+/* What a frame changes (g_state.c) */
+void
+CTF_VisitState(void (*visit)(void *, void *, int), void *ctx)
+{
+	visit(ctx, &ctfgame, (int)sizeof(ctfgame));
+}

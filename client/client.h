@@ -619,6 +619,7 @@ void SofMenu_Open (const char *name);
 void SofMenu_Point (float dx, float dy, qboolean down);
 void SCR_Forget (void);
 void M_AddToServerList (netadr_t adr, char *info);
+void M_Frame (void);
 
 //
 // cl_inv.c

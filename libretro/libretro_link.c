@@ -46,6 +46,7 @@ static unsigned link_count;
 static int link_lost = -1;
 static unsigned link_traffic;
 static int link_courting;
+static int link_look;        /* a state was loaded: who is on the bus is asked again */
 static link_queue_t link_queues[2];
 static unsigned char link_buf[LINK_HEADER + LINK_MAX_PACKET];
 
@@ -58,6 +59,7 @@ static void link_reset(void)
    link_index = -1;
    link_count = 0;
    link_courting = 0;
+   link_look = 0;
    memset(link_queues, 0, sizeof(link_queues));
 }
 
@@ -183,9 +185,10 @@ static void link_advance(uint64_t to)
    uint32_t wake = RETRO_LINK_WAKE_MESSAGE;
    link_if.advance(link_port, link_tick, to, to, &wake);
    link_tick = to;
-   if (wake & RETRO_LINK_WAKE_TOPOLOGY)
+   if ((wake & RETRO_LINK_WAKE_TOPOLOGY) || link_look)
    {
       unsigned count = 0;
+      link_look  = 0;
       link_index = link_if.peers(link_port, &count);
       if (link_index < 0)
          count = 0;
@@ -296,4 +299,102 @@ int Link_Lost(void)
    int lost = link_lost;
    link_lost = -1;
    return lost;
+}
+
+typedef struct
+{
+   int attached, index, lost, courting;
+   unsigned count, traffic;
+   int packets[2];
+   uint64_t tick;
+} link_state_t;
+
+/* (a packet's head, and its bytes behind it) */
+#define LINK_PACKET_HEAD 8
+
+int Link_StateSave(unsigned char *data, int room)
+{
+   link_state_t st;
+   int at = (int)sizeof(st), sock;
+   unsigned i;
+
+   memset(&st, 0, sizeof(st));
+   st.attached   = link_port != NULL;
+   st.index      = link_index;
+   st.lost       = link_lost;
+   st.courting   = link_courting;
+   st.count      = link_count;
+   st.traffic    = link_traffic;
+   st.packets[0] = (int)(link_queues[0].put - link_queues[0].get);
+   st.packets[1] = (int)(link_queues[1].put - link_queues[1].get);
+   st.tick       = link_tick;
+   if (room < at)
+      return -1;
+   memcpy(data, &st, sizeof(st));
+   for (sock = 0; sock < 2; sock++)
+   {
+      const link_queue_t *q = &link_queues[sock];
+      for (i = q->get; i != q->put; i++)
+      {
+         const link_packet_t *p = &q->packets[i & (LINK_QUEUE - 1)];
+         if (room - at < LINK_PACKET_HEAD + (int)p->len)
+            return -1;
+         data[at]     = (unsigned char)p->len;
+         data[at + 1] = (unsigned char)(p->len >> 8);
+         data[at + 2] = p->from;
+         data[at + 3] = 0;
+         memcpy(data + at + 4, &p->tag, 4);
+         memcpy(data + at + LINK_PACKET_HEAD, p->data, p->len);
+         at += LINK_PACKET_HEAD + p->len;
+      }
+   }
+   return at;
+}
+
+int Link_StateLoad(const unsigned char *data, int len, int put)
+{
+   link_state_t st;
+   int at = (int)sizeof(st), sock, i;
+
+   if (len < at)
+      return 0;
+   memcpy(&st, data, sizeof(st));
+   if (put)
+   {
+      if (link_have && !st.attached != !link_port)
+         Link_Config(st.attached);
+      link_look     = link_port != NULL;
+      link_index    = st.index;
+      link_lost     = st.lost;
+      link_courting = st.courting;
+      link_count    = link_port ? st.count : 0;
+      link_traffic  = st.traffic;
+      link_tick     = st.tick;
+      link_queues[0].get = link_queues[0].put = 0;
+      link_queues[1].get = link_queues[1].put = 0;
+   }
+   for (sock = 0; sock < 2; sock++)
+   {
+      if (st.packets[sock] < 0 || st.packets[sock] > LINK_QUEUE)
+         return 0;
+      for (i = 0; i < st.packets[sock]; i++)
+      {
+         int bytes;
+         if (len - at < LINK_PACKET_HEAD)
+            return 0;
+         bytes = data[at] | (data[at + 1] << 8);
+         if (bytes > LINK_MAX_PACKET || len - at - LINK_PACKET_HEAD < bytes)
+            return 0;
+         if (put)
+         {
+            link_packet_t *p = &link_queues[sock].packets[link_queues[sock].put++ & (LINK_QUEUE - 1)];
+            p->len  = (unsigned short)bytes;
+            p->from = data[at + 2];
+            memcpy(&p->tag, data + at + 4, 4);
+            memcpy(p->data, data + at + LINK_PACKET_HEAD, (size_t)bytes);
+         }
+         at += LINK_PACKET_HEAD + bytes;
+      }
+   }
+   return at == len;
 }

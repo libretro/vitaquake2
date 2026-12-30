@@ -18,14 +18,14 @@ static int	was_track;
 
 int CL_InPlay (void)
 {
-	return cls.state == ca_active && cls.key_dest == key_game && Com_ServerState () == 2 /* ss_game */
-		&& cl.refresh_prepped && cl.cinematictime <= 0 && !cls.disable_screen
-		&& cls.netchan.remote_address.type == NA_LOOPBACK;
+	return cls.state == ca_active && cls.key_dest == key_game
+		&& Com_ServerState () == (cls.netchan.remote_address.type == NA_LOOPBACK ? 2 /* ss_game */ : 0)
+		&& cl.refresh_prepped && cl.cinematictime <= 0 && !cls.disable_screen;
 }
 
 int CL_Starting (void)
 {
-	return Com_ServerState () && (cls.state != ca_active || (!cl.refresh_prepped && cl.cinematictime <= 0));
+	return (Com_ServerState () || cls.state > ca_disconnected) && (cls.state != ca_active || (!cl.refresh_prepped && cl.cinematictime <= 0));
 }
 
 void CL_StateLoading (void)

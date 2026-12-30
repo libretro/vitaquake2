@@ -26,6 +26,7 @@ void SV_ReadServerFile (void);
 void SV_WipeSavegame (char *savename);
 int SV_SessionLevel (int i, char *name, int size);
 void M_ForceMenuOff (void);
+extern int sv_link_lost_at;
 
 /* ====================================================================
  * Files in memory
@@ -304,7 +305,15 @@ static void State_Levels (void)
 /* Whether the game could be saved now: as SV_Savegame_f has it */
 static qboolean State_MaySave (void)
 {
-	return sv.state == ss_game && svs.initialized && svs.clients && ge && ge->WriteLevel
+	int		i;
+
+	/* (a game that others are in is theirs too: what they have of it is not
+	 * brought back by this console's, so it is none of its own to load. All of
+	 * them go back to an image together) */
+	for (i = 0 ; svs.clients && i < maxclients->value ; i++)
+		if (svs.clients[i].state >= cs_connected && svs.clients[i].netchan.remote_address.type != NA_LOOPBACK)
+			return false;
+	return Sys_GameHasSaves () && sv.state == ss_game && svs.initialized && svs.clients && ge && ge->WriteLevel
 		&& !Cvar_VariableValue ("deathmatch")
 		&& !(maxclients->value == 1 && svs.clients[0].edict && svs.clients[0].edict->client
 			&& svs.clients[0].edict->client->ps.stats[STAT_HEALTH] <= 0)
@@ -529,6 +538,7 @@ void SV_VisitState (ss_visit_t visit, void *ctx)
 		visit (ctx, svs.clients, (int)(sizeof(client_t) * maxclients->value));
 		visit (ctx, svs.client_entities, (int)(sizeof(entity_state_t) * svs.num_client_entities));
 	}
+	SS_VAR (sv_link_lost_at);
 	SV_VisitWorld (visit, ctx);
 	if (ge && ge->VisitState)
 		ge->VisitState (visit, ctx);

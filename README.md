@@ -166,16 +166,20 @@ Additional input features:
 
 - The native Quake II save/load system is fully supported; savegames are
   written to the frontend's save directory per game.
-- Save states work in every game but Capture the Flag, and with them rewind and
-  run-ahead. A state is exact while its level is up; loaded later, on another
-  level or after a restart, it brings the game back as a saved game does. There is none to
-  keep of a film, a deathmatch or a dead player.
+- Save states work in every game, and with them rewind and run-ahead. A state is
+  exact while its level is up; loaded later, on another level or after a
+  restart, it brings the game back as a saved game does. A state of a
+  deathmatch, of Capture the Flag, of a film, of a dead player or of a game
+  with another console in it holds only as long as its level is up.
 
 
 ## Multiplayer
 
-Networking in this port is loopback-only (the internal client/server
-architecture of the engine); online/LAN multiplayer is not available.
+Deathmatch, cooperative play and Capture the Flag are played between consoles
+that the frontend links (RetroArch's sessions): one picks "host link game" in
+the multiplayer menu, the others "join link game". Run-ahead,
+rewind and save states work there too, for all consoles together. There is no
+multiplayer over the internet or a local network of its own.
 
 
 ## Platforms

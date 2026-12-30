@@ -25,6 +25,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include <vitasdk.h>
 #endif
 #include "client.h"
+#include "../qcommon/savestate.h"
 
 cvar_t	*freelook;
 
@@ -1739,6 +1740,7 @@ void CL_Frame (int msec)
 
 	// update the screen
 	SCR_UpdateScreen ();
+	M_Frame ();
 
 	// update audio
 	S_Update (cl.refdef.vieworg, cl.v_forward, cl.v_right, cl.v_up);
@@ -1835,34 +1837,40 @@ second after is over. One still being asked for may be asked at a place
 that is another console's now: it is asked for again from the menu.
 ==================
 */
+static int	link_lost_at;
+
 void CL_LinkLost (int consoles)
 {
-	static int	lost_at;
 	netadr_t	adr;
 
 	if (dedicated->value || Com_ServerState () || cls.state < ca_connecting
 			|| !NET_StringToAdr (cls.servername, &adr) || !NET_IsLinkAdr (adr))
 	{
-		lost_at = 0;
+		link_lost_at = 0;
 		return;
 	}
 	if (consoles >= 0)
-		lost_at = curtime ? curtime : 1;
-	if (!lost_at)
+		link_lost_at = curtime ? curtime : 1;
+	if (!link_lost_at)
 		return;
 	if (consoles != 0 && consoles != 1 && cls.state != ca_connecting)
 	{
-		if (curtime - lost_at < 500)
+		if (curtime - link_lost_at < 500)
 			return;
-		if (cls.netchan.last_received >= lost_at)
+		if (cls.netchan.last_received >= link_lost_at)
 		{
-			lost_at = 0;
+			link_lost_at = 0;
 			return;
 		}
 	}
-	lost_at = 0;
+	link_lost_at = 0;
 	Com_Printf ("The other console left the link.\n");
 	Cbuf_AddText ("disconnect\n");
+}
+
+void CL_MainVisitState (ss_visit_t visit, void *ctx)
+{
+	SS_VAR (link_lost_at);
 }
 
 //============================================================================

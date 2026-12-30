@@ -119,6 +119,7 @@ GetGameAPI(const game_import_t *import)
 	globals.RunFrame = G_RunFrame;
 
 	globals.ServerCommand = ServerCommand;
+	globals.VisitState = G_VisitState;
 
 	globals.edict_size = sizeof(edict_t);
 

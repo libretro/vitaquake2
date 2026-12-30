@@ -471,8 +471,12 @@ message.
   the joiner in it, takes a
   console away, takes
   away a third that was not in the game so the two that are move on the
-  bus, and puts garbage on the bus. There are no save states while another
-  console is on the bus.
+  bus, and puts garbage on the bus. The frontend saves
+  and loads every console of a session together, and what is on the bus with
+  them, so the port only has to be in the state as this end sees it
+  (`Link_StateSave`: its tick, its place, the packets not yet read). `run.sh`
+  runs sessions ahead and back (`RHITEST_AHEAD`, `RHITEST_AGAIN`). One console
+  that has no state would turn run-ahead off for all.
 
 ## A file is checked before it is believed
 
@@ -650,8 +654,14 @@ that stays (`Cmd_FitsAhead`), and a film, a menu and a level that starts are
 only shown again, not run (`Com_AheadShows`). Music and a film's sound move on
 in the frame that is heard alone.
 
-Every module has its own `g_state.c`, but for Capture the Flag, which has no
-states (`Sys_GameHasStates`). Heretic II's and Soldier of Fortune's part is in
+In a game that others are in, a state is the image alone: the saved game that
+would be behind it is one console's, and brings back nothing of what the others
+have. So it holds for the level that is up. The same goes for Capture the Flag,
+which writes no saved games (`Sys_GameHasSaves`).
+
+Every module has its own `g_state.c`. What it asks memory for in play has to
+be there from the start (Capture the Flag's menus, `PMenu_Init`): a block that
+comes or goes ends every state there is. Heretic II's and Soldier of Fortune's part is in
 the game's: the scripts' state (`h2_play`, `sf_play`) and what `SF_Visit...` and
 `H2_Visit...` hand over. Soldier of Fortune's music goes on where a state is
 loaded, and so it picks its pieces by numbers of its own (`S_PickPiece`): a

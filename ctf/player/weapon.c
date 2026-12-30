@@ -1895,3 +1895,11 @@ Weapon_BFG(edict_t *ent)
 	Weapon_Generic(ent, 8, 32, 55, 58, pause_frames,
 			fire_frames, weapon_bfg_fire);
 }
+
+/* What a frame changes (g_state.c) */
+void
+Weapon_VisitState(void (*visit)(void *, void *, int), void *ctx)
+{
+	visit(ctx, &is_quad, (int)sizeof(is_quad));
+	visit(ctx, &is_silenced, (int)sizeof(is_silenced));
+}

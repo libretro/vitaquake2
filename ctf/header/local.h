@@ -502,6 +502,9 @@ extern int gibsthisframe;
 #define SKILL_HARD 2
 #define SKILL_HARDPLUS 3
 
+/* g_state.c: what a frame changes of the game, for the frontend's save states */
+void G_VisitState(void (*visit)(void *ctx, void *ptr, int len), void *ctx);
+
 extern int meansOfDeath;
 extern edict_t *g_edicts;
 
