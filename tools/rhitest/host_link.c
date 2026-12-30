@@ -24,6 +24,17 @@
  *              a third console joins the game too ("linkjoin2"): the
  *              host has two clients, and each reads what it says
  *
+ * With any of them:
+ *    RHITEST_AHEAD=n   every frame is run, a state of the session is taken -
+ *                      each console's and the bus's - n more are run, and the
+ *                      session goes back to it. Nothing of that is counted.
+ *    RHITEST_AGAIN=n   from frame 60 on, every 40th: a state is taken, n frames
+ *                      are run, the session goes back, and they are run again:
+ *                      the same pictures and the same sound on every console.
+ *    RHITEST_MOVE      the menus are put away and the players do something
+ *                      else every 20 frames.
+ *    RHITEST_LIST=FILE what each console showed in each frame.
+ *
  * The bus here is the part of the interface two consoles of equal frame
  * rate need. A console whose advance cannot be granted yet is parked and
  * the other runs, as RetroArch's scheduler does with cothreads; here each
@@ -101,6 +112,11 @@ typedef struct console
    unsigned statuses;
    int status_next, heard_ago;
    const char *game;
+   /* save states */
+   size_t (RETRO_CALLCONV *size)(void);
+   bool (RETRO_CALLCONV *save)(void *, size_t);
+   bool (RETRO_CALLCONV *restore)(const void *, size_t);
+   unsigned long picture, sound;
 } console_t;
 
 static console_t consoles[CONSOLES];
@@ -109,6 +125,10 @@ static baton_t main_baton;
 static uint64_t frame;     /* frames of the session finished */
 static unsigned order;
 static int fails;
+static uint64_t held;      /* the frame the players' hands are at */
+static bool ahead, unseen;
+static int context;
+static unsigned again_done, levels;
 
 /* --- the bus --- */
 
@@ -481,20 +501,47 @@ static bool RETRO_CALLCONV environment(unsigned cmd, void *data)
          link->peek = link_peek;
          return true;
       }
+      case RETRO_ENVIRONMENT_GET_CAN_DUPE:
+         *(bool *)data = true;
+         return true;
+      case RETRO_ENVIRONMENT_GET_SAVESTATE_CONTEXT:
+         if (data)
+            *(int *)data = context;
+         return true;
+      case RETRO_ENVIRONMENT_GET_EXECUTION_PHASE:
+         *(enum retro_execution_phase *)data = ahead ? RETRO_EXECUTION_PHASE_SPECULATIVE : RETRO_EXECUTION_PHASE_RETAINED;
+         return true;
+      case RETRO_ENVIRONMENT_GET_AUDIO_VIDEO_ENABLE:
+         *(int *)data = unseen ? 0 : RETRO_AV_ENABLE_VIDEO | RETRO_AV_ENABLE_AUDIO;
+         return true;
       default:
          break;
    }
    return false;
 }
 
+static unsigned long hash(unsigned long h, const void *data, size_t len)
+{
+   const unsigned char *p = (const unsigned char *)data;
+   while (len--)
+      h = ((h ^ *p++) * 16777619ul) & 0xfffffffful;
+   return h;
+}
+
 static void RETRO_CALLCONV video(const void *data, unsigned w, unsigned h, size_t pitch)
 {
-   (void)data; (void)w; (void)h; (void)pitch;
+   unsigned y;
+   if (!data)
+      return;
+   now->picture = 2166136261ul;
+   for (y = 0; y < h; y++)
+      now->picture = hash(now->picture, (const char *)data + y * pitch, w * 2);
 }
 static void RETRO_CALLCONV audio(int16_t left, int16_t right) { (void)left; (void)right; }
 static size_t RETRO_CALLCONV audio_batch(const int16_t *data, size_t count)
 {
    size_t i;
+   now->sound = hash(2166136261ul, data, count * 4);
    for (i = 0; i < count; i++)
    {
       if ((data[i * 2] || data[i * 2 + 1]) && now->audio_first == ~0ul)
@@ -506,7 +553,16 @@ static size_t RETRO_CALLCONV audio_batch(const int16_t *data, size_t count)
 static void RETRO_CALLCONV input_poll(void) { }
 static int16_t RETRO_CALLCONV input_state(unsigned port, unsigned device, unsigned index, unsigned id)
 {
-   (void)port; (void)device; (void)index; (void)id;
+   unsigned long t = (unsigned long)(held / 20) * 8 + (unsigned)now->index, r = hash(2166136261ul, &t, sizeof(t));
+   (void)index;
+   if (port || held < 40 || !getenv("RHITEST_MOVE"))
+      return 0;
+   if (held < 60)
+      return device == RETRO_DEVICE_JOYPAD && id == RETRO_DEVICE_ID_JOYPAD_B && held == 40 && now->index;
+   if (device == RETRO_DEVICE_ANALOG)
+      return (int16_t)(((r >> (index * 2 + id) * 4) & 15) * 4000 - 30000);
+   if (device == RETRO_DEVICE_JOYPAD && id == RETRO_DEVICE_ID_JOYPAD_R2)
+      return (r & 0x300) != 0;
    return 0;
 }
 
@@ -563,7 +619,10 @@ static bool console_load(console_t *c, int index, const char *core, const char *
    *(void **)&init   = CORE_SYM(c->lib, "retro_init");
    *(void **)&load   = CORE_SYM(c->lib, "retro_load_game");
    *(void **)&c->run = CORE_SYM(c->lib, "retro_run");
-   if (!init || !load || !c->run)
+   *(void **)&c->size    = CORE_SYM(c->lib, "retro_serialize_size");
+   *(void **)&c->save    = CORE_SYM(c->lib, "retro_serialize");
+   *(void **)&c->restore = CORE_SYM(c->lib, "retro_unserialize");
+   if (!init || !load || !c->run || !c->size || !c->save || !c->restore)
       return false;
    init();
    memset(&info, 0, sizeof(info));
@@ -647,6 +706,181 @@ static bool session_frame(void)
          bus_changed();
       }
       c->placed = false;
+   }
+   return true;
+}
+
+/* A state of the session, at a frame's edge: every console's, and the bus. A
+ * console's thread is its own, and so is what it waits on */
+typedef struct
+{
+   console_t was[CONSOLES];
+   message_t *queue[CONSOLES];
+   void *state[CONSOLES];
+   size_t size[CONSOLES];
+   uint64_t frame;
+   unsigned order;
+} session_t;
+
+static bool session_save(session_t *s)
+{
+   unsigned i;
+   s->frame = frame;
+   s->order = order;
+   for (i = 0; i < CONSOLES; i++)
+   {
+      console_t *c = &consoles[i];
+      s->was[i] = *c;
+      if (!c->alive)
+         continue;
+      if (!s->queue[i])
+         s->queue[i] = (message_t *)malloc(MESSAGES * sizeof(message_t));
+      memcpy(s->queue[i], c->queue, MESSAGES * sizeof(message_t));
+      now = c;
+      s->size[i] = c->size();
+      if (!s->state[i])
+         s->state[i] = calloc(1, s->size[i] ? s->size[i] : 1);
+      if (!s->size[i] || !c->save(s->state[i], s->size[i]))
+      {
+         now = NULL;
+         return false;
+      }
+   }
+   now = NULL;
+   return true;
+}
+
+/* What came of loading one: all of it, none of it - a state of another level,
+ * which no console of a game takes - or something in between, a fault */
+typedef enum { LOADED, REFUSED, TORN } loaded_t;
+
+static loaded_t session_load(session_t *s)
+{
+   unsigned i, took = 0, not = 0;
+   frame = s->frame;
+   order = s->order;
+   for (i = 0; i < CONSOLES; i++)
+   {
+      console_t *c = &consoles[i], *w = &s->was[i];
+      if (!c->alive)
+         continue;
+      memcpy(c->queue, s->queue[i], MESSAGES * sizeof(message_t));
+      c->attached = w->attached; c->joined = w->joined; c->placed = w->placed;
+      c->rate = w->rate; c->offset = w->offset; c->promise = w->promise;
+      c->grant = w->grant; c->request = w->request; c->wake = w->wake;
+      c->runs = w->runs; c->audio_frames = w->audio_frames; c->audio_first = w->audio_first;
+      c->entered = w->entered; c->said_host = w->said_host; c->again_host = w->again_host;
+      c->left = w->left; c->found = w->found; c->nameless = w->nameless;
+      c->statuses = w->statuses; c->status_next = w->status_next; c->heard_ago = w->heard_ago;
+      now = c;
+      if (c->restore(s->state[i], s->size[i]))
+         took++;
+      else
+         not++;
+   }
+   now = NULL;
+   if (took && not)
+      fprintf(stderr, "host_link: only some of the consoles load their state of frame %lu\n", (unsigned long)frame);
+   return !not ? LOADED : took ? TORN : REFUSED;
+}
+
+/* A frame of the session as it is asked for (RHITEST_AHEAD, RHITEST_AGAIN) */
+static bool session_run(void)
+{
+   static session_t s, here;
+   static FILE *list;
+   int n = getenv("RHITEST_AHEAD") ? atoi(getenv("RHITEST_AHEAD")) : 0;
+   int m = getenv("RHITEST_AGAIN") ? atoi(getenv("RHITEST_AGAIN")) : 0;
+   int i, k;
+   unsigned long at = (unsigned long)frame;
+
+   held   = frame;
+   unseen = n > 0;
+   if (!session_frame())
+      return false;
+   if (n)
+   {
+      context = RETRO_SAVESTATE_CONTEXT_RUNAHEAD_SAME_INSTANCE;
+      if (!session_save(&s))
+      {
+         fprintf(stderr, "host_link: no state of frame %lu\n", at);
+         return false;
+      }
+      ahead = true;
+      for (i = 0; i < n; i++)
+      {
+         unseen = i < n - 1;
+         if (!session_frame())
+            return false;
+      }
+      ahead = unseen = false;
+      if (session_load(&s) != LOADED)
+      {
+         fprintf(stderr, "host_link: back to frame %lu, and a console refuses\n", at);
+         return false;
+      }
+   }
+   else if (m && at >= 60 && at % 40 == 0 && session_save(&s))
+   {
+      static unsigned long seen[200][CONSOLES][2];
+      for (i = 0; i < m && i < 200; i++)
+      {
+         held = frame;
+         if (!session_frame())
+            return false;
+         for (k = 0; k < CONSOLES; k++)
+         {
+            seen[i][k][0] = consoles[k].picture;
+            seen[i][k][1] = consoles[k].sound;
+         }
+      }
+      if (!session_save(&here))
+         return false;
+      switch (session_load(&s))
+      {
+         case LOADED:
+            break;
+         case REFUSED:
+            /* (another level since: the session goes on from here) */
+            levels++;
+            if (session_load(&here) != LOADED)
+               return false;
+            for (k = 0; k < CONSOLES; k++)
+            {
+               consoles[k].runs = s.was[k].runs;
+               consoles[k].audio_frames = s.was[k].audio_frames;
+            }
+            return true;
+         default:
+            return false;
+      }
+      for (i = 0; i < m && i < 200; i++)
+      {
+         held = frame;
+         if (!session_frame())
+            return false;
+         for (k = 0; k < CONSOLES; k++)
+            if (consoles[k].alive && (seen[i][k][0] != consoles[k].picture || seen[i][k][1] != consoles[k].sound))
+            {
+               fprintf(stderr, "host_link: console %d, %d frames after the state of frame %lu: another %s the second time\n",
+                     k, i, at, seen[i][k][0] != consoles[k].picture ? "picture" : "sound");
+               return false;
+            }
+      }
+      again_done++;
+      if (session_load(&s) != LOADED)
+         return false;
+   }
+   if (getenv("RHITEST_LIST"))
+   {
+      if (!list)
+         list = fopen(getenv("RHITEST_LIST"), "w");
+      fprintf(list, "%lu", at + n);
+      for (k = 0; k < CONSOLES; k++)
+         if (consoles[k].alive)
+            fprintf(list, " %08lx", consoles[k].picture);
+      fprintf(list, "\n");
+      fflush(list);
    }
    return true;
 }
@@ -772,9 +1006,11 @@ int main(int argc, char **argv)
          console_unload(a);
       if (i == 150 && !strcmp(mode, "joingone"))
          console_unload(b);
-      if (!session_frame())
+      if (!session_run())
          return 1;
    }
+   if (getenv("RHITEST_AGAIN"))
+      printf("link: went back and played again %u times, %u from another level\n", again_done, levels);
    printf("link: host heard after %lu frames, joiner after %lu; %u and %u runs\n",
          a->audio_first / 735, b->audio_first / 735, a->runs, b->runs);
    if (getenv("RHITEST_NO_LINK"))

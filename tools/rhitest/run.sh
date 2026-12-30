@@ -393,6 +393,23 @@ state_whole() { # state_whole FRAMES [GAME]: every variable that a frame changes
    python3 $T/state_diff.py "$CORE" "$WORK/state" $T/state_ignore.txt
 }
 
+link_ahead() { # link_ahead N: what two consoles show N frames ahead is what they show then
+   for data in linkhost linkjoin; do MAKE_PAK_QUIET=1 python3 $T/make_pak.py "$WORK/quiet.$data" $data || return 1; done
+   for n in 0 $1; do
+      RHITEST_MOVE=1 RHITEST_AHEAD=$n RHITEST_LIST="$WORK/link_$n.txt" "$WORK/host_link" "$WORK/link_a.so" "$WORK/link_b.so" "$WORK/quiet.linkhost/baseq2/pak0.pak" "$WORK/quiet.linkjoin/baseq2/pak0.pak" play || return 1
+   done
+   # (every 20th frame the players do something else, which no frame ahead of
+   # it knows of; nor does it what the other sends then, a few frames on)
+   python3 - "$WORK/link_0.txt" "$WORK/link_$1.txt" $1 <<'END'
+import sys
+plain, ahead = ({int(l.split()[0]): l.split()[1:] for l in open(f)} for f in sys.argv[1:3])
+n = int(sys.argv[3])
+seen = [(i, c) for i in ahead for c in (0, 1) if i in plain and i > 60 + n and i % 20 >= n]
+bad = [(i, c) for i, c in seen if plain[i][c] != ahead[i][c]]
+print("link: %d frames ahead, %d of %d pictures are others" % (n, len(bad), len(seen)))
+sys.exit(len(bad) > 4 or len(seen) < 100)
+END
+}
 state_kept() { # state_kept FRAMES [GAME]: a state is written, and loaded by another run of the core, which has none of its files
    rm -rf "$WORK/state.a" "$WORK/state.b"; mkdir -p "$WORK/state.a" "$WORK/state.b"
    RHITEST_SAVES="$WORK/state.a" "$WORK/host_state" "$CORE" "$WORK/fight/${2:-baseq2}/pak0.pak" "$1" save "$WORK/kept.state" || return 1
@@ -426,6 +443,14 @@ states() { # the frontend's save states (qcommon/savestate.c)
    check "states: ...not in a film, which goes on as it does" film_ahead
    check "states: gone back a frame at a time" on 200 rewind 200
    check "states: ...no further than to where the level began" env RHITEST_LEAST=100 RHITEST_SAVES="$WORK/state.dir" "$WORK/host_state" "$CORE" "$WORK/fight/baseq2/pak0.pak" 300 rewind 400
+   # (Capture the Flag has data of its own - teams, flags, the menu - and no
+   # saved game for another run of the core)
+   python3 $T/make_pak.py "$WORK/flags" flags && mkdir -p "$WORK/fight/ctf" && cp "$WORK/flags/baseq2/pak0.pak" "$WORK/fight/ctf/" || fails=$((fails + 1))
+   in_ctf() { env RHITEST_SAVES="$WORK/state.dir" "$WORK/host_state" "$CORE" "$WORK/fight/ctf/pak0.pak" "$@"; }
+   check "states: ctf, played again from one, with all that a frame changes" state_whole 100 ctf
+   check "states: ctf, ...later on, in a team" state_whole 700 ctf
+   check "states: ctf, ...run ahead" in_ctf 160 ahead 2
+   check "states: ctf, ...gone back a frame at a time" in_ctf 300 rewind 200
    for game in rogue xatrix zaero; do
       mkdir -p "$WORK/fight/$game" && cp "$WORK/fight/baseq2/pak0.pak" "$WORK/fight/$game/"
       in_pack() { env RHITEST_SAVES="$WORK/state.dir" "$@"; }
@@ -1528,6 +1553,31 @@ sys.exit(not (well > 190 and hurt < well - 10))" "$WORK/alarm.rgba" "$WORK/calm.
    }
    check "link: a hosted game of Capture the Flag's module is joined and played" ctf_link
    check "link: a game of three, both joiners in it" "$WORK/host_link" "$WORK/link_a.so" "$WORK/link_b.so" "$WORK/linkhost/baseq2/pak0.pak" "$WORK/linkjoin/baseq2/pak0.pak" three "$WORK/link_c.so" "$WORK/linkjoin2/baseq2/pak0.pak"
+   # (states of the whole session, as the frontend takes them for run-ahead
+   # and rewind: gone back to, everything comes again as it was, and frames
+   # that are run ahead and taken back change nothing of what follows)
+   for m in linkflags linkflagged; do
+      python3 $T/make_pak.py "$WORK/$m" $m && mkdir -p "$WORK/$m/ctf" && cp "$WORK/$m/baseq2/pak0.pak" "$WORK/$m/ctf/" || fails=$((fails + 1))
+   done
+   link "...a frame run ahead" play RHITEST_MOVE=1 RHITEST_AHEAD=1
+   link "...three, the joiner's console first" play RHITEST_MOVE=1 RHITEST_AHEAD=3 RHITEST_LINK_ORDER=1
+   link "...run ahead, and the host's console goes" hostgone RHITEST_AHEAD=2
+   link "...run ahead, and the joiner's console goes" joingone RHITEST_AHEAD=2
+   link "...run ahead, with garbage on the bus" garbage RHITEST_AHEAD=2
+   link "...gone back to a state, and played again" play RHITEST_MOVE=1 RHITEST_AGAIN=30
+   check "link: a frame run ahead is what comes, on both consoles" link_ahead 2
+   linked() {
+      on=$1; host=$2; join=$3; mode=$4; how=$5; shift 5
+      [ $mode != three ] || set -- "$WORK/link_c.so" "$WORK/linkjoin2/baseq2/pak0.pak"
+      check "link: $on" env RHITEST_MOVE=1 $how "$WORK/host_link" "$WORK/link_a.so" "$WORK/link_b.so" "$WORK/$host/pak0.pak" "$WORK/$join/pak0.pak" $mode "$@"
+   }
+   linked "a cooperative game run ahead, over a change of level" linkcoop/baseq2 linkjoin/baseq2 coop RHITEST_AHEAD=2
+   linked "...gone back to a state, and played again" linkcoop/baseq2 linkjoin/baseq2 coop RHITEST_AGAIN=30
+   linked "...saved and loaded, run ahead" linkcoopsave/baseq2 linkjoin/baseq2 coop RHITEST_AHEAD=2
+   linked "a game of three run ahead" linkhost/baseq2 linkjoin/baseq2 three RHITEST_AHEAD=2
+   linked "...gone back to a state, and played again" linkhost/baseq2 linkjoin/baseq2 three RHITEST_AGAIN=30
+   linked "Capture the Flag, a team each, run ahead" linkflags/ctf linkflagged/ctf play RHITEST_AHEAD=2
+   linked "...gone back to a state, and played again" linkflags/ctf linkflagged/ctf play RHITEST_AGAIN=30
    check "core: a menu opened with no level up is drawn" "$WORK/host_soft" "$CORE" "$WORK/menustart/baseq2/pak0.pak" 60 960x544 960 544
    check "link: the multiplayer and join menus without a link bus" "$WORK/host_soft" "$CORE" "$WORK/linkmenu/baseq2/pak0.pak" 180 960x544 960 544
    check "core: two runs are the same sample for sample, pixel for pixel" same_run env RHITEST_AUDIO=900 "$WORK/host_soft" "$CORE" "$WORK/data/baseq2/pak0.pak" 300 960x544 960 544
@@ -1886,6 +1936,9 @@ windows() {
    check "link: a cooperative game changes level with the joiner in it" wlinkcoop
    wlinkcoopsave() { ( cd "$WORK" && timeout 600 "$WINE" host_link.exe "Z:$WORK/link_a.dll" "Z:$WORK/link_b.dll" "Z:$WORK/linkcoopsave/baseq2/pak0.pak" "Z:$WORK/linkjoin/baseq2/pak0.pak" coop ); }
    check "link: a cooperative game is saved and loaded with the joiner in it" wlinkcoopsave
+   wlinked() { ( cd "$WORK" && env RHITEST_MOVE=1 "$1" timeout 600 "$WINE" host_link.exe "Z:$WORK/link_a.dll" "Z:$WORK/link_b.dll" "Z:$WORK/linkhost/baseq2/pak0.pak" "Z:$WORK/linkjoin/baseq2/pak0.pak" play ); }
+   check "link: ...a frame run ahead" wlinked RHITEST_AHEAD=1
+   check "link: ...gone back to a state, and played again" wlinked RHITEST_AGAIN=30
    check "core's film: its sound is whole" wfilm cin 200 300
    check "core's film: one cut short ends and the room follows" wfilm cincut 300 900
 }

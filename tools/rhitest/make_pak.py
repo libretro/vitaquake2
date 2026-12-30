@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""make_pak.py OUT_DIR [console|save|load|longline|door|cin|cincut|cinheader|heavy|busy|still|busyarrays|stillarrays|linkhost|linkjoin|linkjoin1|linkidle|linkmenu|menustart|hub]
+"""make_pak.py OUT_DIR [console|save|load|longline|door|cin|cincut|cinheader|heavy|busy|still|busyarrays|stillarrays|linkhost|linkjoin|linkjoin1|linkidle|linkmenu|flags|linkflags|linkflagged|menustart|hub]
 
 A stand-in for Quake II's data, enough for the core to start and draw:
 OUT_DIR/baseq2/pak0.pak with a palette and colour map (pics/colormap.pcx), console
@@ -1026,6 +1026,14 @@ def box_map(mode=''):
                                   # (...and of a mission pack's own, which the others do not know)
                                   (b'stalker', 20, 0, -30), (b'medic_commander', -80, 90, -36), (b'gekk', 20, 0, -30), (b'gladb', -80, 90, -36),
                                   (b'hound', 20, 0, -30), (b'sentien', -80, 90, -30))) + b'\0'
+    if mode in ('flags', 'linkflags', 'linkflagged'):
+        # (Capture the Flag: the flags, where who starts for one of them is
+        # soon at the other, and somewhere to start for each)
+        entities = entities[:-1] + b''.join(
+            b'{\n"classname" "%s"\n"origin" "%d %d -36"\n"angle" "%d"\n}\n' % at
+            for at in ((b'info_player_team1', -30, -80, 0), (b'item_flag_team2', 10, -80, 0),
+                       (b'info_player_team2', 90, 60, 180), (b'item_flag_team1', 40, 60, 0),
+                       (b'info_player_deathmatch', 0, 0, 90), (b'weapon_rocketlauncher', -40, 60, 0))) + b'\0'
     if mode in ('door', 'walk', 'hubload'):
         # (the panel's colours are looked for as they are: nothing burns
         # the player, so nothing tints the view)
@@ -1361,11 +1369,15 @@ def main():
         files['video/rhitest.cin'] = cin(8)
     elif mode in ('cincut', 'cinheader'):
         files['video/rhitest.cin'] = cin_bad(mode[3:])
-    if mode == 'fight':
+    if mode in ('fight', 'flags', 'linkflags', 'linkflagged'):
         files['maps/box2.bsp'] = files['maps/box.bsp']
     start = {'console': b'toggleconsole',
              # (the player does not die of it; tools/rhitest/host_state.c)
              'fight': b'set cheats 1;map box;w10;god;give all;w1000;w100;gamemap box2',
+             # (...and in Capture the Flag, with its menu gone through)
+             'flags': b'set cheats 1;set deathmatch 1;set maxclients 4;map box;w10;inven;w10;invnext;w10;invnext;w100;team red;w100;god;give all;inven;w100;inven;w1000;gamemap box2',
+             'linkflags': b'l1;map box;w10;team red;l2;l3',
+             'linkflagged': b'set name joinman;menu_joinserver;w10;w10;connect link:0;w10;team blue',
              # (a film, and the room after it)
              'cin': b'map rhitest.cin+box',
              # (a game across the link bus, tools/rhitest/host_link.c: one
