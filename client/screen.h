@@ -55,6 +55,9 @@ void SCR_DirtyScreen (void);
 // scr_cin.c
 //
 void SCR_PlayCinematic (char *name);
+int SCR_FilmFrame (void);
+const char *SCR_FilmName (void);
+void SCR_FilmFrom (const char *name, int frame);
 qboolean SCR_DrawCinematic (void);
 void SCR_RunCinematic (void);
 void SCR_StopCinematic (void);

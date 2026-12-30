@@ -589,7 +589,7 @@ ss_result_t SS_Load (const void *data, size_t size, ss_use_t use, int rewinding)
 {
 	ss_header_t	h;
 	ss_stream_t	s;
-	int			put;
+	int			put, film;
 
 	if (size < sizeof(h))
 		return SS_REFUSED;
@@ -604,7 +604,9 @@ ss_result_t SS_Load (const void *data, size_t size, ss_use_t use, int rewinding)
 			&& encoding_adler32 (1, (const byte *)data + sizeof(h), (size_t)h.image + h.game) != h.sum)
 		return SS_REFUSED;
 
-	if (h.world == SS_World ())
+	film = h.game && use == SS_KEEP && !rewinding
+		&& SV_StateGameFilm ((const byte *)data + sizeof(h) + h.image, (int)h.game);
+	if (h.world == SS_World () && !film)
 	{
 		/* (once to see that it is whole) */
 		for (put = 0 ; put < 2 ; put++)

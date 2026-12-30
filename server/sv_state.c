@@ -13,6 +13,10 @@
  * console that had joined another's game saves where that one is (LINK_JOIN),
  * and joins it anew. Both save the port on the link bus (LINK_PORT).
  *
+ * While a film plays, or a picture or a demo is up, there is the game but no
+ * level of it; there is which film it is, how far it is and what comes after it
+ * (LINK_FILM). It plays again from there: a demo from its start.
+ *
  * This program is free software; you can redistribute it and/or
  * modify it under the terms of the GNU General Public License
  * as published by the Free Software Foundation; either version 2
@@ -33,6 +37,9 @@ void SV_WipeSavegame (char *savename);
 int SV_SessionLevel (int i, char *name, int size);
 void CL_JoinAgain (int index);
 int CL_JoinedIndex (void);
+int SCR_FilmFrame (void);
+const char *SCR_FilmName (void);
+void SCR_FilmFrom (const char *name, int frame);
 void M_ForceMenuOff (void);
 extern int sv_link_lost_at;
 
@@ -54,6 +61,7 @@ typedef struct
 #define	LINK_HOST	"host.lnk"
 #define	LINK_JOIN	"join.lnk"
 #define	LINK_PORT	"port.lnk"
+#define	LINK_FILM	"film.lnk"
 
 typedef struct
 {
@@ -348,6 +356,21 @@ static void State_Levels (void)
  * The players of a game that others can be in
  * ==================================================================== */
 
+typedef struct
+{
+	char	name[MAX_QPATH];
+	char	next[512];		/* "nextserver" */
+	int		attractloop;
+	int		frame;			/* 0: from its start */
+	int		moves;			/* it is a film, and no picture or demo */
+} film_t;
+
+/* What the server has up instead of a level */
+static qboolean State_Film (void)
+{
+	return sv.state == ss_cinematic || sv.state == ss_pic || sv.state == ss_demo;
+}
+
 typedef enum
 {
 	SEAT_NONE,
@@ -408,7 +431,8 @@ static void State_WriteSeats (void)
 			all[i] = seats[i];		/* (he is not back from the last one) */
 			continue;
 		}
-		if (cl->state != cs_spawned && seats[i].kind != SEAT_TAKEN)
+		/* (nobody spawns in a film) */
+		if (cl->state != cs_spawned && seats[i].kind != SEAT_TAKEN && !(State_Film () && cl->state == cs_connected))
 			continue;
 		all[i].kind = SEAT_KEPT;
 		all[i].index = NET_IsLinkAdr (cl->netchan.remote_address) ? cl->netchan.remote_address.ip[3] : -1;
@@ -587,8 +611,9 @@ void SV_StateStarted (void)
  * nor a game he is dead in (SV_Savegame_f): a state may, and goes on there. */
 static qboolean State_MaySave (void)
 {
-	return sv.state == ss_game && svs.initialized && svs.clients && ge && ge->WriteLevel
-		&& (svs.clients[0].state == cs_spawned || seats[0].kind != SEAT_NONE);
+	return (sv.state == ss_game || State_Film ()) && svs.initialized && svs.clients && ge && ge->WriteLevel
+		&& (svs.clients[0].state == cs_spawned || seats[0].kind != SEAT_NONE
+			|| (State_Film () && svs.clients[0].state == cs_connected));
 }
 
 static void State_WriteFiles (void)
@@ -596,6 +621,14 @@ static void State_WriteFiles (void)
 	char	name[MAX_OSPATH];
 	RFILE	*f;
 
+	if (State_Film ())
+	{
+		/* (as the autosave has it: the players are between two levels) */
+		SV_WriteServerFile (true);
+		if (maxclients->value > 1)
+			State_WriteSeats ();
+		return;
+	}
 	Com_sprintf (name, sizeof(name), "/%s.sv2", sv.name);
 	f = rfopen (name, "wb");
 	if (!f)
@@ -619,17 +652,45 @@ static qboolean State_Write (void)
 	if (!mem)
 		return false;
 	Mem_Begin ();
-	good = Com_Try (State_WriteFiles) && mem_count == MEM_FILES - (maxclients->value <= 1);
+	good = Com_Try (State_WriteFiles) && mem_count == (State_Film () ? 2 : 4) + (maxclients->value > 1);
 	Mem_End ();
 	return good;
 }
 
-/* The port, which is written anew each time, and the end. Those of a row are
- * never loaded where the image is no good (SS_Load): they do without. */
+/* The film and the port, which are written anew each time, and the end. Those
+ * of a row are never loaded where the image is no good (SS_Load): they do
+ * without. (A joiner's film is the host's: he knows it by its name.) */
 static int State_Close (byte *data, int len, int room)
 {
 	static byte	port[128 * 1024];
-	int			n = last_row < STATE_ROW ? Sys_LinkSave (port, sizeof(port)) : 0;
+	film_t		film;
+	int			n;
+
+	memset (&film, 0, sizeof(film));
+	film.frame = SCR_FilmFrame ();
+	if (svs.initialized && State_Film ())
+	{
+		Q_strlcpy (film.name, sv.name, sizeof(film.name));
+		Q_strlcpy (film.next, Cvar_VariableString ("nextserver"), sizeof(film.next));
+		film.attractloop = sv.attractloop;
+		film.moves = sv.state == ss_cinematic;
+		if (strlen (Cvar_VariableString ("nextserver")) >= sizeof(film.next))
+			return 0;
+	}
+	else if (!svs.initialized && film.frame)
+	{
+		Q_strlcpy (film.name, SCR_FilmName (), sizeof(film.name));
+		film.moves = true;
+	}
+	if (film.name[0] && last_row < STATE_ROW)
+	{
+		n = State_Pack (data + len, room - len, LINK_FILM, (const byte *)&film, sizeof(film));
+		if (!n)
+			return 0;
+		len += n;
+	}
+
+	n = last_row < STATE_ROW ? Sys_LinkSave (port, sizeof(port)) : 0;
 
 	if (n > 0)
 	{
@@ -725,28 +786,52 @@ int SV_StateGameValid (const unsigned char *data, int len)
 	return !ret && (joined ? joined == 1 && !files : files == 2);
 }
 
+static byte *State_Find (const unsigned char *data, int len, const char *name, int *size)
+{
+	sfile_t	f;
+	int		at = 0;
+
+	while (State_Next (data, len, &at, &f) == 1)
+		if (!strcmp (f.name, name))
+		{
+			*size = f.len;
+			return State_Unpack (data + at - f.packed, &f);
+		}
+	return NULL;
+}
+
+/* It is of a film, which its image does not go back in: the film is played
+ * from where it was even while it is on */
+int SV_StateGameFilm (const unsigned char *data, int len)
+{
+	film_t	film;
+	int		size = 0;
+	byte	*file = State_Find (data, len, LINK_FILM, &size);
+
+	memset (&film, 0, sizeof(film));
+	if (file && size == (int)sizeof(film))
+		memcpy (&film, file, sizeof(film));
+	free (file);
+	return film.moves != 0;
+}
+
 /* In retro_unserialize: the bus is as it was when the state was saved, and so
  * is this console's port on it. The game is loaded in the next frame. */
 void SV_StateGamePort (const unsigned char *data, int len)
 {
-	sfile_t	f;
-	byte	*port;
-	int		at = 0;
+	int		size = 0;
+	byte	*port = State_Find (data, len, LINK_PORT, &size);
 
-	while (State_Next (data, len, &at, &f) == 1)
-		if (!strcmp (f.name, LINK_PORT))
-		{
-			port = State_Unpack (data + at - f.packed, &f);
-			if (port && Sys_LinkLoad (port, f.len, 0))
-				Sys_LinkLoad (port, f.len, 1);
-			free (port);
-		}
+	if (port && Sys_LinkLoad (port, size, 0))
+		Sys_LinkLoad (port, size, 1);
+	free (port);
 }
 
 /* What LINK_HOST has, from the load of the files to the start, and LINK_JOIN */
 static byte	*link_host;
 static int	link_host_len;
 static int	link_join;
+static film_t	link_film;
 
 int SV_StateGameLoad (const unsigned char *data, int len)
 {
@@ -761,6 +846,7 @@ int SV_StateGameLoad (const unsigned char *data, int len)
 	free (link_host);
 	link_host = NULL;
 	link_join = -1;
+	memset (&link_film, 0, sizeof(link_film));
 	while (good && State_Next (data, len, &at, &f) == 1)
 	{
 		if (!strcmp (f.name, LINK_PORT))
@@ -775,6 +861,17 @@ int SV_StateGameLoad (const unsigned char *data, int len)
 			if (good)
 				memcpy (&link_join, file, sizeof(link_join));
 			good = good && link_join >= 0 && link_join <= 254;
+			free (file);
+			continue;
+		}
+		if (!strcmp (f.name, LINK_FILM))
+		{
+			good = f.len == (int)sizeof(link_film);
+			if (good)
+				memcpy (&link_film, file, sizeof(link_film));
+			link_film.name[sizeof(link_film.name) - 1] = 0;
+			link_film.next[sizeof(link_film.next) - 1] = 0;
+			good = good && link_film.frame >= 0 && link_film.frame < 1000000;
 			free (file);
 			continue;
 		}
@@ -817,6 +914,7 @@ int SV_StateGameLoad (const unsigned char *data, int len)
 
 void SV_StateGameStart (void)
 {
+	SCR_FilmFrom (link_film.name, link_film.frame);
 	if (link_join >= 0)
 	{
 		CL_JoinAgain (link_join);
@@ -834,6 +932,14 @@ void SV_StateGameStart (void)
 	}
 	sv.state = ss_dead;		/* (what is played now is not written) */
 	state_starts = true;
+	if (link_film.name[0])
+	{
+		/* (what comes after it was behind its name, or set by who asked
+		 * for it) */
+		SV_Map (link_film.attractloop != 0, link_film.name, true);
+		Cvar_Set ("nextserver", link_film.next);
+		return;
+	}
 	SV_Map (false, svs.mapcmd, true);
 }
 

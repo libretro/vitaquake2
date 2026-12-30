@@ -109,6 +109,8 @@ int			SV_StateGameValid (const unsigned char *data, int len);
 /* (the files are put where a saved game is loaded from; then it is) */
 int			SV_StateGameLoad (const unsigned char *data, int len);
 void		SV_StateGameStart (void);
+/* (whether it is played from its own place though the image is good) */
+int			SV_StateGameFilm (const unsigned char *data, int len);
 /* (what of it is the frontend's bus's is put back at once) */
 void		SV_StateGamePort (const unsigned char *data, int len);
 unsigned	SV_StateWorld (unsigned hash);

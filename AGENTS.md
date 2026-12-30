@@ -654,6 +654,12 @@ that stays (`Cmd_FitsAhead`), and a film, a menu and a level that starts are
 only shown again, not run (`Com_AheadShows`). Music and a film's sound move on
 in the frame that is heard alone.
 
+A film is in no image: it goes on as frames are run ahead or gone back through.
+A state that is kept has its name, its frame and what comes after it
+(`film.lnk`), and is always loaded by playing it again from there, even while it
+is on (`SV_StateGameFilm`, `SCR_FilmFrom`). A film's time is counted from the
+frame it began with, `cin.from`.
+
 In a game that others are in, every console has a state of its own and the
 frontend loads them all, so none may refuse what the others take. The host's has
 the saved game behind the image - a deathmatch's and Capture the Flag's too,

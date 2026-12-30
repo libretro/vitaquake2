@@ -55,6 +55,9 @@ typedef struct
 	qboolean	recoloured;
 	/* frames a second: @fps_num / @fps_den */
 	int		fps_num, fps_den;
+	/* the frame the film's time is counted from: not the first of one that
+	 * goes on where a save state has it */
+	int		from;
 
 	/* A Smacker film (Heretic II's), and its sound that is ahead of its
 	 * picture - a second of it comes with the first frame - which is kept
@@ -73,6 +76,14 @@ typedef struct
 } cinematics_t;
 
 cinematics_t	cin;
+
+/* The film that is on, or was last; the one a save state was saved in, and the
+ * frame it was at, until it has played on for a while (loaded as the core starts,
+ * the film the core starts with may be on its way still, and is one that is
+ * begun and at once begun again) */
+static char	film_shown[MAX_QPATH];
+static char	film_name[MAX_QPATH];
+static int	film_frame;
 
 /*
 =================================================================
@@ -248,6 +259,7 @@ Called when either the cinematic completes, or it is aborted
 */
 void SCR_FinishCinematic (void)
 {
+	film_name[0] = 0;
 	// tell the server to advance to the next map / cinematic
 	MSG_WriteByte (&cls.netchan.message, clc_stringcmd);
 	SZ_Print (&cls.netchan.message, va("nextserver %i\n", cl.servercount));
@@ -430,6 +442,12 @@ static int cin_time_of (int frame)
 	return (int)((int64_t)frame * 1000 * cin.fps_den / cin.fps_num);
 }
 
+/* When the film began, or would have, for @frame to be due now */
+static int cin_began (int frame)
+{
+	return cls.realtime - cin_time_of (frame - cin.from);
+}
+
 /* A film's bytes for the Smacker decoder */
 static int cin_smk_read (void *user, void *buffer, int len)
 {
@@ -465,7 +483,8 @@ static qboolean SCR_ReadSmackerFrame (byte *pic)
 				- (int64_t)cl.cinematicframe * cin.s_rate * cin.fps_den / cin.fps_num) * size;
 		if (bytes > cin.ahead_end - cin.ahead_at)
 			bytes = cin.ahead_end - cin.ahead_at;
-		S_RawSamples (bytes / size, cin.s_rate, cin.s_width, cin.s_channels, cin.ahead + cin.ahead_at);
+		if (cl.cinematicframe >= cin.from - 1)
+			S_RawSamples (bytes / size, cin.s_rate, cin.s_width, cin.s_channels, cin.ahead + cin.ahead_at);
 		cin.ahead_at += bytes;
 	}
 	cl.cinematicframe++;
@@ -478,7 +497,8 @@ SCR_ReadNextFrame
 ==================
 */
 /* The next frame into @pic (cin.width * cin.height bytes), its sound to
- * the mixer; false at the end of the film */
+ * the mixer; false at the end of the film. (Those before cin.from were heard,
+ * and all but the last of them seen.) */
 static qboolean SCR_ReadNextFrame (byte *pic)
 {
 	int		command;
@@ -514,18 +534,26 @@ static qboolean SCR_ReadNextFrame (byte *pic)
 	size = LittleLong(size);
 	if (size > (int)sizeof(compressed) || size < 1)
 		return false;
-	if (!cin_read (compressed, size))
-		return false;
 
 	/* read sound (SCR_PlayCinematic has seen that a frame's fits) */
 	start = (int)((unsigned)cl.cinematicframe*(unsigned)cin.s_rate/14);
 	end = (int)((unsigned)(cl.cinematicframe+1)*(unsigned)cin.s_rate/14);
 	count = end - start;
 
+	if (cl.cinematicframe < cin.from - 2)
+	{
+		cl.cinematicframe++;
+		return rfseek (cl.cinematic_file, size + count*cin.s_width*cin.s_channels, SEEK_CUR) == 0;
+	}
+
+	if (!cin_read (compressed, size))
+		return false;
+
 	/* (the last frame of a film cut short keeps what sound it has) */
 	cin_read (samples, count*cin.s_width*cin.s_channels);
 
-	S_RawSamples (count, cin.s_rate, cin.s_width, cin.s_channels, samples);
+	if (cl.cinematicframe >= cin.from - 1)
+		S_RawSamples (count, cin.s_rate, cin.s_width, cin.s_channels, samples);
 
 	in.data = compressed;
 	in.count = size;
@@ -568,18 +596,20 @@ void SCR_RunCinematic (void)
 
 	if (cls.key_dest != key_game)
 	{	// pause if menu or console is up
-		cl.cinematictime = cls.realtime - cin_time_of (cl.cinematicframe);
+		cl.cinematictime = cin_began (cl.cinematicframe);
 		return;
 	}
 
-	frame = cin_frame_at (cls.realtime - cl.cinematictime);
+	frame = cin.from + cin_frame_at (cls.realtime - cl.cinematictime);
 	if (frame <= cl.cinematicframe)
 		return;
 	if (frame > cl.cinematicframe+1)
 	{
 		Com_Printf ("Dropped frame: %i > %i\n", frame, cl.cinematicframe+1);
-		cl.cinematictime = cls.realtime - cin_time_of (cl.cinematicframe);
+		cl.cinematictime = cin_began (cl.cinematicframe);
 	}
+	if (cl.cinematicframe > cin.from + 12)
+		film_name[0] = 0;
 	/* (the first frame stays until there is another) */
 	if (cin.pending_ready)
 	{
@@ -715,6 +745,46 @@ qboolean SCR_DrawCinematic (void)
 	return true;
 }
 
+/* The film's file is open and what its frames are is known: its first two, or
+ * those it was at when a save state was saved */
+static void SCR_FirstFrames (void)
+{
+	byte	*shown;
+
+	cin.pic = Z_Malloc (cin.width * cin.height);
+	cin.pic_pending = Z_Malloc (cin.width * cin.height);
+	cin.pending_ready = false;
+	cin.pic_ready = SCR_ReadNextFrame (cin.pic);
+	while (cin.pic_ready && cl.cinematicframe < cin.from - 1 && SCR_ReadNextFrame (cin.pic_pending))
+	{
+		shown = cin.pic_pending;
+		cin.pic_pending = cin.pic;
+		cin.pic = shown;
+	}
+	SCR_ShowFrameColours ();
+	if (cin.from > 1)
+		cin.pending_ready = cin.pic_ready && SCR_ReadNextFrame (cin.pic_pending);
+	cl.cinematictime = curtime;
+}
+
+/* The frame of the film that is on, for a save state; 0 with none */
+int SCR_FilmFrame (void)
+{
+	return cl.cinematictime > 0 && cl.cinematicframe > 0 ? cl.cinematicframe : 0;
+}
+
+const char *SCR_FilmName (void)
+{
+	return film_shown;
+}
+
+/* ...which starts with that one if it is the next that is played */
+void SCR_FilmFrom (const char *name, int frame)
+{
+	Q_strlcpy (film_name, name, sizeof(film_name));
+	film_frame = frame;
+}
+
 /* One of Heretic II's films, whose file is open */
 static void SCR_PlaySmacker (char *name, int length)
 {
@@ -746,12 +816,7 @@ static void SCR_PlaySmacker (char *name, int length)
 	}
 	memset (cin.palette, 0, sizeof(cin.palette));
 	cin.recoloured = true;
-	cin.pic = Z_Malloc (cin.width * cin.height);
-	cin.pic_pending = Z_Malloc (cin.width * cin.height);
-	cin.pending_ready = false;
-	cin.pic_ready = SCR_ReadNextFrame (cin.pic);
-	SCR_ShowFrameColours ();
-	cl.cinematictime = curtime;
+	SCR_FirstFrames ();
 }
 
 /*
@@ -771,6 +836,10 @@ void SCR_PlayCinematic (char *arg)
 	CDAudio_Stop();
 
 	cl.cinematicframe = 0;
+	cin.from = strcmp (film_name, arg) ? 0 : film_frame;
+	if (!cin.from)
+		film_name[0] = 0;
+	Q_strlcpy (film_shown, arg, sizeof(film_shown));
 	dot = strstr (arg, ".");
 	if (dot && !strcmp (dot, ".pcx"))
 	{	// static pcx image
@@ -845,10 +914,5 @@ void SCR_PlayCinematic (char *arg)
 	cin.fps_den = 1;
 
 	cl.cinematicframe = 0;
-	cin.pic = Z_Malloc (cin.width * cin.height);
-	cin.pic_pending = Z_Malloc (cin.width * cin.height);
-	cin.pending_ready = false;
-	cin.pic_ready = SCR_ReadNextFrame (cin.pic);
-	SCR_ShowFrameColours ();
-	cl.cinematictime = curtime;
+	SCR_FirstFrames ();
 }

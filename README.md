@@ -168,8 +168,8 @@ Additional input features:
   written to the frontend's save directory per game.
 - Save states work in every game, and with them rewind and run-ahead. A state is
   exact while its level is up; loaded later, on another level or after a
-  restart, it brings the game back as a saved game does. A state of a
-  film holds only as long as the film is on.
+  restart, it brings the game back as a saved game does. A film goes on
+  where it was; a demo is played from its start.
 
 
 ## Multiplayer
