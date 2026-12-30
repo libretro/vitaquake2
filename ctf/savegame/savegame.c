@@ -428,6 +428,7 @@ ReadStruct(RFILE *f, void *base, size_t size, const pointer_t *list, int count)
 void
 WriteGame(const char *filename, qboolean autosave)
 {
+	qboolean was = game.autosaved;
 	RFILE *f;
 	char id[32];
 	int i;
@@ -449,7 +450,8 @@ WriteGame(const char *filename, qboolean autosave)
 
 	game.autosaved = autosave;
 	rfwrite(&game, sizeof(game), 1, f);
-	game.autosaved = false;
+	/* (a save state is made while the game goes on: nothing of it changes) */
+	game.autosaved = was;
 
 	for (i = 0; i < game.maxclients; i++)
 	{

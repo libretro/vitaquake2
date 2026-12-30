@@ -798,6 +798,7 @@ ReadClient(RFILE *f, gclient_t *client, short save_ver)
 void
 WriteGame(const char *filename, qboolean autosave)
 {
+	qboolean was = game.autosaved;
 	RFILE *f;
 	int i;
 	char str_ver[32];
@@ -835,7 +836,8 @@ WriteGame(const char *filename, qboolean autosave)
 
 	game.autosaved = autosave;
 	rfwrite(&game, sizeof(game), 1, f);
-	game.autosaved = false;
+	/* (a save state is made while the game goes on: nothing of it changes) */
+	game.autosaved = was;
 
 	for (i = 0; i < game.maxclients; i++)
 	{
