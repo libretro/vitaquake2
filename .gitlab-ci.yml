@@ -211,6 +211,12 @@ libretro-build-libnx-aarch64:
     - .libretro-libnx-static-retroarch-master
     - .core-defs
 
+# Nintendo Switch 2
+libretro-build-libounce-aarch64:
+  extends:
+    - .libretro-libounce-make-aarch64
+    - .core-defs
+
 # PlayStation Vita
 libretro-build-vita:
   extends:
