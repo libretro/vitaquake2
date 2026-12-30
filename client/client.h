@@ -611,6 +611,7 @@ void SofMenu_Forget (void);
 void SofMenu_NewLevel (void);
 
 /* cl_sofhud.c */
+float CL_AimScale (void);
 void SofHud_Load (void);
 void SofHud_Draw (void);
 qboolean SofMenu_There (void);

@@ -235,6 +235,17 @@ cvar_t	*cl_run;
 cvar_t	*cl_anglespeedkey;
 
 
+/* How much one turns when there is a scope before one's eye (Soldier of
+ * Fortune's): from half as much to a thirtieth. */
+float CL_AimScale (void)
+{
+	float	fov = cl.refdef.fov_x;
+
+	if (!cl.sof || cl.frame.playerstate.stats[STAT_SF_SCOPE] != 1 || fov < 1 || fov > 60)
+		return 1;
+	return (fov + 85)/180*fov/95;
+}
+
 /*
 ================
 CL_AdjustAngles
@@ -251,6 +262,7 @@ void CL_AdjustAngles (void)
 		speed = cls.frametime * cl_anglespeedkey->value;
 	else
 		speed = cls.frametime;
+	speed *= CL_AimScale ();
 
 	if (gl_xflip->value) cl.viewangles[YAW] *= -1;
 	

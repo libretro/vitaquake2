@@ -550,8 +550,8 @@ static void R_DrawQuadList (const scenequad_t *q, const scenequad_t *end)
 				*gVertexBuffer++ = q->xyz[c][0];
 				*gVertexBuffer++ = q->xyz[c][1];
 				*gVertexBuffer++ = q->xyz[c][2];
-				*gTexCoordBuffer++ = q->flags & QUAD_PART ? q->part[s[c]*2] : s[c];
-				*gTexCoordBuffer++ = q->flags & QUAD_PART ? q->part[t[c]*2 + 1] : t[c];
+				*gTexCoordBuffer++ = q->flags & QUAD_PART ? q->part[(q->flags & QUAD_TURNED ? t : s)[c]*2] : s[c];
+				*gTexCoordBuffer++ = q->flags & QUAD_PART ? q->part[(q->flags & QUAD_TURNED ? s : t)[c]*2 + 1] : t[c];
 				*gColorBuffer++ = q->rgba[0]*by*light[0];
 				*gColorBuffer++ = q->rgba[1]*by*light[1];
 				*gColorBuffer++ = q->rgba[2]*by*light[2];

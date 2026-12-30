@@ -26,7 +26,7 @@ import struct
 import sys
 
 # (Soldier of Fortune's layout)
-SOF_MODES = ('sof', 'sofbare', 'sofman', 'sofpast', 'soffoe', 'sofscene', 'sofsound', 'sofeffect', 'sofequip', 'sofmission', 'sofdog', 'sofmenu', 'sofpage', 'sofhead', 'sofarm', 'sofsleeve', 'sofmask', 'sofblown', 'sofgren', 'sofbreak', 'soflamp', 'sofgun', 'sofdekker', 'sofuse', 'sofgone',
+SOF_MODES = ('sof', 'sofscope', 'sofbare', 'sofman', 'sofpast', 'soffoe', 'sofscene', 'sofsound', 'sofeffect', 'sofequip', 'sofmission', 'sofdog', 'sofmenu', 'sofpage', 'sofhead', 'sofarm', 'sofsleeve', 'sofmask', 'sofblown', 'sofgren', 'sofbreak', 'soflamp', 'sofgun', 'sofdekker', 'sofuse', 'sofgone',
              'soforder', 'sofkill', 'sofhostage', 'sofhostages', 'sofmonitor', 'sofbang', 'sofsides', 'sofbody', 'sofshine', 'sofaim', 'sofaims', 'sofglass', 'sofhalf', 'soffog', 'sofedge', 'sofneck', 'sofgroin', 'sofsaves', 'sofcarry', 'sofalarm', 'sofself')
 
 
@@ -783,10 +783,11 @@ def box_map(mode=''):
                 b'{\n"classname" "misc_iraq_pottery"\n"origin" "%d %d 20"\n}\n' % (60 + n % 5 * 12, n // 5 * 12 - 80)
                 for n in range(70)) + b'\0'
         if mode == 'sofequip':
-            # (at the player's feet: something to throw, and a rifle)
+            # (at the player's feet: something to throw, a rifle and rounds)
             entities = entities.rstrip(b'\0') + (
                 b'{\n"classname" "item_equip_grenade"\n"origin" "-64 0 -40"\n}\n'
-                b'{\n"classname" "item_weapon_sniper_rifle"\n"origin" "-64 0 -40"\n}\n\0')
+                b'{\n"classname" "item_weapon_sniper_rifle"\n"origin" "-64 0 -40"\n}\n'
+                b'{\n"classname" "item_ammo_sp_auto"\n"origin" "-60 0 -40"\n}\n\0')
         if mode == 'sofcarry':
             # (two that he can carry, at his feet, and one that is too much)
             entities = entities.rstrip(b'\0') + b''.join(
@@ -874,7 +875,7 @@ def box_map(mode=''):
             if mode == 'sofhostage':
                 entities = entities.replace(b'"classname" "worldspawn"', b'"classname" "worldspawn"\n"maxDeadHostages" "1"', 1)
                 assert b'maxDeadHostages' in entities
-        if mode in ('sofmonitor', 'sofbang'):
+        if mode in ('sofmonitor', 'sofbang', 'sofscope'):
             # (a monitor is looked at from the first second on, by who stands
             # where the use key says something; and there is a bang)
             a = entities.index(b'{\n"classname" "func_breakable_brush"')
@@ -885,6 +886,11 @@ def box_map(mode=''):
                 b'{\n"classname" "func_remote_camera"\n"origin" "60 60 30"\n"volume" "4"\n"targetname" "begin"\n"target" "there"\n}\n'
                 b'{\n"classname" "info_notnull"\n"origin" "0 0 0"\n"targetname" "there"\n}\n'
                 b'{\n"classname" "trigger_always"\n"origin" "0 0 0"\n"target" "begin"\n"delay" "1"\n}\n')
+            if mode == 'sofscope':
+                # (...through a scope, which is made nearer)
+                entities = entities.replace(b'"volume" "4"', b'"volume" "16"') + (
+                    b'{\n"classname" "func_snipercam_zoom"\n"origin" "0 0 0"\n"wait" "20"\n"targetname" "near"\n}\n'
+                    b'{\n"classname" "trigger_always"\n"origin" "0 0 0"\n"target" "near"\n"delay" "2"\n}\n')
             if mode == 'sofbang':
                 entities += (b'{\n"classname" "target_explosion"\n"origin" "-20 0 -20"\n"dmg" "60"\n"targetname" "bang"\n}\n'
                              b'{\n"classname" "trigger_always"\n"origin" "0 0 0"\n"target" "bang"\n"delay" "2"\n}\n')
@@ -1633,6 +1639,11 @@ def main():
                     files['ghoul/objects/generic/chunks_glass/glass_%s.ghb' % size] = ghb('GLASS', 12.0, parts=[
                         ('GLASS0%d' % n, 'GLASS', (0, 0, 0), (1, 1, 1)) for n in (1, 2, 3)])
                 files['ghoul/objects/generic/chunks_glass/glass.tga'] = tga(32, 32, lambda x, y: (0, 255, 255))
+            if mode in ('sofequip', 'sofscope'):
+                # (through its scope: black but in the middle, and its rounds)
+                files['pics/scope/vinette.m32'] = m32('vinette', 128, 128, b''.join(
+                    bytes((0, 0, 0, 255 if (127 - x) ** 2 + (127 - y) ** 2 > 100 ** 2 else 0)) for y in range(128) for x in range(128)))
+                files['pics/scope/bullet.m32'] = m32('bullet', 64, 16, b'\xff' * 4096)
             if mode == 'sofequip':
                 rifle = 'ghoul/weapon/inview/sniperrifle/'
                 files[rifle + 'sniperrifle.ghb'] = ghb('PISTOL1', 2.0, place=(-4.0, -12.0, -5.0), sequences=[

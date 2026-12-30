@@ -505,7 +505,7 @@ SF_ZoomUse(edict_t *self, edict_t *other, edict_t *activator)
 
 	if (player->inuse && player->client)
 	{
-		player->client->ps.fov = (self->wait == -1) ? 95 : (self->wait < 6) ? 6 : (self->wait > 60) ? 60 : self->wait;
+		SF_Zoom(player, self->wait);
 	}
 }
 
@@ -622,6 +622,11 @@ SF_SpawnTrigger(edict_t *ent)
 	if (!t->classname)
 	{
 		return false;
+	}
+
+	if (t->use == SF_ZoomUse)
+	{
+		gi.soundindex("weapons/sniper/zoom.wav");
 	}
 
 	ent->movetype = MOVETYPE_NONE;

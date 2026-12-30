@@ -1206,6 +1206,8 @@ void SF_PrecacheHeld(void);
 void SF_WeaponThink(edict_t *ent);
 void SF_UseWeapon(edict_t *ent, gitem_t *item);
 void SF_SetStats(edict_t *ent);
+void SF_Zoom(edict_t *ent, float wide);
+void SF_Unzoom(gclient_t *client);
 qboolean SF_TakeRounds(gclient_t *client, const gitem_t *item, int rounds);
 qboolean SF_SpawnPerson(edict_t *ent);
 qboolean SF_SpawnGun(edict_t *ent);

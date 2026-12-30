@@ -1061,6 +1061,10 @@ SF_RunBusy(void)
 
 /* ----------------------------------------------------------- cameras */
 
+/* (its volume: what is seen through) */
+#define CAMERA_MONITOR 4
+#define CAMERA_SCOPE 16
+
 static void
 SF_CameraOff(void)
 {
@@ -1113,7 +1117,13 @@ SF_CameraUse(edict_t *self, edict_t *other, edict_t *activator)
 	thing = self->target ? G_Find(NULL, FOFS(targetname), self->target) : NULL;
 	sf_play.looks_at = thing ? (int)(thing - g_edicts) : 0;
 
-	if (self->style)
+	/* (he does not look through his own scope then) */
+	if (g_edicts[1].inuse && g_edicts[1].client && (g_edicts[1].health > 0))
+	{
+		SF_Unzoom(g_edicts[1].client);
+	}
+
+	if (self->style || (self->volume == CAMERA_SCOPE))
 	{
 		sf_play.old_fov = g_edicts[1].client->ps.fov;
 	}
@@ -1140,14 +1150,14 @@ SF_SkipScene(void)
 	}
 }
 
-/* He is hurt: he does not look at a monitor (4) any longer. False: it is a
+/* He is hurt: he does not look at a monitor any longer. False: it is a
  * scene he looks at, and nothing hurts him. */
 qboolean
 SF_LooksUp(void)
 {
 	edict_t *camera = SF_Entity(sf_play.camera);
 
-	if (sf_play.cinematic || !camera || (camera->volume != 4))
+	if (sf_play.cinematic || !camera || (camera->volume != CAMERA_MONITOR))
 	{
 		return false;
 	}
@@ -1254,6 +1264,7 @@ SF_View(edict_t *ent)
 	ps->pmove.pm_type = PM_FREEZE;
 	ps->pmove.pm_flags |= PMF_NO_PREDICTION;
 	ps->stats[STAT_H2_CAMERA] = 1;
+	ps->stats[STAT_SF_SCOPE] = (camera->volume == CAMERA_SCOPE) ? 2 : 0;
 
 	if (camera->style)
 	{

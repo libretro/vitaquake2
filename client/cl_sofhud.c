@@ -5,8 +5,8 @@
 
 /* Soldier of Fortune's panels: what is used next (left), how the player is
  * (middle), his weapon (right). The outer two have a tray that comes up with
- * the name of what was just chosen. The status bar has them drawn
- * ("sofhud"); places are in pixels of the game's own pictures. */
+ * the name of what was just chosen; through a scope there is that instead of
+ * them. The status bar has them drawn ("sofhud"); places are in pixels of the game's own pictures. */
 
 #include "client.h"
 
@@ -22,7 +22,8 @@
 enum
 {
 	HUD_FONT, HUD_HEALTH_FRAME, HUD_HEALTH, HUD_ARMOR, HUD_STEALTH, HUD_BOTTOM, HUD_LIP, HUD_TOP, HUD_TOP2,
-	HUD_ITEMS, HUD_DIGITS = HUD_ITEMS + 6, HUD_PICS = HUD_DIGITS + 10
+	HUD_ITEMS, HUD_DIGITS = HUD_ITEMS + 6, HUD_RETICLE = HUD_DIGITS + 10, HUD_VIGNETTE, HUD_ROUND,
+	HUD_POINTER, HUD_GAUGE, HUD_MARKS, HUD_PICS = HUD_MARKS + 4
 };
 
 static const char *hud_names[HUD_PICS] = {
@@ -33,7 +34,9 @@ static const char *hud_names[HUD_PICS] = {
 	"interface2/item_flash", "interface2/item_c4", "interface2/item_nightvision", "interface2/item_claymore",
 	"interface2/item_medkit", "interface2/item_h_grenade",
 	"interface2/no_0", "interface2/no_1", "interface2/no_2", "interface2/no_3", "interface2/no_4",
-	"interface2/no_5", "interface2/no_6", "interface2/no_7", "interface2/no_8", "interface2/no_9"
+	"interface2/no_5", "interface2/no_6", "interface2/no_7", "interface2/no_8", "interface2/no_9",
+	"scope/reticle", "scope/vinette", "scope/bullet", "scope/big_arrow", "scope/gauge",
+	"scope/arrows128_1", "scope/arrows128_2", "scope/arrows128_3", "scope/arrows128_4"
 };
 
 /* what each is called: a line of strip/items.sp, and of strip/weapons.sp */
@@ -134,13 +137,18 @@ void SofHud_Load (void)
 		hudglyph_t	*g = &hud_glyphs[i];
 
 		memcpy (g, data + i*sizeof(hudglyph_t), sizeof(hudglyph_t));
-		for (k=0 ; k<4 ; k++)
-			g->part[k] = LittleFloat (g->part[k]);
 		g->width = LittleLong (g->width);
 		g->height = LittleLong (g->height);
 		g->baseline = LittleLong (g->baseline);
-		if (g->width < 0 || g->width > 256 || g->height < 0 || g->height > 256)
-			memset (g, 0, sizeof(*g));
+		for (k=0 ; k<4 ; k++)
+		{
+			g->part[k] = LittleFloat (g->part[k]);
+			/* (a letter that is not in the picture is none) */
+			if (!(g->part[k] >= 0 && g->part[k] <= 1))
+				g->width = 0;
+		}
+		if (g->width < 0 || g->width > 256 || g->height < 0 || g->height > 256 || abs (g->baseline) > 256)
+			g->width = 0;
 	}
 	if (data)
 		FS_FreeFile (data);
@@ -226,6 +234,71 @@ static float SofHud_Tray (int side, int chosen)
 	return up <= 0 ? -1 : up >= most ? 0 : (float)cos (up)*27;
 }
 
+/* a whole picture, turned to the left so many times */
+static void SofHud_Turned (int pic, float x, float y, float w, float h, int turns)
+{
+	int		s = turns == 1 || turns == 2, t = turns > 1, before = hud_numquads;
+
+	SofHud_Quad (pic, x, y, w, h, (float)s, (float)t, (float)!s, (float)!t, HUD_GREEN);
+	if (hud_numquads > before && (turns & 1))
+		hud_quads[before].flags |= QUAD_TURNED;
+}
+
+/* What is seen through a scope: in the middle of the screen, as large as
+ * it goes there, and black beside it. */
+static void SofHud_Scope (int rounds)
+{
+	float	z = (cl.refdef.fov_x - 5)/55;
+	int		i, left, high, marks;
+
+	hud_scale = viddef.width/640.0f < viddef.height/480.0f ? viddef.width/640.0f : viddef.height/480.0f;
+	hud_x = (viddef.width - 640*hud_scale)/2;
+	hud_y = (viddef.height - 480*hud_scale)/2;
+	left = (int)(hud_x + 0.5f);
+	high = (int)(hud_y + 0.5f);
+	i = (int)(hud_x + 640*hud_scale + 0.5f);
+	if (left > 0)
+		re.DrawFill (0, 0, left, viddef.height, 0);
+	if (i < viddef.width)
+		re.DrawFill (i, 0, viddef.width - i, viddef.height, 0);
+	i = (int)(hud_y + 480*hud_scale + 0.5f);
+	if (high > 0)
+		re.DrawFill (0, 0, viddef.width, high, 0);
+	if (i < viddef.height)
+		re.DrawFill (0, i, viddef.width, viddef.height - i, 0);
+	SCR_AddDirtyPoint (0, 0);
+	SCR_AddDirtyPoint (viddef.width - 1, viddef.height - 1);
+
+	z = z < 0 ? 0 : z > 1 ? 1 : z;
+	/* the cross, */
+	SofHud_Quad (HUD_RETICLE, 192, 232, 128, 16, 0, 0, 1, 1, HUD_GREEN);
+	SofHud_Quad (HUD_RETICLE, 320, 232, 128, 16, 1, 0, 0, 1, HUD_GREEN);
+	SofHud_Turned (HUD_RETICLE, 312, 112, 16, 128, 3);
+	SofHud_Turned (HUD_RETICLE, 312, 240, 16, 128, 1);
+	/* what is black around it, */
+	for (i=0 ; i<4 ; i++)
+		SofHud_Quad (HUD_VIGNETTE, (i & 1)*320.0f, (i >> 1)*240.0f, 320, 240,
+			(float)(i & 1), (float)(i >> 1), (float)!(i & 1), (float)!(i >> 1), HUD_WHITE);
+	/* the rounds, */
+	rounds = rounds < 0 ? 0 : rounds > 16 ? 16 : rounds;
+	for (i=0 ; i<rounds ; i++)
+		SofHud_Turned (HUD_ROUND, 560, 320.0f + (2 - rounds + i)*20, 64, 16, 0);
+	/* marks that go round as it is made nearer, */
+	marks = HUD_MARKS + ((int)(z*100) & 3);
+	SofHud_Turned (marks, 195, 115, 128, 128, 0);
+	SofHud_Turned (marks, 195, 236, 128, 128, 1);
+	SofHud_Turned (marks, 320, 238, 125, 125, 2);
+	SofHud_Turned (marks, 318, 115, 128, 128, 3);
+	SofHud_Turned (HUD_POINTER, 313, 105, 16, 32, 0);
+	SofHud_Turned (HUD_POINTER, 312, 342, 16, 32, 2);
+	SofHud_Turned (HUD_POINTER, 186, 232, 32, 16, 1);
+	SofHud_Turned (HUD_POINTER, 423, 233, 32, 16, 3);
+	/* and how near that is */
+	SofHud_Text (va ("x %02d", (int)((1 - z)*15 + 6)), 20, 162, HUD_GREEN);
+	SofHud_Turned (HUD_POINTER, 30, 178 + 110*z, 26, 12, 3);
+	SofHud_Turned (HUD_GAUGE, 20, 176, 16, 128, 0);
+}
+
 /* the item's is the weapon's, mirrored */
 static void SofHud_Panel (int side, int chosen, int count)
 {
@@ -291,10 +364,15 @@ void SofHud_Draw (void)
 	const short	*stats = cl.frame.playerstate.stats;
 	int			weapon = stats[STAT_AMMO_ICON], item = stats[STAT_TIMER_ICON], clip = stats[STAT_AMMO];
 
+	hud_numquads = 0;
+	if (stats[STAT_SF_SCOPE])
+	{
+		SofHud_Scope (stats[STAT_SF_SCOPE] == 2 ? 6 : clip);
+		weapon = 0;
+	}
 	hud_scale = SCR_GetHudScale ();
 	if (hud_scale > viddef.width/(float)HUD_WIDE)
 		hud_scale = viddef.width/(float)HUD_WIDE;
-	hud_numquads = 0;
 	SCR_AddDirtyPoint (0, viddef.height - (int)(95*hud_scale));
 	SCR_AddDirtyPoint (viddef.width - 1, viddef.height - 1);
 
@@ -317,7 +395,8 @@ void SofHud_Draw (void)
 	}
 	hud_x = (viddef.width - 160*hud_scale)/2;
 	hud_y = viddef.height - 52*hud_scale;
-	SofHud_Player ();
+	if (stats[STAT_SF_SCOPE] != 2)
+		SofHud_Player ();
 	if (hud_numquads)
 		re.DrawQuads (hud_quads, hud_numquads);
 }

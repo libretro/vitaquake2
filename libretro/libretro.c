@@ -4202,6 +4202,9 @@ void IN_StopRumble (void)
 
 void IN_Move (usercmd_t *cmd)
 {
+   /* (through a scope one turns as much slower as things are nearer) */
+   float aim = CL_AimScale () * sensitivity->value;
+
    if (quake_input_device == RETRO_DEVICE_KEYBOARD)
    {
       int mx, my;
@@ -4215,9 +4218,9 @@ void IN_Move (usercmd_t *cmd)
       /* (what the mouse moved in this frame is that much of a turn at
        * any frame rate: a frame half as long holds half the movement
        * already) */
-      mx_delta = 0.03f * ((float)sensitivity->value *
+      mx_delta = 0.03f * (aim *
             ((float)mx + (float)mx_prev) * 0.5f);
-      my_delta = 0.03f * ((float)sensitivity->value *
+      my_delta = 0.03f * (aim *
             ((float)my + (float)my_prev) * 0.5f);
 
       /* (...and turns the view in the game, not behind a menu or the
@@ -4297,7 +4300,7 @@ void IN_Move (usercmd_t *cmd)
             rsx = rsx + analog_deadzone;
 
          /* For now we are sharing the sensitivity with the mouse setting */
-         rx_delta = ((float)sensitivity->value * (float)rsx /
+         rx_delta = (aim * (float)rsx /
                (float)(ANALOG_RANGE - analog_deadzone)) /
             ((float)framerate / 60.0f);
 
@@ -4319,7 +4322,7 @@ void IN_Move (usercmd_t *cmd)
          if (rsy < -analog_deadzone)
             rsy = rsy + analog_deadzone;
 
-         cl.viewangles[PITCH] -= (aspect_correction * (float)sensitivity->value * (float)rsy /
+         cl.viewangles[PITCH] -= (aspect_correction * aim * (float)rsy /
                (float)(ANALOG_RANGE - analog_deadzone)) /
             ((float)framerate / 60.0f);
       }

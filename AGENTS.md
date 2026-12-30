@@ -788,7 +788,10 @@ taller (`pm_sof` in `qcommon/pmove.c`: 40, and 14 crouching, with the eye at
 The panels at the bottom are the client's (`client/cl_sofhud.c`), drawn when the
 status bar says `sofhud`, from the player's stats; which weapon and item it is
 are numbers there, not pictures. They are quads (`re.DrawQuads`), which every
-renderer draws at any size, tinted, and in their own colors.
+renderer draws at any size, tinted, and in their own colors. Through a scope
+(`STAT_SF_SCOPE`: the player's, or a `func_remote_camera`'s with volume 16)
+there is that instead of the outer two, 640 by 480 of the game's own in the
+middle of the screen; how near it is comes from the view's width.
 
 Its levels are run by scripts (`ds/*.os`, `sf_script.c`), which are looked
 at once a frame after everything has moved. All that a script is in the

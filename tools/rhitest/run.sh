@@ -461,7 +461,7 @@ states() { # the frontend's save states (qcommon/savestate.c)
    done
    # (Heretic II's and Soldier of Fortune's: spells, scripts, people who look for
    # the player, effects)
-   for mode in h2spell h2scene h2lead sofalarm sofscene sofdekker sofeffect; do
+   for mode in h2spell h2scene h2lead sofalarm sofscene sofdekker sofeffect sofscope; do
       MAKE_PAK_QUIET=1 python3 $T/make_pak.py "$WORK/fight.$mode" $mode || { fails=$((fails + 1)); continue; }
       in_mode() { env RHITEST_SAVES="$WORK/state.dir" ${dump:-} "$WORK/host_state" "$CORE" "$(ls "$WORK/fight.$mode"/base/*.pak)" "$@"; }
       mode_whole() {
@@ -1160,6 +1160,14 @@ open(base + 'Default.cfg', 'wb').write(text + b'\nalias demo_loop \"map bumper.s
    check "core in software: ...and does not by itself" not_thrown
    check "core in software: ...a rifle's scope" env RHITEST_PAD=120:9:4 RHITEST_PICTURE="$WORK/scope.rgba" "$WORK/host_soft" "$CORE" "$WORK/sofequip/base/pak0.pak" 420 960x544 960 544
    check "core in software: ...is black but for a round piece" colour "$WORK/scope.rgba" 960 544 0 0 0 300000 340000
+   check "core in software: ...with six rounds" colour "$WORK/scope.rgba" 960 544 0 219 0 7800 7950
+   check "core in software: ...it is there again after he has reloaded, with what is left" sof_seen sofequip 120:9:60,200:13:150 520 0 0 0 300000 340000 0 219 0 5200 5300
+   rm -rf "$WORK/sofequip/base/save"
+   check "core on OpenGL: ...a rifle's scope" env RHITEST_PAD=120:9:4 RHITEST_RENDERER=opengl "$WORK/host_gl" "$WORK/scope_gl.rgba" 420 "$CORE" "$WORK/sofequip/base/pak0.pak"
+   check "core on OpenGL: ...is black but for a round piece" colour "$WORK/scope_gl.rgba" 960 544 0 0 0 300000 340000
+   check "core on OpenGL: ...with six rounds" colour "$WORK/scope_gl.rgba" 960 544 0 220 0 7800 7950
+   python3 $T/make_pak.py "$WORK/sofscope" sofscope || fails=$((fails + 1))
+   check "core in software: ...a camera's has all its rounds, and no health" sof_seen sofscope 1:7:1 250 0 0 0 300000 340000 0 219 0 7800 7950 255 0 135 0 0
    check "core's sound: ...and a shot is heard to its end" env RHITEST_AUDIO=1500 RHITEST_TONES=230:1500 RHITEST_PAD=120:13:300 "$WORK/host_soft" "$CORE" "$WORK/sofequip/base/pak0.pak" 400 320x240 320 240
    # (a dog in reach of the player bites him, which is heard, and dies of
    # his shots; and a mission: a helicopter goes where a script sends it,

@@ -99,6 +99,8 @@ static const sf_weapon_t sf_weapons[] = {
 #define SF_SHOTS(client) ((client)->breather_sound)
 /* (it does what else it can) */
 #define SF_ALT(client) ((client)->grenade_blew_up)
+/* (how wide he saw through a scope before he reloaded; else 0) */
+#define SF_SCOPED(client) ((client)->killer_yaw)
 
 /* (those there were first are where they were) */
 static int
@@ -582,13 +584,29 @@ SF_TakeRounds(gclient_t *client, const gitem_t *item, int rounds)
 	return true;
 }
 
-static void SF_Unzoom(gclient_t *client);
+/* He sees that wide through a scope: 6 to 60, or -1 for as ever. It is heard
+ * when it changes, every other time. */
+void
+SF_Zoom(edict_t *ent, float wide)
+{
+	gclient_t *client = ent->client;
+
+	wide = (wide == -1) ? SF_Wide(client) : (wide < 6) ? 6 : (wide > 60) ? 60 : wide;
+
+	if ((wide != client->ps.fov) && !(level.framenum & 1))
+	{
+		gi.sound(ent, CHAN_ITEM, gi.soundindex("weapons/sniper/zoom.wav"), 0.6f, ATTN_NONE, 0);
+	}
+
+	client->ps.fov = wide;
+}
 
 static qboolean
 SF_Reload(edict_t *ent, const sf_weapon_t *weapon)
 {
 	gclient_t *client = ent->client;
 	int *reserve = SF_Reserve(client, weapon);
+	float wide;
 
 	if (!reserve || (*reserve < 1) || (SF_CLIP(client, weapon) >= weapon->clip) ||
 		!SF_Play(ent, weapon, weapon->reload))
@@ -598,7 +616,9 @@ SF_Reload(edict_t *ent, const sf_weapon_t *weapon)
 
 	SF_BURST(client) = 0;
 	SF_ALT(client) = false;
+	wide = SF_ZOOMED(client) ? client->ps.fov : 0;
 	SF_Unzoom(client);
+	SF_SCOPED(client) = wide;
 	client->weaponstate = WEAPON_ACTIVATING;
 	return true;
 }
@@ -623,9 +643,11 @@ SF_Reloaded(gclient_t *client, const sf_weapon_t *weapon)
 	}
 }
 
-static void
+void
 SF_Unzoom(gclient_t *client)
 {
+	SF_SCOPED(client) = 0;
+
 	if (SF_ZOOMED(client))
 	{
 		client->ps.fov = SF_Wide(client);
@@ -746,7 +768,8 @@ SF_WeaponThink(edict_t *ent)
 
 	if (ent->health <= 0)
 	{
-		SF_Unzoom(client);
+		/* (SF_SCOPED is what way he looks by now) */
+		client->ps.fov = SF_ZOOMED(client) ? SF_Wide(client) : client->ps.fov;
 		client->ps.gunindex = 0;
 		return;
 	}
@@ -766,7 +789,13 @@ SF_WeaponThink(edict_t *ent)
 	if (g_edicts->style & (SF_UNARMED | SF_HOLSTERED))
 	{
 		client->ps.gunindex = 0;
-		SF_Unzoom(client);
+
+		/* (a scene's camera has a scope of its own) */
+		if (!SF_Held(ent))
+		{
+			SF_Unzoom(client);
+		}
+
 		client->latched_buttons &= ~(BUTTON_ATTACK | BUTTON_ALTATTACK);
 		return;
 	}
@@ -791,7 +820,7 @@ SF_WeaponThink(edict_t *ent)
 	{
 		if (client->buttons & BUTTON_ALTATTACK)
 		{
-			client->ps.fov -= (client->ps.fov > 10) ? 5 : 0;
+			SF_Zoom(ent, client->ps.fov - 5);
 		}
 		else
 		{
@@ -1051,6 +1080,13 @@ SF_WeaponThink(edict_t *ent)
 			{
 				SF_Reloaded(client, weapon);
 
+				if ((weapon->other == ALT_SCOPE) && SF_SCOPED(client))
+				{
+					client->ps.fov = SF_SCOPED(client);
+					client->ps.gunindex = 0;
+					SF_ALT(client) = true;
+				}
+
 				if (weapon->pellets && !pulled && SF_Reload(ent, weapon))
 				{
 					return;
@@ -1092,7 +1128,7 @@ SF_SetStats(edict_t *ent)
 	client->ps.stats[STAT_AMMO_ICON] = weapon ? lines[weapon - sf_weapons] + 1 : 0;
 	client->ps.stats[STAT_AMMO] = (weapon && weapon->clip) ? SF_CLIP(client, weapon) : -1;
 	client->ps.stats[STAT_SELECTED_ICON] = reserve ? *reserve : -1;
-	client->ps.stats[STAT_SF_SCOPE] = (weapon && SF_ZOOMED(client) && !ent->client->ps.stats[STAT_H2_CAMERA]) ? 1 : 0;
+	client->ps.stats[STAT_SF_SCOPE] = (weapon && (weapon->other == ALT_SCOPE) && SF_ZOOMED(client)) ? 1 : 0;
 	client->ps.stats[STAT_SF_ALARM] = deathmatch->value ? 0 : SF_AlarmStat();
 	SF_EquipStats(ent);
 }

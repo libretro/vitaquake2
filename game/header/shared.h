@@ -953,7 +953,7 @@ typedef enum
 #define STAT_SF_FAILED 26               /* (...) a mission is */
 #define STAT_SF_NEWS 27                 /* (...) there is something else to do */
 #define STAT_SF_COUNTDOWN 28            /* (...) seconds left */
-#define STAT_SF_SCOPE 29                /* (Soldier of Fortune) seen through a scope */
+#define STAT_SF_SCOPE 29                /* (Soldier of Fortune) seen through a scope: his (1) or a camera's (2) */
 #define STAT_SF_ALARM 25                /* (...) how far the alarm is up, and one more */
 #define STAT_H2_CAMERA 31               /* (Heretic II) seen through a camera */
 

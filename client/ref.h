@@ -110,6 +110,7 @@ typedef struct
 #define	QUAD_NODEPTH	4			/* over everything */
 #define	QUAD_ALIKE		8			/* lit as the one before it is */
 #define	QUAD_PART		16			/* not all of the picture: part says what */
+#define	QUAD_TURNED		32			/* (with that, on the screen) s goes down it, and t across */
 
 typedef struct
 {
