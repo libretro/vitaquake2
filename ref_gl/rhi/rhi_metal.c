@@ -54,9 +54,15 @@
 
 #include "shaders/q2_air.inc"
 
-/* Of libdispatch. Its header has this only where the compiler has blocks.
- * Without a destructor the data is copied. */
-extern id dispatch_data_create(const void *buffer, size_t size, void *queue, void *destructor);
+/* dispatch_data_create, of libdispatch.  Its header has this only where
+ * the compiler has blocks, and with types of its own, and others of the
+ * system's may include it: here it has another name.  Without a
+ * destructor the data is copied. */
+#define RHI_MTL_STR2(s) #s
+#define RHI_MTL_STR(s)  RHI_MTL_STR2(s)
+extern id rhi_mtl_data_create(const void *buffer, size_t size, void *queue,
+      void *destructor)
+      __asm__(RHI_MTL_STR(__USER_LABEL_PREFIX__) "dispatch_data_create");
 
 typedef unsigned long mtl_uint; /* NSUInteger */
 
@@ -359,7 +365,7 @@ static id function_make(const unsigned char *air, size_t size, const char *name)
 {
    id error = NULL, function = NULL;
    /* (the library is read from where the core has it) */
-   id data = dispatch_data_create(air, size, NULL, NULL);
+   id data = rhi_mtl_data_create(air, size, NULL, NULL);
    id lib = ((id (*)(id, SEL, id, id *))mtl_message)(mtl.device, MTL_SEL("newLibraryWithData:error:"), data, &error);
    mtl_release(&data);
    if (!lib)
