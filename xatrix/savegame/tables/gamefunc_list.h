@@ -1227,4 +1227,5 @@
 {"ai_stand", (byte *)ai_stand},
 {"ai_move", (byte *)ai_move},
 {"AI_SetSightClient", (byte *)AI_SetSightClient},
+{"misc_blackhole_transparent", (byte *)misc_blackhole_transparent},
 {0, 0}

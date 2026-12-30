@@ -1229,3 +1229,4 @@ extern void ai_walk ( edict_t * self , float dist ) ;
 extern void ai_stand ( edict_t * self , float dist ) ;
 extern void ai_move ( edict_t * self , float dist ) ;
 extern void AI_SetSightClient ( void ) ;
+extern void misc_blackhole_transparent ( edict_t * ent ) ;
