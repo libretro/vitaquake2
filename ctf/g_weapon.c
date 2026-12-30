@@ -373,7 +373,7 @@ fire_shotgun(edict_t *self, vec3_t start, vec3_t aimdir, int damage,
  * Fires a single blaster bolt. Used
  * by the blaster and hyper blaster.
  */
-static void
+void
 blaster_touch(edict_t *self, edict_t *other, const cplane_t *plane, const csurface_t *surf)
 {
 	int mod;
@@ -499,7 +499,7 @@ fire_blaster(edict_t *self, vec3_t start, vec3_t dir, int damage,
 	}
 }
 
-static void
+void
 Grenade_Explode(edict_t *ent)
 {
 	vec3_t origin;
@@ -587,7 +587,7 @@ Grenade_Explode(edict_t *ent)
 	G_FreeEdict(ent);
 }
 
-static void
+void
 Grenade_Touch(edict_t *ent, edict_t *other, const cplane_t *plane, const csurface_t *surf)
 {
 	if (!ent || !other) /* plane is unused, surf can be NULL */
@@ -735,7 +735,7 @@ fire_grenade2(edict_t *self, vec3_t start, vec3_t aimdir, int damage,
 	}
 }
 
-static void
+void
 rocket_touch(edict_t *ent, edict_t *other, const cplane_t *plane, const csurface_t *surf)
 {
 	vec3_t origin;
@@ -937,7 +937,7 @@ fire_rail(edict_t *self, vec3_t start, vec3_t aimdir, int damage, int kick)
 	}
 }
 
-static void
+void
 bfg_explode(edict_t *self)
 {
 	edict_t *ent;
@@ -1006,7 +1006,7 @@ bfg_explode(edict_t *self)
 	}
 }
 
-static void
+void
 bfg_touch(edict_t *self, edict_t *other, const cplane_t *plane, const csurface_t *surf)
 {
 	if (!self || !other) /* plane and surf can be NULL */
@@ -1065,7 +1065,7 @@ bfg_touch(edict_t *self, edict_t *other, const cplane_t *plane, const csurface_t
 	gi.multicast(self->s.origin, MULTICAST_PVS);
 }
 
-static void
+void
 bfg_think(edict_t *self)
 {
 	edict_t *ent;

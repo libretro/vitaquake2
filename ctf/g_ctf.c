@@ -24,6 +24,8 @@
  * =======================================================================
  */
 
+#include <libretro_file.h>
+
 #include "header/local.h"
 #include "monster/player.h"
 
@@ -1082,7 +1084,7 @@ CTFPickup_Flag(edict_t *ent, edict_t *other)
 	return true;
 }
 
-static void
+void
 CTFDropFlagTouch(edict_t *ent, edict_t *other,
 		const cplane_t *plane, const csurface_t *surf)
 {
@@ -1096,7 +1098,7 @@ CTFDropFlagTouch(edict_t *ent, edict_t *other,
 	Touch_Item(ent, other, plane, surf);
 }
 
-static void
+void
 CTFDropFlagThink(edict_t *ent)
 {
 	/* auto return the flag
@@ -1161,7 +1163,7 @@ CTFDrop_Flag(edict_t *ent, const gitem_t *item)
 	}
 }
 
-static void
+void
 CTFFlagThink(edict_t *ent)
 {
 	if (ent->solid != SOLID_NOT)
@@ -1651,7 +1653,7 @@ CTFResetGrapple(edict_t *self)
 	}
 }
 
-static void
+void
 CTFGrappleTouch(edict_t *self, edict_t *other, const cplane_t *plane, const csurface_t *surf)
 {
 	float volume = 1.0;
@@ -2374,7 +2376,7 @@ FindTechSpawn(void)
 	return spot;
 }
 
-static void
+void
 TechThink(edict_t *tech)
 {
 	edict_t *spot;
@@ -2471,7 +2473,7 @@ SpawnTech(const gitem_t *item, edict_t *spot)
 	gi.linkentity(ent);
 }
 
-static void
+void
 SpawnTechs(edict_t *ent)
 {
 	int i;
@@ -3276,7 +3278,7 @@ CTFSay_Team(edict_t *who, char *msg)
  * The origin is the bottom of the banner.
  * The banner is 248 tall.
  */
-static void
+void
 misc_ctf_banner_think(edict_t *ent)
 {
 	ent->s.frame = (ent->s.frame + 1) % 16;
@@ -4544,7 +4546,7 @@ CTFCheckRules(void)
  * just here to help old map conversions
  *--------------------------------------------------------------------------*/
 
-static void
+void
 old_teleporter_touch(edict_t *self, edict_t *other, const cplane_t *plane,
 		const csurface_t *surf)
 {
@@ -5411,4 +5413,65 @@ void
 CTF_VisitState(void (*visit)(void *, void *, int), void *ctx)
 {
 	visit(ctx, &ctfgame, (int)sizeof(ctfgame));
+}
+
+/* The match in a saved game (savegame/savegame.c): whom it names by number */
+int
+CTF_GhostNum(const struct ghost_s *ghost)
+{
+	return (int)(ghost - ctfgame.ghosts);
+}
+
+struct ghost_s *
+CTF_GhostOf(int num)
+{
+	return ((num >= 0) && (num < MAX_CLIENTS)) ? &ctfgame.ghosts[num] : NULL;
+}
+
+void
+CTF_WriteState(RFILE *f)
+{
+	int who[MAX_CLIENTS + 1];
+	int i;
+
+	for (i = 0; i <= MAX_CLIENTS; i++)
+	{
+		const edict_t *ent = i ? ctfgame.ghosts[i - 1].ent : ctfgame.etarget;
+
+		who[i] = ent ? (int)(ent - g_edicts) : 0;
+	}
+
+	rfwrite(&ctfgame, sizeof(ctfgame), 1, f);
+	rfwrite(who, sizeof(who), 1, f);
+}
+
+int
+CTF_ReadState(RFILE *f)
+{
+	int who[MAX_CLIENTS + 1];
+	int i;
+
+	if ((rfread(&ctfgame, sizeof(ctfgame), 1, f) != 1) ||
+		(rfread(who, sizeof(who), 1, f) != 1))
+	{
+		memset(&ctfgame, 0, sizeof(ctfgame));
+		return 0;
+	}
+
+	for (i = 0; i <= MAX_CLIENTS; i++)
+	{
+		edict_t *ent = ((who[i] > 0) && (who[i] <= game.maxclients)) ?
+			&g_edicts[who[i]] : NULL;
+
+		if (i)
+		{
+			ctfgame.ghosts[i - 1].ent = ent;
+		}
+		else
+		{
+			ctfgame.etarget = ent;
+		}
+	}
+
+	return 1;
 }

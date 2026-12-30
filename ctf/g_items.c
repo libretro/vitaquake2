@@ -806,7 +806,7 @@ Drop_Ammo(edict_t *ent, const gitem_t *item)
 
 /* ====================================================================== */
 
-static void
+void
 MegaHealth_think(edict_t *self)
 {
 	if (!self)
@@ -1244,7 +1244,7 @@ Touch_Item(edict_t *ent, edict_t *other, const cplane_t *plane /* unused */,
 
 /* ====================================================================== */
 
-static void
+void
 drop_temp_touch(edict_t *ent, edict_t *other, const cplane_t *plane, const csurface_t *surf)
 {
 	if (!ent || !other)
@@ -1260,7 +1260,7 @@ drop_temp_touch(edict_t *ent, edict_t *other, const cplane_t *plane, const csurf
 	Touch_Item(ent, other, plane, surf);
 }
 
-static void
+void
 drop_make_touchable(edict_t *ent)
 {
 	ent->touch = Touch_Item;
@@ -1327,7 +1327,7 @@ Drop_Item(edict_t *ent, const gitem_t *item)
 	return dropped;
 }
 
-static void
+void
 Use_Item(edict_t *ent, edict_t *other /* unused */, edict_t *activator /* unused */)
 {
 	if (!ent)
@@ -1354,7 +1354,7 @@ Use_Item(edict_t *ent, edict_t *other /* unused */, edict_t *activator /* unused
 
 /* ====================================================================== */
 
-static void
+void
 droptofloor(edict_t *ent)
 {
 	trace_t tr;

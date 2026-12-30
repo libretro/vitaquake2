@@ -182,7 +182,7 @@ G_PickTarget(const char *targetname)
 	return choice[randk() % num_choices];
 }
 
-static void
+void
 Think_Delay(edict_t *ent)
 {
 	if (!ent)

@@ -1155,7 +1155,7 @@ InitBodyQue(void)
 	}
 }
 
-static void
+void
 body_die(edict_t *self, edict_t *inflictor /* unused */,
 		edict_t *attacker /* unused */, int damage,
 		const vec3_t point /* unused */)

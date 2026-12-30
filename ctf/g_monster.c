@@ -117,14 +117,14 @@ monster_fire_bfg(edict_t *self, vec3_t start, vec3_t aimdir,
 
 /* Monster utility functions */
 
-static void
+void
 M_FliesOff(edict_t *self)
 {
 	self->s.effects &= ~EF_FLIES;
 	self->s.sound = 0;
 }
 
-static void
+void
 M_FliesOn(edict_t *self)
 {
 	if (self->waterlevel)
@@ -516,7 +516,7 @@ monster_think(edict_t *self)
  * Using a monster makes it angry
  * at the current activator
  */
-static void
+void
 monster_use(edict_t *self, edict_t *other, edict_t *activator)
 {
 	if (self->enemy)
@@ -546,7 +546,7 @@ monster_use(edict_t *self, edict_t *other, edict_t *activator)
 
 void monster_start_go(edict_t *self);
 
-static void
+void
 monster_triggered_spawn(edict_t *self)
 {
 	self->s.origin[2] += 1;
@@ -571,7 +571,7 @@ monster_triggered_spawn(edict_t *self)
 	}
 }
 
-static void
+void
 monster_triggered_spawn_use(edict_t *self, edict_t *other, edict_t *activator)
 {
 	/* we have a one frame delay here so we 
@@ -793,7 +793,7 @@ monster_start_go(edict_t *self)
 	self->nextthink = level.time + FRAMETIME;
 }
 
-static void
+void
 walkmonster_start_go(edict_t *self)
 {
 	if (!(self->spawnflags & 2) && (level.time < 1))
@@ -832,7 +832,7 @@ walkmonster_start(edict_t *self)
 	monster_start(self);
 }
 
-static void
+void
 flymonster_start_go(edict_t *self)
 {
 	if (!M_walkmove(self, 0, 0))
@@ -863,7 +863,7 @@ flymonster_start(edict_t *self)
 	monster_start(self);
 }
 
-static void
+void
 swimmonster_start_go(edict_t *self)
 {
 	if (!self->yaw_speed)

@@ -76,7 +76,7 @@
 
 /* Support routines for movement (changes in origin using velocity) */
 
-static void
+void
 Move_Done(edict_t *ent)
 {
 	if (!ent)
@@ -92,7 +92,7 @@ Move_Done(edict_t *ent)
 	}
 }
 
-static void
+void
 Move_Final(edict_t *ent)
 {
 	if (!ent)
@@ -114,7 +114,7 @@ Move_Final(edict_t *ent)
 	ent->nextthink = level.time + FRAMETIME;
 }
 
-static void
+void
 Move_Begin(edict_t *ent)
 {
 	float frames;
@@ -179,7 +179,7 @@ Move_Calc(edict_t *ent, vec3_t dest, void (*func)(edict_t *))
 
 /* Support routines for angular movement (changes in angle using avelocity) */
 
-static void
+void
 AngleMove_Done(edict_t *ent)
 {
 	if (!ent)
@@ -195,7 +195,7 @@ AngleMove_Done(edict_t *ent)
 	}
 }
 
-static void
+void
 AngleMove_Final(edict_t *ent)
 {
 	vec3_t move;
@@ -226,7 +226,7 @@ AngleMove_Final(edict_t *ent)
 	ent->nextthink = level.time + FRAMETIME;
 }
 
-static void
+void
 AngleMove_Begin(edict_t *ent)
 {
 	vec3_t destdelta;
@@ -458,7 +458,7 @@ Think_AccelMove(edict_t *ent)
 
 void plat_go_down(edict_t *ent);
 
-static void
+void
 plat_hit_top(edict_t *ent)
 {
 	if (!ent)
@@ -483,7 +483,7 @@ plat_hit_top(edict_t *ent)
 	ent->nextthink = level.time + 3;
 }
 
-static void
+void
 plat_hit_bottom(edict_t *ent)
 {
 	if (!ent)
@@ -554,7 +554,7 @@ plat_go_up(edict_t *ent)
 	Move_Calc(ent, ent->moveinfo.start_origin, plat_hit_top);
 }
 
-static void
+void
 plat_blocked(edict_t *self, edict_t *other)
 {
 	if (!self || !other)
@@ -592,7 +592,7 @@ plat_blocked(edict_t *self, edict_t *other)
 	}
 }
 
-static void
+void
 Use_Plat(edict_t *ent, edict_t *other, edict_t *activator)
 {
 	if (!ent)
@@ -608,7 +608,7 @@ Use_Plat(edict_t *ent, edict_t *other, edict_t *activator)
 	plat_go_down(ent);
 }
 
-static void
+void
 Touch_Plat_Center(edict_t *ent, edict_t *other, const cplane_t *plane,
 		const csurface_t *surf)
 {
@@ -819,7 +819,7 @@ SP_func_plat(edict_t *ent)
  * STOP mean it will stop moving instead of pushing entities
  */
 
-static void
+void
 rotating_blocked(edict_t *self, edict_t *other)
 {
 	if (!self || !other)
@@ -831,7 +831,7 @@ rotating_blocked(edict_t *self, edict_t *other)
 			vec3_origin, self->dmg, 1, 0, MOD_CRUSH);
 }
 
-static void
+void
 rotating_touch(edict_t *self, edict_t *other, const cplane_t *plane, const csurface_t *surf)
 {
 	if (!self || !other)
@@ -846,7 +846,7 @@ rotating_touch(edict_t *self, edict_t *other, const cplane_t *plane, const csurf
 	}
 }
 
-static void
+void
 rotating_use(edict_t *self, edict_t *other, edict_t *activator)
 {
 	if (!self)
@@ -978,7 +978,7 @@ SP_func_rotating(edict_t *ent)
  * 5) in-out
  */
 
-static void
+void
 button_done(edict_t *self)
 {
 	if (!self)
@@ -991,7 +991,7 @@ button_done(edict_t *self)
 	self->s.effects |= EF_ANIM01;
 }
 
-static void
+void
 button_return(edict_t *self)
 {
 	if (!self)
@@ -1011,7 +1011,7 @@ button_return(edict_t *self)
 	}
 }
 
-static void
+void
 button_wait(edict_t *self)
 {
 	if (!self)
@@ -1059,7 +1059,7 @@ button_fire(edict_t *self)
 	Move_Calc(self, self->moveinfo.end_origin, button_wait);
 }
 
-static void
+void
 button_use(edict_t *self, edict_t *other, edict_t *activator)
 {
 	if (!self ||!activator)
@@ -1071,7 +1071,7 @@ button_use(edict_t *self, edict_t *other, edict_t *activator)
 	button_fire(self);
 }
 
-static void
+void
 button_touch(edict_t *self, edict_t *other, const cplane_t *plane, const csurface_t *surf)
 {
 	if (!self || !other)
@@ -1093,7 +1093,7 @@ button_touch(edict_t *self, edict_t *other, const cplane_t *plane, const csurfac
 	button_fire(self);
 }
 
-static void
+void
 button_killed(edict_t *self, edict_t *inflictor, edict_t *attacker,
 		int damage, const vec3_t point)
 {
@@ -1250,7 +1250,7 @@ door_use_areaportals(edict_t *self, qboolean open)
 
 void door_go_down(edict_t *self);
 
-static void
+void
 door_hit_top(edict_t *self)
 {
 	if (!self)
@@ -1284,7 +1284,7 @@ door_hit_top(edict_t *self)
 	}
 }
 
-static void
+void
 door_hit_bottom(edict_t *self)
 {
 	if (!self)
@@ -1397,7 +1397,7 @@ door_go_up(edict_t *self, edict_t *activator)
 	door_use_areaportals(self, true);
 }
 
-static void
+void
 door_use(edict_t *self, edict_t *other, edict_t *activator)
 {
 	edict_t *ent;
@@ -1438,7 +1438,7 @@ door_use(edict_t *self, edict_t *other, edict_t *activator)
 	}
 }
 
-static void
+void
 Touch_DoorTrigger(edict_t *self, edict_t *other, const cplane_t *plane,
 		const csurface_t *surf)
 {
@@ -1473,7 +1473,7 @@ Touch_DoorTrigger(edict_t *self, edict_t *other, const cplane_t *plane,
 	door_use(self->owner, other, other);
 }
 
-static void
+void
 Think_CalcMoveSpeed(edict_t *self)
 {
 	edict_t *ent;
@@ -1536,7 +1536,7 @@ Think_CalcMoveSpeed(edict_t *self)
 	}
 }
 
-static void
+void
 Think_SpawnDoorTrigger(edict_t *ent)
 {
 	edict_t *other;
@@ -1584,7 +1584,7 @@ Think_SpawnDoorTrigger(edict_t *ent)
 	Think_CalcMoveSpeed(ent);
 }
 
-static void
+void
 door_blocked(edict_t *self, edict_t *other)
 {
 	edict_t *ent;
@@ -1640,7 +1640,7 @@ door_blocked(edict_t *self, edict_t *other)
 	}
 }
 
-static void
+void
 door_killed(edict_t *self, edict_t *inflictor, edict_t *attacker,
 		int damage, const vec3_t point)
 {
@@ -1660,7 +1660,7 @@ door_killed(edict_t *self, edict_t *inflictor, edict_t *attacker,
 	door_use(self->teammaster, attacker, attacker);
 }
 
-static void
+void
 door_touch(edict_t *self, edict_t *other, const cplane_t *plane, const csurface_t *surf)
 {
 	if (!self || !other)
@@ -2096,7 +2096,7 @@ SP_func_water(edict_t *self)
  */
 void train_next(edict_t *self);
 
-static void
+void
 train_blocked(edict_t *self, edict_t *other)
 {
 	if (!self || !other)
@@ -2136,7 +2136,7 @@ train_blocked(edict_t *self, edict_t *other)
 			vec3_origin, self->dmg, 1, 0, MOD_CRUSH);
 }
 
-static void
+void
 train_wait(edict_t *self)
 {
 	if (!self)
@@ -2425,7 +2425,7 @@ SP_func_train(edict_t *self)
 /*
  * QUAKED trigger_elevator (0.3 0.1 0.6) (-8 -8 -8) (8 8 8)
  */
-static void
+void
 trigger_elevator_use(edict_t *self, edict_t *other, edict_t *activator)
 {
 	edict_t *target;
@@ -2467,7 +2467,7 @@ trigger_elevator_use(edict_t *self, edict_t *other, edict_t *activator)
 	train_resume(train);
 }
 
-static void
+void
 trigger_elevator_init(edict_t *self)
 {
 	if (!self)
@@ -2526,7 +2526,7 @@ SP_trigger_elevator(edict_t *self)
  *
  * These can used but not touched.
  */
-static void
+void
 func_timer_think(edict_t *self)
 {
 	if (!self)
@@ -2538,7 +2538,7 @@ func_timer_think(edict_t *self)
 	self->nextthink = level.time + self->wait + crandom() * self->random;
 }
 
-static void
+void
 func_timer_use(edict_t *self, edict_t *other, edict_t *activator)
 {
 	if (!self || !activator)
@@ -2605,7 +2605,7 @@ SP_func_timer(edict_t *self)
  * speed	default 100
  */
 
-static void
+void
 func_conveyor_use(edict_t *self, edict_t *other, edict_t *activator)
 {
 	if (!self)
@@ -2682,7 +2682,7 @@ void door_secret_move5(edict_t *self);
 void door_secret_move6(edict_t *self);
 void door_secret_done(edict_t *self);
 
-static void
+void
 door_secret_use(edict_t *self, edict_t *other, edict_t *activator)
 {
 	if (!self)
@@ -2791,7 +2791,7 @@ door_secret_done(edict_t *self)
 	door_use_areaportals(self, false);
 }
 
-static void
+void
 door_secret_blocked(edict_t *self, edict_t *other)
 {
 	if (!self || !other)
@@ -2827,7 +2827,7 @@ door_secret_blocked(edict_t *self, edict_t *other)
 			vec3_origin, self->dmg, 1, 0, MOD_CRUSH);
 }
 
-static void
+void
 door_secret_die(edict_t *self, edict_t *inflictor, edict_t *attacker,
 		int damage, const vec3_t point)
 {
@@ -2931,7 +2931,7 @@ SP_func_door_secret(edict_t *ent)
  * QUAKED func_killbox (1 0 0) ?
  * Kills everything inside when fired, irrespective of protection.
  */
-static void
+void
 use_killbox(edict_t *self, edict_t *other, edict_t *activator)
 {
 	if (!self)
