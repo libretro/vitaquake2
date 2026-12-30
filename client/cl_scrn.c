@@ -911,15 +911,7 @@ void SCR_TouchPics (void)
 		for (j=0 ; j<11 ; j++)
 			re.RegisterPic (sb_nums[i][j]);
 	if (cl.sof)
-	{
-		for (i=0 ; i<10 ; i++)
-			re.RegisterPic (va("no_%d", i));
-		re.RegisterPic ("frame_health");
-		re.RegisterPic ("health");
-		re.RegisterPic ("armor");
-		re.RegisterPic ("frame_stealth");
-		re.RegisterPic ("frame_bottom");
-	}
+		SofHud_Load ();
 
 	if (crosshair->value)
 	{
@@ -1105,33 +1097,9 @@ void SCR_ExecuteLayoutString (char *s)
 			continue;
 		}
 
-		if (!strcmp(token, "part") || !strcmp(token, "meter") || !strcmp(token, "gauge"))
-		{	/* a part of a picture; and of that as many hundredth parts,
-			 * from its left, as a stat is, or - a meter - is over 1 */
-			char	name[MAX_QPATH];
-			int		at[4], i;
-
-			value = 100;
-			if (token[0] != 'p')
-			{
-				int		none = token[0] == 'm';
-
-				token = COM_Parse (&s);
-				value = cl.frame.playerstate.stats[atoi(token) & (MAX_STATS - 1)] - none;
-				value = (value < 0) ? 0 : (value > 100) ? 100 : value;
-			}
-			token = COM_Parse (&s);
-			Q_strlcpy (name, token, sizeof(name));
-			for (i=0 ; i<4 ; i++)
-			{
-				token = COM_Parse (&s);
-				at[i] = atoi(token);
-			}
-			SCR_AddDirtyPoint (x, y);
-			SCR_AddDirtyPoint (x+(at[2]-1)*scale, y+(at[3]-1)*scale);
-			at[2] = at[2] * value / 100;
-			if (at[2] > 0)
-				re.DrawPicPart (x, y, name, at[0], at[1], at[2], at[3], scale);
+		if (!strcmp(token, "sofhud"))
+		{	/* Soldier of Fortune's panels */
+			SofHud_Draw ();
 			continue;
 		}
 
@@ -1326,23 +1294,6 @@ void SCR_ExecuteLayoutString (char *s)
 		{
 			token = COM_Parse (&s);
 			DrawAltString (x, y, token);
-			continue;
-		}
-
-		if (!strcmp(token, "blink"))
-		{	/* what is up to the endif, now and then, while a stat is from
-			 * the one number to the other */
-			int		least, most;
-
-			token = COM_Parse (&s);
-			value = cl.frame.playerstate.stats[atoi(token) & (MAX_STATS - 1)];
-			token = COM_Parse (&s);
-			least = atoi(token);
-			token = COM_Parse (&s);
-			most = atoi(token);
-			if (value < least || value > most || cl.time % 800 > 533)
-				while (s && strcmp(token, "endif"))
-					token = COM_Parse (&s);
 			continue;
 		}
 

@@ -767,3 +767,89 @@ void SWR_FogKept (const float *at)
 	}
 	fog_kept.width = 0;
 }
+
+/* what a pixel of a quad that is smaller than its picture has of it: the
+ * middle of four places */
+static qboolean R_QuadTexel (const image_t *image, float s, float t, float ds, float dt, int *c)
+{
+	int		i, a = 0;
+
+	c[0] = c[1] = c[2] = 0;
+	for (i=0 ; i<4 ; i++)
+	{
+		int			x = (int)(s + (i & 1 ? ds : -ds)*0.25f), y = (int)(t + (i & 2 ? dt : -dt)*0.25f);
+		const byte	*from;
+
+		x = x < 0 ? 0 : x >= image->width ? image->width - 1 : x;
+		y = y < 0 ? 0 : y >= image->height ? image->height - 1 : y;
+		from = (const byte *)&image->rgb[y*image->width + x];
+		c[0] += from[0]*from[3];
+		c[1] += from[1]*from[3];
+		c[2] += from[2]*from[3];
+		a += from[3];
+	}
+	if (!a)
+		return false;
+	c[0] /= a;
+	c[1] /= a;
+	c[2] /= a;
+	c[3] = a/4;
+	return true;
+}
+
+/* Upright quads on the screen, each a part of a picture, tinted. */
+void SWR_Draw_Quads (const scenequad_t *q, int count)
+{
+	for ( ; count>0 ; count--, q++)
+	{
+		const image_t	*image = q->image;
+		int		x0 = (int)q->xyz[0][0], y0 = (int)q->xyz[0][1], x1 = (int)q->xyz[2][0], y1 = (int)q->xyz[2][1], x, y;
+		int		tint[4], left = x0 < 0 ? 0 : x0, right = x1 > vid.width ? vid.width : x1, bottom = y1 > vid.height ? vid.height : y1;
+		float	s, t, ds, dt;
+
+		if (!image || !image->rgb || x1 <= x0 || y1 <= y0)
+			continue;
+		ds = (q->part[2] - q->part[0])/(x1 - x0)*image->width;
+		dt = (q->part[3] - q->part[1])/(y1 - y0)*image->height;
+		s = q->part[0]*image->width + ds*0.5f;
+		t = q->part[1]*image->height + dt*0.5f;
+		for (x=0 ; x<4 ; x++)
+			tint[x] = q->rgba[x] + (q->rgba[x] >> 7);	/* (256: all of it) */
+		for (y=y0 < 0 ? 0 : y0 ; y<bottom ; y++)
+		{
+			pixel_t			*dest = vid.buffer + y*vid.rowbytes;
+			unsigned short	*over = sw_sky_overlay ? sw_sky_overlay + y*vid.rowbytes : NULL;
+			const byte		*spread = r_spread[y & 3];
+			float			row = t + (y - y0)*dt;
+
+			if (ds > 1 || ds < -1 || dt > 1 || dt < -1)
+			{
+				for (x=left ; x<right ; x++)
+				{
+					int		c[4];
+
+					if (R_QuadTexel (image, s + (x - x0)*ds, row, ds, dt, c))
+						R_MixPixel (&dest[x], over ? &over[x] : NULL, (c[0]*tint[0]) >> 8, (c[1]*tint[1]) >> 8,
+							(c[2]*tint[2]) >> 8, ((c[3] + (c[3] >> 7))*tint[3]) >> 8, spread[x & 3]);
+				}
+			}
+			else if (row >= 0 && row < image->height)
+			{
+				const unsigned	*from = image->rgb + (int)row*image->width;
+				int				at = (int)((s + (left - x0)*ds)*65536), step = (int)(ds*65536);
+
+				for (x=left ; x<right ; x++, at += step)
+				{
+					const byte	*c;
+
+					if ((unsigned)(at >> 16) >= (unsigned)image->width)
+						continue;
+					c = (const byte *)&from[at >> 16];
+					if (c[3])
+						R_MixPixel (&dest[x], over ? &over[x] : NULL, (c[0]*tint[0]) >> 8, (c[1]*tint[1]) >> 8,
+							(c[2]*tint[2]) >> 8, ((c[3] + (c[3] >> 7))*tint[3]) >> 8, spread[x & 3]);
+				}
+			}
+		}
+	}
+}

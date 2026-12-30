@@ -309,7 +309,6 @@ void COM_StripExtension (char *in, char *out);
 
 void	Draw_GetPicSize (int *w, int *h, char *name);
 void	Draw_Pic (int x, int y, char *name, float factor);
-void	Draw_PicPart (int x, int y, char *name, int sx, int sy, int w, int h, float factor);
 void	Draw_StretchPic (int x, int y, int w, int h, char *name);
 void	Draw_Char (int x, int y, int c, float factor);
 void	Draw_TileClear (int x, int y, int w, int h, char *name);

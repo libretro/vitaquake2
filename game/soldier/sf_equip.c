@@ -891,21 +891,22 @@ SF_FireKnife(edict_t *self, vec3_t start, vec3_t dir)
 
 typedef struct
 {
-	const char *classname, *picture;
+	const char *classname;
 	int kind; /* THROWN_..., or */
 } sf_equip_t;
 
 #define EQUIP_GOGGLES -1
 #define EQUIP_MEDKIT -2
 
+/* (in the order of the panel's pictures, client/cl_sofhud.c) */
 static const sf_equip_t sf_equip[] = {
-	{ "item_equip_flashpack", "menus/items/i_fpak", THROWN_FLASHPACK },
-	{ "item_equip_c4", "menus/items/i_c4", THROWN_C4 },
-	{ "item_equip_light_goggles", "menus/items/i_goggles", EQUIP_GOGGLES },
-	{ "item_equip_claymore", "menus/items/i_c4", THROWN_CLAYMORE },
-	{ "item_equip_medkit", "menus/items/i_medkit", EQUIP_MEDKIT },
-	{ "item_equip_grenade", "menus/items/i_grenade", THROWN_GRENADE },
-	{ NULL, NULL, 0 }
+	{ "item_equip_flashpack", THROWN_FLASHPACK },
+	{ "item_equip_c4", THROWN_C4 },
+	{ "item_equip_light_goggles", EQUIP_GOGGLES },
+	{ "item_equip_claymore", THROWN_CLAYMORE },
+	{ "item_equip_medkit", EQUIP_MEDKIT },
+	{ "item_equip_grenade", THROWN_GRENADE },
+	{ NULL, 0 }
 };
 
 static const sf_equip_t *
@@ -934,7 +935,6 @@ SF_PrecacheEquip(const gitem_t *item)
 		return;
 	}
 
-	gi.imageindex((char *)e->picture);
 
 	if (e->kind >= 0)
 	{
@@ -1069,7 +1069,7 @@ SF_DropEquip(edict_t *ent)
 	}
 }
 
-/* the status bar has a picture of it, and how many */
+/* the status bar has which it is (from 1), and how many */
 void
 SF_EquipStats(edict_t *ent)
 {
@@ -1077,7 +1077,7 @@ SF_EquipStats(edict_t *ent)
 	int now = client->pers.selected_item;
 	const sf_equip_t *e = ((now >= 0) && client->pers.inventory[now]) ? SF_Equip(&itemlist[now]) : NULL;
 
-	client->ps.stats[STAT_TIMER_ICON] = e ? gi.imageindex((char *)e->picture) : 0;
+	client->ps.stats[STAT_TIMER_ICON] = e ? (short)(e - sf_equip) + 1 : 0;
 	client->ps.stats[STAT_TIMER] = e ? client->pers.inventory[now] : 0;
 	SF_MissionStats(ent);
 }

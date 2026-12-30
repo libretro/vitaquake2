@@ -1082,13 +1082,16 @@ SF_UseWeapon(edict_t *ent, gitem_t *item)
 void
 SF_SetStats(edict_t *ent)
 {
+	static const byte lines[] = { 0, 1, 2, 7, 5, 4, 3, 8, 6, 10, 9, 11 };
 	gclient_t *client = ent->client;
 	const sf_weapon_t *weapon = g_edicts->style ? NULL : SF_Weapon(client->pers.weapon);
 	int *reserve = weapon ? SF_Reserve(client, weapon) : NULL;
 
-	client->ps.stats[STAT_AMMO_ICON] = (weapon && weapon->clip) ? gi.imageindex("frame_bottom") : 0;
-	client->ps.stats[STAT_AMMO] = (weapon && weapon->clip) ? SF_CLIP(client, weapon) : 0;
-	client->ps.stats[STAT_SELECTED_ICON] = reserve ? *reserve : 0;
+	/* (which it is: its line in strip/weapons.sp, and one more; and -1 for
+	 * what it has none of) */
+	client->ps.stats[STAT_AMMO_ICON] = weapon ? lines[weapon - sf_weapons] + 1 : 0;
+	client->ps.stats[STAT_AMMO] = (weapon && weapon->clip) ? SF_CLIP(client, weapon) : -1;
+	client->ps.stats[STAT_SELECTED_ICON] = reserve ? *reserve : -1;
 	client->ps.stats[STAT_SF_SCOPE] = (weapon && SF_ZOOMED(client) && !ent->client->ps.stats[STAT_H2_CAMERA]) ? 1 : 0;
 	client->ps.stats[STAT_SF_ALARM] = deathmatch->value ? 0 : SF_AlarmStat();
 	SF_EquipStats(ent);

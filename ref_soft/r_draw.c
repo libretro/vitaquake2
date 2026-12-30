@@ -339,30 +339,6 @@ void SWR_Draw_Pic (int x, int y, char *name, float scale)
 
 /*
 =============
-SWR_Draw_PicPart
-=============
-*/
-void SWR_Draw_PicPart (int x, int y, char *name, int sx, int sy, int w, int h, float scale)
-{
-	image_t	*pic = SWR_Draw_FindPic (name);
-	byte	*dest, *source;
-	int		u;
-
-	(void)scale;
-	if (!pic || sx < 0 || sy < 0 || sx + w > pic->width || sy + h > pic->height)
-		return;
-	if (x < 0 || y < 0 || x + w > vid.width || y + h > vid.height)
-		return;
-	source = pic->pixels[0] + sy * pic->width + sx;
-	dest = vid.buffer + y * vid.rowbytes + x;
-	for ( ; h > 0 ; h--, source += pic->width, dest += vid.rowbytes)
-		for (u=0 ; u<w ; u++)
-			if (source[u] != TRANSPARENT_COLOR)
-				dest[u] = source[u];
-}
-
-/*
-=============
 SWR_Draw_TileClear
 
 This repeats a 64*64 tile graphic to fill the screen around a sized down

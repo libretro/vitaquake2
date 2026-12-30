@@ -76,6 +76,7 @@ CLIENT = \
 	$(CORE_DIR)/client/cl_parse.c \
 	$(CORE_DIR)/client/cl_pred.c \
 	$(CORE_DIR)/client/cl_scrn.c \
+	$(CORE_DIR)/client/cl_sofhud.c \
 	$(CORE_DIR)/client/cl_tent.c \
 	$(CORE_DIR)/client/cl_state.c \
 	$(CORE_DIR)/client/cl_view.c \

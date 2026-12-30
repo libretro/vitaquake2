@@ -201,26 +201,6 @@ void Draw_Pic (int x, int y, char *pic, float factor)
 
 /*
 =============
-Draw_PicPart
-=============
-*/
-void Draw_PicPart (int x, int y, char *pic, int sx, int sy, int w, int h, float factor)
-{
-	image_t	*gl;
-	float	s, t;
-
-	gl = Draw_FindPic (pic);
-	if (!gl || sx < 0 || sy < 0 || sx + w > gl->width || sy + h > gl->height)
-		return;
-
-	s = (gl->sh - gl->sl) / gl->width;
-	t = (gl->th - gl->tl) / gl->height;
-	GL_Bind (gl->texnum);
-	DrawPic(x, y, w * factor, h * factor, gl->sl + s * sx, gl->tl + t * sy, gl->sl + s * (sx + w), gl->tl + t * (sy + h));
-}
-
-/*
-=============
 Draw_TileClear
 
 This repeats a 64*64 tile graphic to fill the screen around a sized down

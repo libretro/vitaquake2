@@ -12,50 +12,20 @@
 
 qboolean sof_active;
 
-/* (how much of health and armor there is, is how much is seen of a picture) */
-static const char *sf_bar_left =
-	"xl 7 yb -38 part frame_health 3 1 155 27 "
-	"xl 33 yb -27 gauge 1 health 2 3 124 9 "
-	"xl 23 yb -38 gauge 5 armor 57 1 141 12 "
-	"blink 1 1 24 "
-	"	xl 19 yb -29 part frame_health 181 10 7 7 "
-	"endif "
-	/* (the alarm: how far it is up, of 115, and that it is all up) */
-	"if 25 "
-	"	xl 7 yb -11 part frame_stealth 3 0 152 10 "
-	"	xl 28 yb -8 meter 25 frame_stealth 24 19 115 4 "
-	"endif "
-	"blink 25 101 101 "
-	"	xl 144 yb -8 part frame_stealth 140 19 12 5 "
-	"endif ";
-static const char *sf_bar_rest =
-	"if 2 "
-	"	xr -132 yb -66 pic 2 "
-	"	xr -110 yb -28 snum 6 "
-	"	xr -73 yb -47 num 2 3 "
-	"endif "
-	"if 27 "
-	"	xv 0 yt 52 cstring2 \"MISSION OBJECTIVES UPDATED\" "
-	"endif "
-	"if 26 "
-	"	xv 0 yv 100 cstring2 \"Mission failed\" "
-	"endif "
-	"if 28 "
-	"	xv 100 yt 36 string2 \"Countdown\" xv 180 time 28 "
-	"endif "
-	/* (what is used next, and how many) */
-	"if 9 "
-	"	xr -205 yb -68 pic 9 "
-	"	xr -170 yb -28 snum 10 "
-	"endif ";
-
+/* (the panels are the client's, client/cl_sofhud.c) */
 const char *
 SF_StatusBar(void)
 {
-	static char bar[1024];
-
-	Com_sprintf(bar, sizeof(bar), "%s%s", sf_bar_left, sf_bar_rest);
-	return bar;
+	return "sofhud "
+		"if 27 "
+		"	xv 0 yt 52 cstring2 \"MISSION OBJECTIVES UPDATED\" "
+		"endif "
+		"if 26 "
+		"	xv 0 yv 100 cstring2 \"Mission failed\" "
+		"endif "
+		"if 28 "
+		"	xv 100 yt 36 string2 \"Countdown\" xv 180 time 28 "
+		"endif ";
 }
 
 void

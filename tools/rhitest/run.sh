@@ -594,7 +594,8 @@ linux() {
    }
    check "core on OpenGL: the player's own shadow" self_gl host_gl 1 "$WORK/self_gl.rgba"
    check "core on OpenGL: ...and none" self_gl host_gl 0 "$WORK/noself_gl.rgba"
-   check "core on OpenGL: Soldier of Fortune's health, all of it" colour "$WORK/noself_gl.rgba" 960 544 255 0 135 2800 3300
+   check "core on OpenGL: Soldier of Fortune's health, all of it" colour "$WORK/noself_gl.rgba" 960 544 255 0 135 3000 3060
+   check "core on OpenGL: ...the trays are up, with what he has" colour "$WORK/noself_gl.rgba" 960 544 255 135 0 43000 44000
    check "core on OpenGL: ...and no armor" colour "$WORK/noself_gl.rgba" 960 544 0 255 135 0 0
    check "core on OpenGL: ...is on the floor behind him" darker "$WORK/self_gl.rgba" "$WORK/noself_gl.rgba" 100000 140000
    check "core on Vulkan: the player's own shadow" self_gl host_vulkan 1 "$WORK/self_vk.rgba" plain
@@ -983,6 +984,9 @@ linux() {
    rm -f "$WORK/sofself/base/autoexec.cfg"
    check "core in software: something thin stands there" sof_seen sofself 1:7:1 150
    check "core in software: ...and is seen through" colour "$WORK/seen.rgba" 960 544 0 101 0 0 1000 500 440 240 80
+   check "core in software: his health and the trays, as on OpenGL" colour "$WORK/seen.rgba" 960 544 255 0 136 3000 3060
+   check "core in software: ...which are up" colour "$WORK/seen.rgba" 960 544 255 136 0 43000 47000
+   check "core in software: ...and shut after a while" sof_seen sofself 1:7:1 300 4 105 198 2400 4500 255 136 0 0 3000
    printf '+lookdown\n' > "$WORK/sofself/base/autoexec.cfg"
    check "core in software: the player's own shadow" sof_seen sofself 1:7:1 150
    cp "$WORK/seen.rgba" "$WORK/self.rgba"
@@ -1174,11 +1178,11 @@ open(base + 'Default.cfg', 'wb').write(text + b'\nalias demo_loop \"map bumper.s
 import sys
 def bar(name):
     data = open(name, 'rb').read()
-    row = data[(544 - 25) * 960 * 4:][:170 * 4]
+    row = data[(500 * 960 + 380) * 4:][:230 * 4]
     return sum(row[i] > 150 and row[i + 1] < 40 and row[i + 2] < 40 for i in range(0, len(row), 4))
 hurt, well = bar(sys.argv[1]), bar(sys.argv[2])
 print(hurt, well)
-sys.exit(not (well > 110 and hurt < well - 10))" "$WORK/alarm.rgba" "$WORK/calm.rgba"
+sys.exit(not (well > 190 and hurt < well - 10))" "$WORK/alarm.rgba" "$WORK/calm.rgba"
    }
    check "core in software: ...what he shoots has somebody come from behind" sof_alarmed
    check "core in software: ...damaged lists of a level's places" damaged "$WORK/host_soft" maps/box.nvb 40 sofalarm base

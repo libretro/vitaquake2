@@ -172,6 +172,9 @@ typedef struct
 
 	clientinfo_t	clientinfo[MAX_CLIENTS];
 	clientinfo_t	baseclientinfo;
+
+	/* what the panels had last (and one more), when that came */
+	struct sofhud_tray_s { int seen, since; float from; } sof_tray[2];
 } client_state_t;
 
 extern	client_state_t	cl;
@@ -606,6 +609,10 @@ qboolean M_IsUp (void (*draw) (void));
 void SofMenu_Init (void);
 void SofMenu_Forget (void);
 void SofMenu_NewLevel (void);
+
+/* cl_sofhud.c */
+void SofHud_Load (void);
+void SofHud_Draw (void);
 qboolean SofMenu_There (void);
 qboolean SofMenu_Up (void);
 void SofMenu_Open (const char *name);

@@ -28,15 +28,13 @@ extern int scr_height;
 extern float scr_aspect;
 extern float libretro_hud_scale;
 
-float SCR_GetMenuScale(void)
+float SCR_GetHudScale(void)
 {
-	float aspect_correction;
+	float	aspect_correction;
 
-	/* When using the hardware renderer,
-	 * start increasing the scale once screen
-	 * height exceeds 240 (i.e. assume baseline
-	 * resolution of 320x240) */
-	if (is_soft_render || (scr_height <= 240))
+	/* start increasing the scale once screen height exceeds 240 (i.e.
+	 * assume baseline resolution of 320x240) */
+	if (scr_height <= 240)
 		return 1.0f;
 
 	/* If screen aspect ratio is less than 4/3,
@@ -47,6 +45,11 @@ float SCR_GetMenuScale(void)
 
 	return (((((float)scr_height / 240.0f) - 1.0f) * libretro_hud_scale) + 1.0f) *
 			aspect_correction;
+}
+
+float SCR_GetMenuScale(void)
+{
+	return is_soft_render ? 1.0f : SCR_GetHudScale ();
 }
 
 static void	 Action_DoEnter( menuaction_s *a );

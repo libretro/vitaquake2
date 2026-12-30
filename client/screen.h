@@ -61,3 +61,4 @@ void SCR_StopCinematic (void);
 void SCR_FinishCinematic (void);
 
 float SCR_GetMenuScale(void);
+float SCR_GetHudScale(void);	/* (in software too: for what can be drawn at any size) */

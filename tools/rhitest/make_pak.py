@@ -1718,6 +1718,9 @@ def main():
                 files[man + 'john_poff.gsq'] = b'#everyone_poff\r\n'
                 # (how he is: the health's picture, and the armor's)
                 files['pics/interface2/health.m32'] = m32('health', 128, 16, bytes((250, 0, 120, 255)) * 2048)
+                # (a tray's lid when it is up, and when it is shut)
+                files['pics/interface2/frame_top.m32'] = m32('frame_top', 128, 64, bytes((250, 120, 0, 255)) * 8192)
+                files['pics/interface2/frame_top2.m32'] = m32('frame_top2', 128, 32, bytes((0, 120, 250, 255)) * 4096)
                 files['pics/interface2/armor.m32'] = m32('armor', 256, 32, bytes((0, 250, 120, 255)) * 8192)
                 # (...and something so thin that it is hardly there)
                 files['ghoul/objects/generic/chair_office/base.ghb'] = ghb('OFFICE', 30.0, [('DUMMY02', (0.0, 0.0, 20.0))], opacity=0.1)

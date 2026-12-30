@@ -506,12 +506,12 @@ R_DrawParticles
 */
 /* The quads of the scene, as many at a time as have one picture and are
  * drawn alike. */
-static void R_DrawQuads (void)
+static void R_DrawQuadList (const scenequad_t *q, const scenequad_t *end)
 {
 	/* (as many as GL_DrawPolygon has indexes for) */
 	enum { AT_ONCE = 4095/6 };
 	static const byte	corner[6] = { 0, 1, 2, 0, 2, 3 }, s[4] = { 0, 0, 1, 1 }, t[4] = { 0, 1, 1, 0 };
-	const scenequad_t	*q = r_newrefdef.quads, *end = q + r_newrefdef.num_quads, *first;
+	const scenequad_t	*first;
 
 	if (q == end)
 		return;
@@ -579,6 +579,20 @@ static void R_DrawQuads (void)
 	qglColor4f (1, 1, 1, 1);
 	qglDepthMask (GL_TRUE);
 	GL_TexEnv (GL_REPLACE);
+}
+
+static void R_DrawQuads (void)
+{
+	R_DrawQuadList (r_newrefdef.quads, r_newrefdef.quads + r_newrefdef.num_quads);
+}
+
+/* (and as R_SetGL2D has it again) */
+static void Draw_Quads (const scenequad_t *quads, int count)
+{
+	R_DrawQuadList (quads, quads + count);
+	qglDisable (GL_DEPTH_TEST);
+	qglDisable (GL_CULL_FACE);
+	qglEnable (GL_ALPHA_TEST);
 }
 
 void R_DrawParticles (void)
@@ -1447,7 +1461,7 @@ refexport_t GetRefAPI (refimport_t rimp )
 
 	re.DrawGetPicSize = Draw_GetPicSize;
 	re.DrawPic = Draw_Pic;
-	re.DrawPicPart = Draw_PicPart;
+	re.DrawQuads = Draw_Quads;
 	re.DrawStretchPic = Draw_StretchPic;
 	re.DrawChar = Draw_Char;
 	re.DrawTileClear = Draw_TileClear;

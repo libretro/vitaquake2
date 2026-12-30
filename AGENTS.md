@@ -775,6 +775,11 @@ any one of them, whose first may have a name that nothing says. The player is
 taller (`pm_sof` in `qcommon/pmove.c`: 40, and 14 crouching, with the eye at
 35), which is above what a byte of the player's state has: `SF_EYE_BIAS`.
 
+The panels at the bottom are the client's (`client/cl_sofhud.c`), drawn when the
+status bar says `sofhud`, from the player's stats; which weapon and item it is
+are numbers there, not pictures. They are quads (`re.DrawQuads`), which every
+renderer draws at any size, tinted, and in their own colors.
+
 Its levels are run by scripts (`ds/*.os`, `sf_script.c`), which are looked
 at once a frame after everything has moved. All that a script is in the
 middle of is in `sf_play`, which has no pointer in it and is saved as it is;
