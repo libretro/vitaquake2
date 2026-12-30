@@ -15,10 +15,17 @@
  *  list N     what is shown in the next 200 frames, N of them run ahead: with
  *             a film or a menu up that is what is shown with none.
  *  rewind N   a state each frame for N frames, and back through all of them.
+ *  film N     a state is saved in a film, which is seen to its end, and N
+ *             frames after that the state is loaded: the film is shown again
+ *             from there, picture by picture, to its end. Then from halfway
+ *             there, while it is on. RHITEST_KEEP=FILE: the state, and how
+ *             many pictures that were
+ *  filmed FILE  ...loaded, in another run: there are as many.
  *  save FILE  the state is written to FILE, and what is shown after it into
  *             RHITEST_PICTURE; load FILE: it is loaded from FILE instead, 60
  *             frames are played and the last picture is put into
- *             RHITEST_PICTURE.
+ *             RHITEST_PICTURE. RHITEST_SHOWN: 200 frames, listed as "list" has
+ *             them.
  *  damage     states that are cut short, changed or nonsense are refused, or
  *             loaded; the game goes on.
  *
@@ -469,6 +476,87 @@ static int test_damage(char *data, size_t size)
    return !light;
 }
 
+/* The pictures of a film, each once, until there are none that a film of
+ * make_pak.py's has: sixteen, over and over */
+static int film_pictures(unsigned *list, int most, int frames)
+{
+   int i, k, n = 0;
+   for (i = 0; i < frames && n < most; i++)
+   {
+      frame();
+      if (n && list[n - 1] == now.video)
+         continue;
+      if (n >= 24)
+      {
+         for (k = 1; k <= 20 && list[n - k] != now.video; k++) { }
+         if (k > 20)
+            break;
+      }
+      list[n++] = now.video;
+   }
+   return n;
+}
+
+static int test_film(int after, char *data, size_t size)
+{
+   static unsigned first[200], again[200];
+   int i, k, a, b;
+   if (!c_save(data, size))
+      return fail("no state is saved", 0);
+   a = film_pictures(first, 200, 1000);
+   if (a < 30 || a == 200)
+      return fail("that is no film", a);
+   for (k = 0; k < 2; k++)
+   {
+      for (i = 0; i < (k ? 60 : after); i++)
+         frame();
+      if (!c_load(data, size))
+         return fail("the state is not loaded", k);
+      /* (what was shown stays until the film is read again) */
+      i = now.video;
+      do
+         frame();
+      while (now.video == (unsigned)i);
+      b = film_pictures(again, 200, k ? 40 : 1000);
+      /* (the picture it starts with was looked at) */
+      for (i = 0; i < b && first[i + (first[0] != again[0])] == again[i]; i++) { }
+      if (i < b || (!k && b != a - (first[0] != again[0])))
+         return fail("the film is another", k * 1000 + i);
+      if (!k && !c_load(data, size))
+         return fail("the state is not loaded again", 0);
+   }
+   printf("core: %d pictures of the film, and again\n", a);
+   if (getenv("RHITEST_KEEP"))
+   {
+      FILE *f = fopen(getenv("RHITEST_KEEP"), "wb");
+      a -= first[0] != again[0];
+      k = fwrite(data, 1, size, f) != size || fwrite(&a, sizeof(a), 1, f) != 1;
+      fclose(f);
+      return k;
+   }
+   return 0;
+}
+
+static int test_filmed(const char *name, char *data, size_t size)
+{
+   static unsigned list[200];
+   FILE *f = fopen(name, "rb");
+   int n, i, was;
+   if (!f || fread(data, 1, size, f) != size || fread(&n, sizeof(n), 1, f) != 1)
+      return fail("there is no state", 0);
+   fclose(f);
+   if (!c_load(data, size))
+      return fail("the state is not loaded", 0);
+   was = now.video;
+   do
+      frame();
+   while (now.video == (unsigned)was);
+   i = film_pictures(list, 200, 1000);
+   printf("core: %d pictures of the film, of %d\n", i, n);
+   /* (the first may be the one that was up) */
+   return i != n && i != n - 1;
+}
+
 int main(int argc, char **argv)
 {
    static const char *const setters[] = {
@@ -532,6 +620,10 @@ int main(int argc, char **argv)
       ret = test_rewind(n, size);
    else if (!strcmp(argv[4], "damage"))
       ret = test_damage(data, size);
+   else if (!strcmp(argv[4], "film"))
+      ret = test_film(n, data, size);
+   else if (!strcmp(argv[4], "filmed") && argc > 5)
+      ret = test_filmed(argv[5], data, size);
    else if (!strcmp(argv[4], "save") && argc > 5)
    {
       FILE *f = fopen(argv[5], "wb");
@@ -553,12 +645,14 @@ int main(int argc, char **argv)
       fclose(f);
       if (ret)
          fail("the state is not loaded", 0);
-      n = 60;
+      n = getenv("RHITEST_SHOWN") ? 200 : 60;
       while (n--)
       {
          if (!n && getenv("RHITEST_PICTURE"))
             picture = fopen(getenv("RHITEST_PICTURE"), "wb");
          frame();
+         if (getenv("RHITEST_SHOWN"))
+            printf("shown %d: %08x\n", 199 - n, now.video);
       }
       if (picture)
          fclose(picture);

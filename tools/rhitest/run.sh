@@ -452,6 +452,16 @@ session_damaged() { # one of a session with a byte changed is taken by nobody
       session play linkhost/baseq2 linkjoin/baseq2 RHITEST_LOAD=100:"$WORK/session.state" RHITEST_LOAD_BAD=$n || return 1
    done
 }
+session_film() { # both are in a film on the way to a level (buttons would end it)
+   rm -f "$WORK/session.state"
+   env RHITEST_SAVE=140:"$WORK/session.state" "$WORK/host_link" "$WORK/link_a.so" "$WORK/link_b.so" "$WORK/linkfilm/baseq2/pak0.pak" "$WORK/linkjoin/baseq2/pak0.pak" play
+   [ -s "$WORK/session.state" ] || return 1
+   for how in RHITEST_AHEAD=0 RHITEST_AHEAD=2; do
+      # (the joiner's menu was over his: the pictures are no measure)
+      env RHITEST_LOAD_ALIKE=0 RHITEST_LOAD=5:"$WORK/session.state" $how "$WORK/host_link" "$WORK/link_a.so" "$WORK/link_b.so" \
+         "$WORK/linkidle/baseq2/pak0.pak" "$WORK/linkidle/baseq2/pak0.pak" play || return 1
+   done
+}
 session_three() {
    rm -f "$WORK/session.state"
    third="$WORK/link_c.so $WORK/linkjoin2/baseq2/pak0.pak"
@@ -481,6 +491,18 @@ film_ahead() { # film_ahead: a film's pictures and sound are the same with frame
    [ -s "$WORK/list.0.u" ] && cmp "$WORK/list.0.u" "$WORK/list.1.u"
 }
 
+film_smacker() { # one of Heretic II's, whose frames are what changes: each is another picture, and the same as without the state
+   mkdir -p "$WORK/smk" && MAKE_PAK_QUIET=1 python3 $T/make_pak.py "$WORK/smk" h2base && mkdir -p "$WORK/smk/base/video" || return 1
+   cc -O1 -I. tools/codectest/smktest.c client/smacker.c -o "$WORK/smktest" -lm && "$WORK/smktest" "$WORK/smk/base/video/Intro.smk" 60 || return 1
+   echo 'alias d1 "map intro.smk+box"' > "$WORK/smk/base/autoexec.cfg"
+   pak="$WORK/smk/base/Htic2-0.pak"
+   in_film "$WORK/host_state" "$CORE" "$pak" 120 list 0 > "$WORK/smk.1" && in_film "$WORK/host_state" "$CORE" "$pak" 120 save "$WORK/smk.state" \
+      && in_film RHITEST_SHOWN=1 "$WORK/host_state" "$CORE" "$pak" 300 load "$WORK/smk.state" > "$WORK/smk.2" || return 1
+   for n in 1 2; do awk '$1 == "shown" && $3 != last { print last = $3 }' "$WORK/smk.$n" > "$WORK/smk.$n.u"; done
+   # (the first is the one that is up, the last ones are the level's)
+   sed -n '2,25p' "$WORK/smk.1.u" > "$WORK/smk.want"
+   grep -A 23 -x -F "$(head -1 "$WORK/smk.want")" "$WORK/smk.2.u" | cmp - "$WORK/smk.want"
+}
 state_dead() {
    dead() { env RHITEST_VERBOSE=1 "$@" 2>&1; }
    rm -rf "$WORK/dead.a" "$WORK/dead.b"; mkdir -p "$WORK/dead.a" "$WORK/dead.b"
@@ -559,6 +581,15 @@ states() { # the frontend's save states (qcommon/savestate.c)
    python3 $T/make_pak.py "$WORK/beaten" beaten || fails=$((fails + 1))
    check "states: ...of a dead player, who is still dead, and can load a game" state_dead
    check "states: ...a dead player's frames are run ahead" env RHITEST_IDLE=1 RHITEST_SAVES="$WORK/state.dir" "$WORK/host_state" "$CORE" "$WORK/beaten/baseq2/pak0.pak" 1000 ahead 2
+   # (a film is played again from where it was)
+   in_film() { env RHITEST_IDLE=1 RHITEST_SAVES="$WORK/state.dir" "$@"; }
+   film_kept() { # film_kept FRAMES
+      in_film RHITEST_KEEP="$WORK/film.state" "$WORK/host_state" "$CORE" "$WORK/cin/baseq2/pak0.pak" $1 film 100 || return 1
+      for n in 1 12 200 500; do in_film "$WORK/host_state" "$CORE" "$WORK/cin/baseq2/pak0.pak" $n filmed "$WORK/film.state" || return 1; done
+   }
+   check "states: a film goes on where it was: while it is on, when it is over, in another run" film_kept 60
+   check "states: ...near its end" film_kept 150
+   check "states: ...Heretic II's" film_smacker
    check "states: damaged ones do no harm" on 300 damage
 }
 
@@ -1698,7 +1729,7 @@ sys.exit(not (well > 190 and hurt < well - 10))" "$WORK/alarm.rgba" "$WORK/calm.
    linked "...gone back to a state, and played again" linkflags/ctf linkflagged/ctf play RHITEST_AGAIN=30
    # (one that is loaded where its level is not up: the host's console brings
    # it up again, the others join it again, and everybody is where he was)
-   for m in linkleaves linkaway; do python3 $T/make_pak.py "$WORK/$m" $m || fails=$((fails + 1)); done
+   for m in linkleaves linkaway linkfilm; do python3 $T/make_pak.py "$WORK/$m" $m || fails=$((fails + 1)); done
    for game in rogue zaero ctf; do
       for m in linkhost linkjoin linkidle; do mkdir -p "$WORK/$m/$game" && cp "$WORK/$m/baseq2/pak0.pak" "$WORK/$m/$game/" || fails=$((fails + 1)); done
    done
@@ -1708,6 +1739,7 @@ sys.exit(not (well > 190 and hurt < well - 10))" "$WORK/alarm.rgba" "$WORK/calm.
    check "link: ...of a deathmatch of Zaero's" session_kept zaero linkhost linkjoin 130
    check "link: ...of Capture the Flag" session_kept ctf linkflags linkflagged 130
    check "link: ...of three" session_three
+   check "link: ...of a film between two levels" session_film
    check "link: a state is loaded on another level" session_back linkcoop linkjoin 170 400 coop
    check "link: ...with the joiner gone from the game" session_back linkhost linkleaves 120 220 garbage RHITEST_LEAVE=140
    check "link: ...and the host on another level" session_back linkcoop linkleaves 120 400 coop RHITEST_LEAVE=140

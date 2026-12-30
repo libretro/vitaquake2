@@ -1376,7 +1376,7 @@ def main():
                                                          100 + index, 8 if index % 2 else 16)
     if mode == 'cin':
         files['video/rhitest.cin'] = cin(5)
-    elif mode == 'attract':
+    elif mode in ('attract', 'linkfilm', 'linkjoin', 'linkidle'):
         files['video/rhitest.cin'] = cin(8)
     elif mode in ('cincut', 'cinheader'):
         files['video/rhitest.cin'] = cin_bad(mode[3:])
@@ -1411,6 +1411,8 @@ def main():
              # (a cooperative game hosted across the link, and taken to
              # the unit's other level with the joiner in it)
              'linkcoop': b'l1c;map box;l2;w10;gamemap box2;l3',
+             # (...with a film on the way there)
+             'linkfilm': b'l1c;map box;w100;w10;w10;gamemap rhitest.cin+box2',
              # (...and saved and loaded with the joiner in it)
              'linkcoopsave': b'l1c;map box;l2;w10;save coop1;w10;w10;load coop1;l3',
              # (...and one that joins the same game a little after)
