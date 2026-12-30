@@ -23,14 +23,20 @@ typedef struct
 {
 	vec3_t at;
 	short link[PLACE_LINKS];
-	byte links, not_here, seen, asked;
+	byte links, not_here;
 } sf_place_at_t;
 
 /* (of the level that is played, read as it begins; the first of them is
  * none) */
 static sf_place_at_t sf_at[PLACES];
 static int sf_ats;
-static short sf_stack[PLACES];
+/* (which the player has seen) */
+static byte sf_seen[PLACES];
+/* (while a way is looked for) */
+static byte sf_asked[PLACES];
+static short sf_stack[PLACES], sf_from[PLACES];
+/* (there are some who may come) */
+static qboolean sf_some_come;
 static char sf_come[3][32];
 static qboolean sf_rate_known;
 
@@ -67,6 +73,7 @@ SF_ReadPlaces(const char *map)
 	int size, all, i, n, k, to;
 
 	sf_ats = 0;
+	memset(sf_seen, 0, sizeof(sf_seen));
 	Com_sprintf(name, sizeof(name), "maps/%s.nvb", map);
 	size = FS_LoadFile(name, (void **)&file);
 
@@ -147,7 +154,7 @@ SF_ReadPlaces(const char *map)
 
 /* where the player is among them: the nearest that nothing is before */
 static int
-SF_PlaceOf(edict_t *who)
+SF_PlaceAt(const vec3_t at, edict_t *who)
 {
 	int best[3] = { 0, 0, 0 }, i, k, n;
 	float dist[3] = { 1e9f, 1e9f, 1e9f }, d;
@@ -155,7 +162,7 @@ SF_PlaceOf(edict_t *who)
 
 	for (i = 1; i < sf_ats; i++)
 	{
-		VectorSubtract(sf_at[i].at, who->s.origin, v);
+		VectorSubtract(sf_at[i].at, at, v);
 		/* (up and down is further) */
 		d = v[0] * v[0] + v[1] * v[1] + 4 * v[2] * v[2];
 
@@ -178,7 +185,7 @@ SF_PlaceOf(edict_t *who)
 
 	for (k = 0; k < 3; k++)
 	{
-		if (best[k] && (gi.trace(who->s.origin, NULL, NULL, sf_at[best[k]].at, who, MASK_SOLID).fraction == 1.0f))
+		if (best[k] && (gi.trace((float *)at, NULL, NULL, sf_at[best[k]].at, who, MASK_SOLID).fraction == 1.0f))
 		{
 			return best[k];
 		}
@@ -194,8 +201,89 @@ SF_AskAgain(void)
 
 	for (i = 0; i < sf_ats; i++)
 	{
-		sf_at[i].asked = 0;
+		sf_asked[i] = 0;
 	}
+}
+
+/* Where somebody goes next who wants to be there: the first place on the
+ * shortest way that he is not at. */
+qboolean
+SF_NextPlace(edict_t *who, vec3_t to, vec3_t next)
+{
+	int from, goal, first = 0, last = 0, n, is;
+	float best = 1e9f, d;
+	vec3_t v;
+
+	if (!sf_ats)
+	{
+		return false;
+	}
+
+	from = SF_PlaceAt(who->s.origin, who);
+	goal = SF_PlaceAt(to, who);
+
+	if (!from || !goal)
+	{
+		return false;
+	}
+
+	SF_AskAgain();
+	sf_stack[last++] = (short)from;
+	sf_from[from] = 0;
+	sf_asked[from] = 1;
+
+	while ((first < last) && !sf_asked[goal])
+	{
+		const sf_place_at_t *a = &sf_at[is = sf_stack[first++]];
+
+		for (n = 0; n < a->links; n++)
+		{
+			if (!sf_asked[a->link[n]])
+			{
+				sf_asked[a->link[n]] = 1;
+				sf_from[a->link[n]] = (short)is;
+				sf_stack[last++] = a->link[n];
+			}
+		}
+	}
+
+	/* (the places of some rooms lead nowhere: as near as he gets) */
+	if (!sf_asked[goal])
+	{
+		for (n = 0, goal = from; n < last; n++)
+		{
+			VectorSubtract(sf_at[sf_stack[n]].at, to, v);
+			d = VectorLength(v);
+
+			if (d < best)
+			{
+				best = d;
+				goal = sf_stack[n];
+			}
+		}
+
+		VectorSubtract(who->s.origin, to, v);
+
+		if (VectorLength(v) < best + 32)
+		{
+			return false;
+		}
+	}
+
+	for (n = is = goal; is; is = sf_from[is])
+	{
+		VectorSubtract(sf_at[is].at, who->s.origin, v);
+
+		if (v[0] * v[0] + v[1] * v[1] < 32 * 32)
+		{
+			break;
+		}
+
+		n = is;
+	}
+
+	VectorCopy(sf_at[n].at, next);
+	return true;
 }
 
 /* those he has seen, one after another from where he is */
@@ -206,22 +294,23 @@ SF_SeePlaces(edict_t *who, int from)
 
 	SF_AskAgain();
 	sf_stack[top_of++] = (short)from;
-	sf_at[from].asked = 1;
+	sf_asked[from] = 1;
 
 	while (top_of)
 	{
-		sf_place_at_t *a = &sf_at[sf_stack[--top_of]];
+		int is = sf_stack[--top_of];
+		const sf_place_at_t *a = &sf_at[is];
 
-		if (!a->seen && gi.inPVS(a->at, who->s.origin))
+		if (!sf_seen[is] && gi.inPVS((float *)a->at, who->s.origin))
 		{
-			a->seen = 1;
+			sf_seen[is] = 1;
 		}
 
-		for (n = 0; a->seen && (n < a->links); n++)
+		for (n = 0; sf_seen[is] && (n < a->links); n++)
 		{
-			if (!sf_at[a->link[n]].asked)
+			if (!sf_asked[a->link[n]])
 			{
-				sf_at[a->link[n]].asked = 1;
+				sf_asked[a->link[n]] = 1;
 				sf_stack[top_of++] = a->link[n];
 			}
 		}
@@ -264,14 +353,14 @@ SF_HiddenPlace(edict_t *who, int from, qboolean anywhere)
 	AngleVectors(who->client->v_angle, forward, NULL, NULL);
 	SF_AskAgain();
 	sf_stack[top_of++] = (short)from;
-	sf_at[from].asked = 1;
+	sf_asked[from] = 1;
 
 	while (top_of)
 	{
 		int is = sf_stack[--top_of];
 		sf_place_at_t *a = &sf_at[is];
 
-		if (!a->not_here && (!a->seen || anywhere))
+		if (!a->not_here && (!sf_seen[is] || anywhere))
 		{
 			VectorSubtract(a->at, who->s.origin, v);
 			d = VectorNormalize(v);
@@ -289,9 +378,9 @@ SF_HiddenPlace(edict_t *who, int from, qboolean anywhere)
 		{
 			int to = a->link[(first + n) % a->links];
 
-			if (!sf_at[to].asked)
+			if (!sf_asked[to])
 			{
-				sf_at[to].asked = 1;
+				sf_asked[to] = 1;
 				sf_stack[top_of++] = (short)to;
 			}
 		}
@@ -323,6 +412,7 @@ SF_AlarmLevel(char **come)
 	int i;
 
 	sf_ats = 0;
+	sf_some_come = false;
 	sf_rate_known = false;
 	gi.cvar("ai_spawnfrequency", "1", 0);
 	gi.cvar_forceset("ai_spawnfrequency", "1");
@@ -340,7 +430,14 @@ SF_AlarmReady(void)
 	char *names[3];
 	int i, n = 0;
 
-	if (deathmatch->value || (sf_spawning[SF_Row()].gain <= 0.01f))
+	if (deathmatch->value)
+	{
+		return;
+	}
+
+	SF_ReadPlaces(level.mapname);
+
+	if (sf_spawning[SF_Row()].gain <= 0.01f)
 	{
 		return;
 	}
@@ -358,10 +455,9 @@ SF_AlarmReady(void)
 		return;
 	}
 
-	SF_ReadPlaces(level.mapname);
-
 	if (sf_ats)
 	{
+		sf_some_come = true;
 		SF_LoadPeople(names, n);
 		gi.soundindex("misc/padd/max.wav");
 		gi.soundindex("misc/padd/warning.wav");
@@ -434,7 +530,7 @@ SF_OneComes(edict_t *player)
 		return;
 	}
 
-	from = SF_PlaceOf(player);
+	from = SF_PlaceAt(player->s.origin, player);
 	place = from ? SF_HiddenPlace(player, from, row > 3) : 0;
 
 	if (!place)
@@ -506,9 +602,9 @@ SF_AlarmFrame(void)
 		return;
 	}
 
-	if (!(level.framenum & 3) && sf_ats)
+	if (!(level.framenum & 3) && sf_some_come)
 	{
-		from = SF_PlaceOf(player);
+		from = SF_PlaceAt(player->s.origin, player);
 
 		if (from)
 		{
@@ -580,4 +676,5 @@ void
 SF_VisitAlarm(void (*visit)(void *, void *, int), void *ctx)
 {
 	visit(ctx, &sf_rate_known, (int)sizeof(sf_rate_known));
+	visit(ctx, sf_seen, (int)sizeof(sf_seen));
 }

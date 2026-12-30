@@ -821,6 +821,9 @@ What its people notice is in `SF_Look` (`sf_people.c`): nobody anything before
 the player has been within 800 units of him (`SF_Awake`), a noise only as far as
 it is loud (`SF_Heard`: a shot, an impact, a death, a call for help), and the
 head of who leans later the darker it is there. `PlayerNoise` is not theirs.
+Whom he is after he knows about only while he sees or hears him (`SF_Remembers`):
+then he goes to where that was (`SF_Hunt`, by the places in `maps/*.nvb`:
+`SF_NextPlace`), waits, looks about after 45 seconds and forgets after 90.
 
 Its levels are run by scripts (`ds/*.os`, `sf_script.c`), which are looked
 at once a frame after everything has moved. All that a script is in the

@@ -26,6 +26,9 @@ ghoul_clock    which of the kept figures was used last
 ghoul_slots
 kept           (the same of people)
 next_kept
+sf_asked       a way that is looked for, from place to place
+sf_stack
+sf_from
 #
 # where the software renderer is in what it draws
 blockdivmask

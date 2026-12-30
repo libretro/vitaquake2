@@ -363,6 +363,9 @@ enum
 #define P_HEARS(ent) ((ent)->mynoise)		/* who was heard, till he looks for him */
 #define P_SPOTTED(ent) ((ent)->last_sound_time)	/* when he made out whoever leans around a corner */
 #define P_ALERTRADIUS(ent) ((ent)->random)	/* who is as near is noticed behind his back */
+#define P_KNEW(ent) ((ent)->monsterinfo.idle_time)	/* when he last knew where his enemy was: at last_sighting */
+#define P_WAY(ent) ((ent)->monsterinfo.saved_goal)	/* where he goes to get there; or what he runs from */
+#define P_WAS(ent) ((ent)->move_origin)		/* (where he was as he chose that) */
 #define P_LEG(ent) ((ent)->volume)			/* 0: on his way to a corner; else what he does there */
 #define P_SITS(ent) ((ent)->count)			/* (a dog: it does) */
 #define P_SPOKE(ent) ((ent)->fly_sound_debounce_time)
@@ -1001,6 +1004,90 @@ SF_LetGo(edict_t *self)
 	}
 }
 
+/* (he knows where his enemy is, or where he was that long ago) */
+void
+SF_Knows(edict_t *self, float ago)
+{
+	if (SF_Person(self) && self->enemy)
+	{
+		P_KNEW(self) = level.time - ago;
+		VectorCopy(self->enemy->s.origin, self->monsterinfo.last_sighting);
+	}
+}
+
+/* is he where he last knew him to be */
+static qboolean
+SF_IsWhereHeWas(const edict_t *self)
+{
+	vec3_t v;
+
+	VectorSubtract(self->monsterinfo.last_sighting, self->s.origin, v);
+	return (v[0] * v[0] + v[1] * v[1] < 50 * 50) && (fabs(v[2]) < 80);
+}
+
+/* He waits where he is; and when it is long since he knew of anybody, he
+ * looks about there. */
+static void
+SF_Await(edict_t *self)
+{
+	if (level.time > P_KNEW(self) + 45)
+	{
+		self->ideal_yaw = anglemod(self->s.angles[YAW] + 60 + randk() % 240);
+	}
+
+	SF_Do(self, DO_AIM, moves_aim[SF_Arm(self)->kind], 1.5f + random() * 1.5f);
+}
+
+/* Whom he was after is out of his sight: he goes to where that was, by the
+ * places of the level, and not to where he is by now. */
+static void
+SF_Hunt(edict_t *self, float dist)
+{
+	vec3_t v;
+	trace_t tr;
+
+	if (SF_IsWhereHeWas(self))
+	{
+		P_STUCK(self) = 0;
+		SF_Await(self);
+		return;
+	}
+
+	VectorSubtract(P_WAY(self), self->s.origin, v);
+
+	if ((level.time >= P_UNTIL(self)) || (v[0] * v[0] + v[1] * v[1] < 24 * 24))
+	{
+		if (level.time >= P_UNTIL(self))
+		{
+			VectorSubtract(P_WAS(self), self->s.origin, v);
+			P_STUCK(self) = (DotProduct(v, v) < 16 * 16) ? P_STUCK(self) + 1 : 0;
+			VectorCopy(self->s.origin, P_WAS(self));
+			P_UNTIL(self) = level.time + 0.5f;
+
+			/* (there is no way) */
+			if (P_STUCK(self) > 6)
+			{
+				P_STUCK(self) = 0;
+				SF_Await(self);
+				return;
+			}
+		}
+
+		VectorCopy(self->monsterinfo.last_sighting, P_WAY(self));
+		tr = gi.trace(self->s.origin, self->mins, self->maxs, P_WAY(self), self, MASK_MONSTERSOLID);
+
+		if ((tr.fraction < 1) && (tr.ent != self->enemy))
+		{
+			SF_NextPlace(self, self->monsterinfo.last_sighting, P_WAY(self));
+		}
+
+		VectorSubtract(P_WAY(self), self->s.origin, v);
+		self->ideal_yaw = vectoyaw(v);
+	}
+
+	ai_go(self, P_WAY(self), dist);
+}
+
 /* what is next when something is done */
 static void
 SF_Decide(edict_t *self)
@@ -1049,9 +1136,9 @@ SF_Decide(edict_t *self)
 
 	if (!visible(self, self->enemy) || !SF_ClearShot(self))
 	{
-		if (self->monsterinfo.aiflags & AI_STAND_GROUND)
+		if ((self->monsterinfo.aiflags & AI_STAND_GROUND) || (SF_IsWhereHeWas(self) && !visible(self, self->enemy)))
 		{
-			SF_Do(self, DO_AIM, moves_aim[arm->kind], 1);
+			SF_Await(self);
 		}
 		else
 		{
@@ -1956,9 +2043,25 @@ SF_Advance(edict_t *self, float *step)
 static void
 SF_Flee(edict_t *self, float dist)
 {
+	qboolean armed = SF_Arm(self)->kind != ARMS_NONE;
 	vec3_t v;
 
-	VectorSubtract(self->s.origin, self->monsterinfo.last_sighting, v);
+	/* (who can fight runs from what is about to go off, and is back) */
+	if (armed && ((level.time > P_UNTIL(self)) || (P_STUCK(self) > 8)))
+	{
+		P_STUCK(self) = 0;
+		SF_Decide(self);
+		return;
+	}
+
+	if (armed)
+	{
+		VectorSubtract(self->s.origin, P_WAY(self), v);
+	}
+	else
+	{
+		VectorSubtract(self->s.origin, self->monsterinfo.last_sighting, v);
+	}
 
 	if (!P_STUCK(self))
 	{
@@ -1973,9 +2076,37 @@ SF_Flee(edict_t *self, float dist)
 		self->ideal_yaw = anglemod(self->ideal_yaw + ((randk() & 1) ? 90 : -90) + crandom() * 40);
 	}
 
-	if ((level.time > P_UNTIL(self)) || (P_STUCK(self) > 8))
+	if (!armed && ((level.time > P_UNTIL(self)) || (P_STUCK(self) > 8)))
 	{
 		SF_Do(self, DO_COWER, "CCH_XCCHCOWER_MID_A_A CCH_XCCHCOWER2_MID_A_A STD_XAFRAIDSHAKE_N_N_N STD_ISTAND_N_A_N", 8 + random() * 6);
+	}
+}
+
+/* something is about to go off: who fights and is near runs from it */
+void
+SF_Fear(vec3_t point)
+{
+	edict_t *who = NULL;
+
+	while ((who = findradius(who, point, 160)) != NULL)
+	{
+		if (!SF_Person(who) || (who->health <= 0) || !who->enemy || SF_IsBeast(SF_Person(who)) ||
+			(SF_Person(who)->weapon == W_PULSE) || (SF_Arm(who)->kind == ARMS_NONE) ||
+			(who->monsterinfo.aiflags & (AI_STAND_GROUND | AI_COMBAT_POINT)) ||
+			!((P_DOES(who) <= DO_SIDE) || (P_DOES(who) == DO_FLEE)))
+		{
+			continue;
+		}
+
+		VectorCopy(point, P_WAY(who));
+
+		if (P_DOES(who) != DO_FLEE)
+		{
+			P_STUCK(who) = 0;
+			SF_Do(who, DO_FLEE, moves_run[SF_Arm(who)->kind], 2);
+		}
+
+		P_UNTIL(who) = level.time + 2;
 	}
 }
 
@@ -2392,6 +2523,7 @@ SF_Dekker(edict_t *self)
 		FoundTarget(self);
 	}
 
+	SF_Knows(self, 0);
 	VectorSubtract(player->s.origin, self->s.origin, v);
 
 	if ((VectorLength(v) < 70) && !(level.framenum % 5))
@@ -2481,12 +2613,47 @@ SF_SplitUse(edict_t *self, edict_t *other, edict_t *activator)
 	}
 }
 
+/* What he knows of his enemy: does he see him now. Noise says where he was,
+ * to who has not seen him for a while; and after a time he is forgotten. */
+static qboolean
+SF_Remembers(edict_t *self)
+{
+	qboolean sees;
+
+	if (!SF_IsFoe(self, self->enemy) || (SF_Arm(self)->kind == ARMS_NONE) || (P_DOES(self) >= DO_DIE))
+	{
+		return false;
+	}
+
+	sees = visible(self, self->enemy);
+
+	if (sees)
+	{
+		SF_Knows(self, 0);
+	}
+	else if (level.time - P_KNEW(self) <= 0.25f)
+	{
+		SF_Knows(self, level.time - P_KNEW(self));
+	}
+	else if ((P_HEARS(self) == self->enemy) && (P_KNEW(self) < level.time - 5))
+	{
+		SF_Knows(self, 5);
+	}
+	else if (level.time > P_KNEW(self) + ((SF_Arm(self)->kind == ARMS_JAWS) ? 45 : 90))
+	{
+		self->enemy = NULL;
+	}
+
+	P_HEARS(self) = NULL;
+	return sees;
+}
+
 void
 SF_PersonThink(edict_t *self)
 {
 	const sf_arm_t *arm = SF_Arm(self);
 	float step[2], ahead;
-	qboolean over;
+	qboolean over, sees;
 
 	if (!SF_Person(self))
 	{
@@ -2507,6 +2674,7 @@ SF_PersonThink(edict_t *self)
 		SF_Dekker(self);
 	}
 
+	sees = SF_Remembers(self);
 	over = SF_Advance(self, step);
 	ahead = (step[0] < 0) ? 0 : step[0];
 
@@ -2619,7 +2787,15 @@ SF_PersonThink(edict_t *self)
 				SF_Bark(self);
 			}
 
-			ai_run(self, ahead);
+			if (sees || (self->monsterinfo.aiflags & AI_COMBAT_POINT))
+			{
+				ai_run(self, ahead);
+			}
+			else
+			{
+				SF_Hunt(self, ahead);
+			}
+
 			break;
 
 		case DO_AIM:
@@ -2627,6 +2803,18 @@ SF_PersonThink(edict_t *self)
 			if (!SF_IsFoe(self, self->enemy))
 			{
 				SF_Decide(self);
+				break;
+			}
+
+			if (!sees)
+			{
+				M_ChangeYaw(self);
+
+				if (level.time >= P_UNTIL(self))
+				{
+					SF_Decide(self);
+				}
+
 				break;
 			}
 
@@ -2783,6 +2971,12 @@ SF_PersonPain(edict_t *self, edict_t *other, float kick, int damage)
 
 	SF_Alert(self);
 	P_FLAGS(self) |= FLAG_ALONE;
+
+	if (other && (other == self->enemy))
+	{
+		P_HEARS(self) = other;
+	}
+
 	self->s.skinnum |= SKIN_PAIN;
 
 	/* (who is somewhere on his way goes on when it was but a door) */
@@ -3478,6 +3672,7 @@ SF_SpawnPerson(edict_t *ent)
 	if (P_FLAGS(ent) & FLAG_FIRM)
 	{
 		ent->flags |= FL_NO_KNOCKBACK;
+		ent->monsterinfo.aiflags |= AI_STAND_GROUND;
 	}
 
 	if (P_FLAGS(ent) & FLAG_UNARMED)

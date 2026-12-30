@@ -464,6 +464,11 @@ FoundTarget(edict_t *self)
 	VectorCopy(self->enemy->s.origin, self->monsterinfo.last_sighting);
 	self->monsterinfo.trail_time = level.time;
 
+	if (sof_active)
+	{
+		SF_Knows(self, 0);
+	}
+
 	if (!self->combattarget)
 	{
 		HuntTarget(self);
@@ -1325,6 +1330,18 @@ ai_run(edict_t *self, float dist)
 
 	M_MoveToGoal(self, dist);
 
+	self->goalentity = save;
+}
+
+/* he goes a step towards a spot */
+void
+ai_go(edict_t *self, vec3_t spot, float dist)
+{
+	edict_t *save = self->goalentity;
+
+	VectorCopy(spot, tempgoal.s.origin);
+	self->goalentity = &tempgoal;
+	M_MoveToGoal(self, dist);
 	self->goalentity = save;
 }
 

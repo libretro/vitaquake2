@@ -1109,6 +1109,14 @@ linux() {
       done
       leans lives 1500 A=1 && leans lives 1500 RHITEST_KEYS=60:120:1400 && leans dies 1500 RHITEST_KEYS=60:122:1400
    }
+   # (seen for a while: he comes around the panel by the level's places to
+   # where he last saw the player, and one who is to stay where he is does not)
+   python3 $T/make_pak.py "$WORK/soffirm" soffirm || fails=$((fails + 1))
+   sof_hunts() {
+      met soflean 1500 RHITEST_KEYS=60:122:260 && grep -a -q " died" "$WORK/met.txt" || { echo "he does not come after the player"; return 1; }
+      met soffirm 1500 RHITEST_KEYS=60:122:260 && ! grep -a " died" "$WORK/met.txt" || { echo "he leaves his place"; return 1; }
+   }
+   check "core in software: ...who has seen the player comes after him, unless he is to stay" sof_hunts
    check "core in software: ...who leans out from behind a panel is seen and shot, and not on its other side" sof_leans
    # (what is shot off somebody: his head is gone, and red where it was;
    # an arm flies, blue where it was on him; a grenade leaves nothing of him; and one of

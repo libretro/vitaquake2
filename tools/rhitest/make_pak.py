@@ -26,7 +26,7 @@ import struct
 import sys
 
 # (Soldier of Fortune's layout)
-SOF_MODES = ('sof', 'sofhear', 'sofhush', 'soflean', 'sofscope', 'sofbare', 'sofman', 'sofpast', 'soffoe', 'sofscene', 'sofsound', 'sofeffect', 'sofequip', 'sofmission', 'sofdog', 'sofmenu', 'sofpage', 'sofhead', 'sofarm', 'sofsleeve', 'sofmask', 'sofblown', 'sofgren', 'sofbreak', 'soflamp', 'sofgun', 'sofdekker', 'sofuse', 'sofgone',
+SOF_MODES = ('sof', 'soffirm', 'sofhear', 'sofhush', 'soflean', 'sofscope', 'sofbare', 'sofman', 'sofpast', 'soffoe', 'sofscene', 'sofsound', 'sofeffect', 'sofequip', 'sofmission', 'sofdog', 'sofmenu', 'sofpage', 'sofhead', 'sofarm', 'sofsleeve', 'sofmask', 'sofblown', 'sofgren', 'sofbreak', 'soflamp', 'sofgun', 'sofdekker', 'sofuse', 'sofgone',
              'soforder', 'sofkill', 'sofhostage', 'sofhostages', 'sofmonitor', 'sofbang', 'sofsides', 'sofbody', 'sofshine', 'sofaim', 'sofaims', 'sofglass', 'sofhalf', 'soffog', 'sofedge', 'sofneck', 'sofgroin', 'sofsaves', 'sofcarry', 'sofalarm', 'sofself')
 
 
@@ -743,12 +743,12 @@ def box_map(mode=''):
         entities = entities.replace(b'"origin" "-64 -100 -30"', b'"origin" "-120 -100 40"')
         entities = entities.replace(b'"classname" "misc_teleporter_dest"', b'"classname" "item_ammo_sp_pistol"')
         entities = entities.replace(b'"angle" "20"', b'"angle" "0"')
-        if mode in ('sofman', 'sofpast', 'soffoe', 'soflean', 'sofhear', 'sofhush', 'sofhead', 'sofarm', 'sofsleeve', 'sofmask', 'sofneck', 'sofgroin', 'sofgren', 'sofshine'):
+        if mode in ('sofman', 'sofpast', 'soffoe', 'soflean', 'soffirm', 'sofhear', 'sofhush', 'sofhead', 'sofarm', 'sofsleeve', 'sofmask', 'sofneck', 'sofgroin', 'sofgren', 'sofshine'):
             # (somebody before the player, whose death is told of: with his
             # back to him, or - soffoe - facing him, and he has seen him)
             entities = entities.replace(b'"classname" "misc_iraq_pottery"\n"origin" "40 30 -40"',
                                         b'"classname" "m_irq_msoldier2b"\n"origin" "40 0 -30"\n"killtarget" "said"\n' + (
-                                            b'"angle" "180"' if mode in ('soffoe', 'soflean') else b'"angle" "180"\n"spawnflags" "524288"' if mode == 'sofgren' else b'"angle" "0"\n"spawnflags" "6"')
+                                            b'"angle" "180"' if mode in ('soffoe', 'soflean') else b'"angle" "180"\n"spawnflags" "128"' if mode == 'soffirm' else b'"angle" "180"\n"spawnflags" "524288"' if mode == 'sofgren' else b'"angle" "0"\n"spawnflags" "6"')
                                         + b'\n}\n{\n"classname" "trigger_relay"\n"origin" "0 0 0"\n"targetname" "said"\n"message" "The man is dead."')
             assert b'm_irq_msoldier2b' in entities
         if mode in ('sofhear', 'sofhush'):
@@ -759,11 +759,12 @@ def box_map(mode=''):
             assert b'"spawnflags" "2"' in entities and b'"angle" "180"' in entities
             if mode == 'sofhush':
                 entities = entities.rstrip(b'\0') + b'{\n"classname" "item_weapon_sniper_rifle"\n"origin" "-64 0 -40"\n}\n\0'
-        if mode == 'soflean':
+        if mode in ('soflean', 'soffirm'):
             # (...or would have, but for the panel, which the player can
             # lean past to his left)
             entities = entities.replace(b'"classname" "func_breakable_brush"', b'"classname" "func_wall"\n"origin" "-130 -40 0"')
             assert b'-130 -40' in entities
+            entities = entities.replace(b'"origin" "20 -60 -20"', b'"origin" "120 -100 40"')
         if mode == 'sofshine':
             # (farther off: the lamp is behind him, and his shadow before him)
             entities = entities.replace(b'"classname" "m_irq_msoldier2b"\n"origin" "40 0 -30"', b'"classname" "m_irq_msoldier2b"\n"origin" "84 0 -30"')
@@ -1223,11 +1224,11 @@ def sof_menus():
     return files
 
 
-def ghb(texture, size, bolts=(), sequences=(('BOX', ()),), place=(0.0, 0.0, 0.0), parts=None, shine=(0, 0, 0), holes=False, opacity=1):
+def ghb(texture, size, bolts=(), sequences=(('BOX', ()),), place=(0.0, 0.0, 0.0), parts=None, shine=(0, 0, 0), holes=False, opacity=1, goes=('STD_W',)):
     """A model of Soldier of Fortune's: a box that grows by half over the
     second half of a sequence, one frame to a chunk; with a node for each of
     the bolts. A sequence is a name and what happens in it, and when; what
-    goes by STD_W in it goes 5 units a frame, by its QUAKE_ORIGIN. Its parts,
+    begins with one of `goes` goes 5 units a frame, by its QUAKE_ORIGIN. Its parts,
     if it is not one box: a name, a texture and two corners of each, 0 to 1. What
     shines of it: how red it is, how narrow, and how much. With holes, its
     picture's alpha counts; and its opacity."""
@@ -1296,7 +1297,7 @@ def ghb(texture, size, bolts=(), sequences=(('BOX', ()),), place=(0.0, 0.0, 0.0)
         if name == 'QUAKE_ORIGIN':
             a += b'\0' + struct.pack('<I', frames)
             for frame in range(frames):
-                walks = sequences[frame // 4][0].startswith('STD_W')
+                walks = sequences[frame // 4][0].startswith(goes)
                 a += struct.pack('<16f', *(matrix[:13] + [bolt[1] - (frame % 4) * 5.0 * walks] + matrix[14:])) + bytes(4)
             continue
         a += const(struct.pack('<16f', *matrix) + bytes(4))
@@ -1752,7 +1753,15 @@ def main():
                 for name, colour in (('limb', (230, 200, 40)), ('stump', (255, 0, 0)), ('end', (0, 0, 255))):
                     files[man + name + '.tga'] = tga(32, 32, lambda x, y: colour)
                 files['sound/impact/gore/limbfall.wav'] = wav(22050, 0.3, 230)
-            files[man + 'meso.ghb'] = ghb('B', 48.0, bolts, parts=parts, shine=(1, 0.1, 1) if mode == 'sofshine' else (0, 0, 0), sequences=(
+            if mode in ('soflean', 'soffirm'):
+                # (he runs, and the level has places that lead around the panel)
+                bolts = [b for b in bolts if b[0] != 'QUAKE_ORIGIN'] + [('QUAKE_ORIGIN', (0.0, 0.0, 0.0))]
+                spots = [(9999, 9999, 9999), (40, 0, -64), (0, 60, -64), (-60, 60, -64), (-64, 0, -64)]
+                links = [(), (2,), (1, 3), (2, 4), (3,)]
+                files['maps/box.nvb'] = struct.pack('<ii', 40, len(spots)) + b''.join(
+                    struct.pack('<ii3fi', n, 0, *spot, len(links[n])) + b''.join(struct.pack('<ifi', to, 60, 0) for to in links[n])
+                    + bytes(3 * len(spots) + 28) for n, spot in enumerate(spots))
+            files[man + 'meso.ghb'] = ghb('B', 48.0, bolts, goes=('STD_W', 'STD_R_') if mode in ('soflean', 'soffirm') else ('STD_W',), parts=parts, shine=(1, 0.1, 1) if mode == 'sofshine' else (0, 0, 0), sequences=(
                 ('STD_ISTAND_N_MRS_2', ()), ('STD_R_N_MRS_2', ()), ('STD_A_FWD_MS_2', ()),
                 ('STD_F_FWD_M_2', ((0.0, 'fire', ''),)),
                 ('STD_L_N_MS_2', ()), ('STD_SUNHURT_BK_MRS_2', ()), ('STD_STOKNEES_2BK_N_N', ()), ('STD_WNORMAL_N_PK_A', ()), ('STD_WFAST_N_A_N', ()), ('STD_IWAVE_N_A_A', ()))

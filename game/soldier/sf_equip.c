@@ -256,6 +256,11 @@ SF_ThrownThink(edict_t *self)
 		return;
 	}
 
+	if (T_KIND(self) != THROWN_FLASHPACK)
+	{
+		SF_Fear(self->s.origin);
+	}
+
 	if (T_TICKS(self)++ < is->ticks)
 	{
 		if (T_KIND(self) == THROWN_C4)
