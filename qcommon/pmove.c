@@ -991,6 +991,8 @@ void PM_CheckDuck (void)
 {
 	trace_t	trace;
 	const float	tall = pm_sof ? 40 : 32;
+	/* (he stays as he is while he leans) */
+	const qboolean	leans = pm_sof && (pm->cmd.buttons & (BUTTON_LEANLEFT | BUTTON_LEANRIGHT));
 
 	pm->mins[0] = -16;
 	pm->mins[1] = -16;
@@ -1012,6 +1014,8 @@ void PM_CheckDuck (void)
 	{
 		pm->s.pm_flags |= PMF_DUCKED;
 	}
+	else if (leans)
+		;
 	else if (pm->cmd.upmove < 0 && (pm_sof || (pm->s.pm_flags & PMF_ON_GROUND)))
 	{	// duck
 		pm->s.pm_flags |= PMF_DUCKED;

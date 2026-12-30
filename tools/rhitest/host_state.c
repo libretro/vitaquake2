@@ -154,7 +154,8 @@ static size_t audio_batch(const int16_t *data, size_t count)
 static void   poll(void) { }
 
 /* A player who does something else every so often, by the frame alone. (With
- * RHITEST_IDLE he does nothing) */
+ * RHITEST_IDLE he does nothing, with RHITEST_LEAN he holds A and the stick to
+ * one side or the other) */
 static int16_t state(unsigned port, unsigned device, unsigned index, unsigned id)
 {
    unsigned t = at / 20, r = hash(2166136261u, &t, sizeof(t));
@@ -162,6 +163,14 @@ static int16_t state(unsigned port, unsigned device, unsigned index, unsigned id
 
    if (port || getenv("RHITEST_IDLE") || at < 60)
       return 0;
+   if (getenv("RHITEST_LEAN"))
+   {
+      if (device == RETRO_DEVICE_ANALOG)
+         return index || id != RETRO_DEVICE_ID_ANALOG_X || at % 50 < 10 ? 0 : at % 100 < 50 ? -32767 : 32767;
+      if (device != RETRO_DEVICE_JOYPAD)
+         return 0;
+      return id == RETRO_DEVICE_ID_JOYPAD_MASK ? 1 << RETRO_DEVICE_ID_JOYPAD_A : id == RETRO_DEVICE_ID_JOYPAD_A;
+   }
    if (device == RETRO_DEVICE_ANALOG)
       return (int16_t)(((r >> (index * 2 + id) * 4) & 15) * 4000 - 30000);
    if (device != RETRO_DEVICE_JOYPAD)

@@ -193,14 +193,17 @@ static int16_t RETRO_CALLCONV input_state(unsigned port, unsigned device, unsign
 {
    const char *script = getenv("RHITEST_PAD");
    int16_t mask = 0;
-   /* RHITEST_STICK="run:runs": the left stick held forward from that run
-    * on, for that many */
+   /* RHITEST_STICK="run:runs[:l|r]": the left stick held forward, or to
+    * that side, from that run on, for that many */
    if (!port && device == RETRO_DEVICE_ANALOG && index == RETRO_DEVICE_INDEX_ANALOG_LEFT
-         && id == RETRO_DEVICE_ID_ANALOG_Y && getenv("RHITEST_STICK"))
+         && getenv("RHITEST_STICK"))
    {
       unsigned at = 0, held = 0;
-      sscanf(getenv("RHITEST_STICK"), "%u:%u", &at, &held);
-      return (runs >= at && runs < at + held) ? -32767 : 0;
+      char     way = 'f';
+      sscanf(getenv("RHITEST_STICK"), "%u:%u:%c", &at, &held, &way);
+      if ((id == RETRO_DEVICE_ID_ANALOG_Y) != (way == 'f') || runs < at || runs >= at + held)
+         return 0;
+      return way == 'r' ? 32767 : -32767;
    }
    /* RHITEST_KEYS="run:key[:runs],...": a key of the keyboard (a RETROK_
     * number) held from that run on; RHITEST_MOUSE the same for the mouse

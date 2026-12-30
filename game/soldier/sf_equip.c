@@ -1020,8 +1020,18 @@ SF_UseEquip(edict_t *ent, gitem_t *item)
 	}
 	else
 	{
-		VectorCopy(ent->s.origin, start);
-		start[2] += (e->kind == THROWN_CLAYMORE) ? 24 : ent->viewheight - ((e->kind == THROWN_GRENADE) ? 8 : 0);
+		SF_Eye(ent, start);
+
+		if (e->kind == THROWN_CLAYMORE)
+		{
+			VectorCopy(ent->s.origin, start);
+			start[2] += 24;
+		}
+		else if (e->kind == THROWN_GRENADE)
+		{
+			start[2] -= 8;
+		}
+
 		SF_Throw(ent, e->kind, start, client->v_angle);
 		gi.sound(ent, CHAN_ITEM, gi.soundindex("weapons/gren/throw.wav"), 0.6f, ATTN_NORM, 0);
 	}

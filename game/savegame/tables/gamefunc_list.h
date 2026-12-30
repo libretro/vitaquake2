@@ -1150,6 +1150,7 @@
 {"SF_KillTouch", (byte *)SF_KillTouch},
 {"SF_IgniteUse", (byte *)SF_IgniteUse},
 {"SF_GiveUse", (byte *)SF_GiveUse},
+{"SF_LeanThink", (byte *)SF_LeanThink},
 {"SF_ZoomUse", (byte *)SF_ZoomUse},
 {"SF_SpewUse", (byte *)SF_SpewUse},
 {"SF_ValveUse", (byte *)SF_ValveUse},

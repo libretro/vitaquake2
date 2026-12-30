@@ -473,6 +473,10 @@ typedef struct
 #define BUTTON_ATTACK 1
 #define BUTTON_USE 2
 #define BUTTON_ALTATTACK 4 /* (Soldier of Fortune) a weapon does what else it can */
+#define BUTTON_NEARER 8 /* (Soldier of Fortune) through a scope */
+#define BUTTON_FARTHER 16
+#define BUTTON_LEANLEFT 32 /* (Soldier of Fortune) around a corner */
+#define BUTTON_LEANRIGHT 64
 #define BUTTON_ANY 128 /* any key whatsoever */
 
 /* usercmd_t is sent to the server each client frame */

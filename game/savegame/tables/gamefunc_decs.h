@@ -1152,6 +1152,7 @@ extern void SF_BrushUse ( edict_t * self , edict_t * other , edict_t * activator
 extern void SF_KillTouch ( edict_t * self , edict_t * other , cplane_t * plane , csurface_t * surf ) ;
 extern void SF_IgniteUse ( edict_t * self , edict_t * other , edict_t * activator ) ;
 extern void SF_GiveUse ( edict_t * self , edict_t * other , edict_t * activator ) ;
+extern void SF_LeanThink ( edict_t * self ) ;
 extern void SF_ZoomUse ( edict_t * self , edict_t * other , edict_t * activator ) ;
 extern void SF_SpewUse ( edict_t * self , edict_t * other , edict_t * activator ) ;
 extern void SF_ValveUse ( edict_t * self , edict_t * other , edict_t * activator ) ;

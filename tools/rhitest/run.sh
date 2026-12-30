@@ -461,9 +461,10 @@ states() { # the frontend's save states (qcommon/savestate.c)
    done
    # (Heretic II's and Soldier of Fortune's: spells, scripts, people who look for
    # the player, effects)
-   for mode in h2spell h2scene h2lead sofalarm sofscene sofdekker sofeffect sofscope; do
+   for mode in h2spell h2scene h2lead sofalarm sofscene sofdekker sofeffect sofscope soflean; do
+      lean=; [ $mode != soflean ] || lean=RHITEST_LEAN=1
       MAKE_PAK_QUIET=1 python3 $T/make_pak.py "$WORK/fight.$mode" $mode || { fails=$((fails + 1)); continue; }
-      in_mode() { env RHITEST_SAVES="$WORK/state.dir" ${dump:-} "$WORK/host_state" "$CORE" "$(ls "$WORK/fight.$mode"/base/*.pak)" "$@"; }
+      in_mode() { env RHITEST_SAVES="$WORK/state.dir" ${dump:-} $lean "$WORK/host_state" "$CORE" "$(ls "$WORK/fight.$mode"/base/*.pak)" "$@"; }
       mode_whole() {
          [ -z "${LD_PRELOAD:-}" ] || { in_mode 160 replay 30; return; }
          dump="RHITEST_DUMP=$WORK/state"; in_mode 160 replay 30; set -- $?; dump=
@@ -968,6 +969,26 @@ linux() {
       return 0
    }
    check "core in software: Soldier of Fortune's people: one is shot, one is missed, and one shoots" sof_people
+   # (one behind a panel, which the player can lean past to his left)
+   python3 $T/make_pak.py "$WORK/soflean" soflean || fails=$((fails + 1))
+   sof_leans() {
+      # (lives|dies|FILE FRAMES NAME=VALUE...)
+      leans() { what=$1; frames=$2; shift 2; rm -rf "$WORK/soflean/base/save"
+         env RHITEST_VERBOSE=1 RHITEST_PICTURE="$WORK/lean.rgba" "$@" "$WORK/host_soft" "$CORE" "$WORK/soflean/base/pak0.pak" $frames 960x544 960 544 > "$WORK/log.txt" 2>&1 || { tail -5 "$WORK/log.txt"; return 1; }
+         case $what in
+            lives) ! grep -a -q " died" "$WORK/log.txt" || { echo "he is shot: $*"; return 1; };;
+            dies) grep -a -q " died" "$WORK/log.txt" || { echo "he is not shot: $*"; return 1; };;
+            *) mv "$WORK/lean.rgba" "$WORK/$what.rgba";;
+         esac; }
+      leans key_none 120 A=1 && leans key_left 120 RHITEST_KEYS=60:122:60 && leans key_right 120 RHITEST_KEYS=60:120:60 &&
+      leans pad_left 120 RHITEST_PAD=60:8:60 RHITEST_STICK=61:59:l && leans pad_right 120 RHITEST_PAD=60:8:60 RHITEST_STICK=61:59:r || return 1
+      cmp "$WORK/key_left.rgba" "$WORK/pad_left.rgba" && cmp "$WORK/key_right.rgba" "$WORK/pad_right.rgba" || return 1
+      for a in "left right" "none left" "none right"; do
+         ! cmp -s "$WORK/key_${a% *}.rgba" "$WORK/key_${a#* }.rgba" || { echo "the same: $a"; return 1; }
+      done
+      leans lives 1500 A=1 && leans lives 1500 RHITEST_KEYS=60:120:1400 && leans dies 1500 RHITEST_KEYS=60:122:1400
+   }
+   check "core in software: ...who leans out from behind a panel is seen and shot, and not on its other side" sof_leans
    # (what is shot off somebody: his head is gone, and red where it was;
    # an arm flies, blue where it was on him; a grenade leaves nothing of him; and one of
    # them throws one, which is heard)
@@ -1162,6 +1183,13 @@ open(base + 'Default.cfg', 'wb').write(text + b'\nalias demo_loop \"map bumper.s
    check "core in software: ...is black but for a round piece" colour "$WORK/scope.rgba" 960 544 0 0 0 300000 340000
    check "core in software: ...with six rounds" colour "$WORK/scope.rgba" 960 544 0 219 0 7800 7950
    check "core in software: ...it is there again after he has reloaded, with what is left" sof_seen sofequip 120:9:60,200:13:150 520 0 0 0 300000 340000 0 219 0 5200 5300
+   rm -rf "$WORK/sofequip/base/save"
+   check "core in software: ...as far as it was opened" colour "$WORK/scope.rgba" 960 544 0 125 0 3800 5500
+   check "core in software: ...nearer with the pad's up" sof_seen sofequip 120:9:4,200:4:100 420 0 125 0 0 0 0 219 0 7800 7950
+   check "core in software: ...and far again with its down" sof_seen sofequip 120:9:4,200:4:100,310:5:100 420 0 125 0 3800 5500 0 219 0 7800 7950
+   sof_keyed() { RHITEST_KEYS=$1 RHITEST_MOUSE=120:3:4; shift; export RHITEST_KEYS RHITEST_MOUSE; sof_seen sofequip 1:7:1 "$@"; got=$?; unset RHITEST_KEYS RHITEST_MOUSE; return $got; }
+   check "core in software: ...nearer with the keyboard's '" sof_keyed 200:39:100 420 0 125 0 0 0 0 219 0 7800 7950
+   check "core in software: ...and far again with its ;" sof_keyed 200:39:100,310:59:100 420 0 125 0 3800 5500 0 219 0 7800 7950
    rm -rf "$WORK/sofequip/base/save"
    check "core on OpenGL: ...a rifle's scope" env RHITEST_PAD=120:9:4 RHITEST_RENDERER=opengl "$WORK/host_gl" "$WORK/scope_gl.rgba" 420 "$CORE" "$WORK/sofequip/base/pak0.pak"
    check "core on OpenGL: ...is black but for a round piece" colour "$WORK/scope_gl.rgba" 960 544 0 0 0 300000 340000

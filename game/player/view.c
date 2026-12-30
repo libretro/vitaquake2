@@ -401,6 +401,11 @@ SV_CalcViewOffset(edict_t *ent)
 		v[2] = sof_active ? 38 : 30;
 	}
 
+	if (sof_active)
+	{
+		SF_Lean(ent, v, angles);
+	}
+
 	VectorCopy(v, ent->client->ps.viewoffset);
 }
 

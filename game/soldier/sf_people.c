@@ -623,13 +623,38 @@ SF_IsFoe(edict_t *self, edict_t *other)
 	return !SF_SameSide(self, other);
 }
 
+/* is he hit from there, and by a shot at what: the middle of him, or his
+ * head as he leans around a corner */
+static qboolean
+SF_ShotAt(edict_t *self, vec3_t from, vec3_t at)
+{
+	edict_t *who = self->enemy;
+	trace_t tr;
+
+	VectorCopy(who->s.origin, at);
+	at[2] += who->viewheight * 0.5f;
+	tr = gi.trace(from, NULL, NULL, at, self, MASK_SHOT);
+
+	if ((tr.fraction == 1) || (SF_Whose(tr.ent) == who) || SF_IsFoe(self, tr.ent))
+	{
+		return true;
+	}
+
+	if (!SF_Leans(who, at))
+	{
+		return false;
+	}
+
+	tr = gi.trace(from, NULL, NULL, at, self, MASK_SHOT);
+	return SF_Whose(tr.ent) == who;
+}
+
 /* can he shoot at whom he is after from here */
 static qboolean
 SF_ClearShot(edict_t *self)
 {
 	const sf_arm_t *arm = SF_Arm(self);
 	vec3_t from, to;
-	trace_t tr;
 
 	if (!SF_IsFoe(self, self->enemy))
 	{
@@ -647,9 +672,7 @@ SF_ClearShot(edict_t *self)
 		return false;
 	}
 
-	VectorAdd(from, to, to);
-	tr = gi.trace(from, NULL, NULL, to, self, MASK_SHOT);
-	return (tr.fraction == 1) || (tr.ent == self->enemy) || SF_IsFoe(self, tr.ent);
+	return SF_ShotAt(self, from, to);
 }
 
 /* Where somebody goes who is after nobody is from corner to corner
@@ -1183,6 +1206,8 @@ SF_Bullet(edict_t *self, vec3_t start, vec3_t aim, int damage, int kick,
 		return;
 	}
 
+	tr.ent = SF_Whose(tr.ent);
+
 	if (tr.ent->takedamage)
 	{
 		take = SF_VehicleTakes(tr.ent, damage);
@@ -1454,8 +1479,13 @@ SF_PersonFire(edict_t *self)
 	AngleVectors(self->s.angles, forward, right, NULL);
 	VectorMA(self->s.origin, 20, forward, start);
 	start[2] += 16;
-	VectorCopy(self->enemy->s.origin, to);
-	to[2] += self->enemy->viewheight * 0.5f;
+
+	if (!SF_ShotAt(self, start, to))
+	{
+		VectorCopy(self->enemy->s.origin, to);
+		to[2] += self->enemy->viewheight * 0.5f;
+	}
+
 	VectorSubtract(to, start, dir);
 	VectorNormalize(dir);
 

@@ -59,7 +59,7 @@ Key_Event (int key, qboolean down, unsigned time);
 kbutton_t	in_klook;
 kbutton_t	in_left, in_right, in_forward, in_back;
 kbutton_t	in_lookup, in_lookdown, in_moveleft, in_moveright;
-kbutton_t	in_strafe, in_speed, in_use, in_attack, in_altattack;
+kbutton_t	in_strafe, in_speed, in_use, in_attack, in_altattack, in_extra1, in_extra2, in_leanleft, in_leanright;
 kbutton_t	in_up, in_down;
 
 int			in_impulse;
@@ -173,6 +173,25 @@ void IN_AttackDown(void) {KeyDown(&in_attack);}
 void IN_AttackUp(void) {KeyUp(&in_attack);}
 void IN_AltAttackDown(void) {KeyDown(&in_altattack);}
 void IN_AltAttackUp(void) {KeyUp(&in_altattack);}
+static void IN_Extra1Down (void) {KeyDown (&in_extra1);}
+static void IN_Extra1Up (void) {KeyUp (&in_extra1);}
+static void IN_Extra2Down (void) {KeyDown (&in_extra2);}
+static void IN_Extra2Up (void) {KeyUp (&in_extra2);}
+static void IN_LeanLeftDown (void) {KeyDown (&in_leanleft);}
+static void IN_LeanLeftUp (void) {KeyUp (&in_leanleft);}
+static void IN_LeanRightDown (void) {KeyDown (&in_leanright);}
+static void IN_LeanRightUp (void) {KeyUp (&in_leanright);}
+
+/* (the pad's: the item before or after this one, or through a scope those) */
+static void IN_ScopeOrItem (kbutton_t *b, char *item)
+{
+	if (cl.sof && cl.frame.playerstate.stats[STAT_SF_SCOPE] == 1)
+		KeyDown (b);
+	else
+		Cbuf_InsertText (item);
+}
+static void IN_Pad1Down (void) {IN_ScopeOrItem (&in_extra1, "invprev\n");}
+static void IN_Pad2Down (void) {IN_ScopeOrItem (&in_extra2, "invnext\n");}
 
 void IN_UseDown (void) {KeyDown(&in_use);}
 void IN_UseUp (void) {KeyUp(&in_use);}
@@ -365,9 +384,32 @@ void CL_FinishMove (usercmd_t *cmd)
 	if (in_altattack.state & 3)
 		cmd->buttons |= BUTTON_ALTATTACK;
 	in_altattack.state &= ~2;
+
+	if (in_extra1.state & 3)
+		cmd->buttons |= BUTTON_NEARER;
+	in_extra1.state &= ~2;
+
+	if (in_extra2.state & 3)
+		cmd->buttons |= BUTTON_FARTHER;
+	in_extra2.state &= ~2;
 	
+	if (in_leanleft.state & 3)
+		cmd->buttons |= BUTTON_LEANLEFT;
+	else if (in_leanright.state & 3)
+		cmd->buttons |= BUTTON_LEANRIGHT;
+	in_leanleft.state &= ~2;
+	in_leanright.state &= ~2;
+
 	if (in_use.state & 3)
+	{
 		cmd->buttons |= BUTTON_USE;
+		/* (Soldier of Fortune: with that held one does not go aside but
+		 * leans there) */
+		if (cl.sof && !(cmd->buttons & (BUTTON_LEANLEFT | BUTTON_LEANRIGHT)) && abs (cmd->sidemove)*3 > cl_sidespeed->value)
+			cmd->buttons |= cmd->sidemove < 0 ? BUTTON_LEANLEFT : BUTTON_LEANRIGHT;
+		if (cl.sof)
+			cmd->sidemove = 0;
+	}
 	in_use.state &= ~2;
 
 	if (anykeydown && cls.key_dest == key_game)
@@ -462,6 +504,18 @@ void CL_InitInput (void)
 	Cmd_AddCommand ("+attack", IN_AttackDown);
 	Cmd_AddCommand ("+altattack", IN_AltAttackDown);
 	Cmd_AddCommand ("-altattack", IN_AltAttackUp);
+	Cmd_AddCommand ("+weaponextra1", IN_Extra1Down);
+	Cmd_AddCommand ("-weaponextra1", IN_Extra1Up);
+	Cmd_AddCommand ("+weaponextra2", IN_Extra2Down);
+	Cmd_AddCommand ("-weaponextra2", IN_Extra2Up);
+	Cmd_AddCommand ("+leanleft", IN_LeanLeftDown);
+	Cmd_AddCommand ("-leanleft", IN_LeanLeftUp);
+	Cmd_AddCommand ("+leanright", IN_LeanRightDown);
+	Cmd_AddCommand ("-leanright", IN_LeanRightUp);
+	Cmd_AddCommand ("+extra1oritem", IN_Pad1Down);
+	Cmd_AddCommand ("-extra1oritem", IN_Extra1Up);
+	Cmd_AddCommand ("+extra2oritem", IN_Pad2Down);
+	Cmd_AddCommand ("-extra2oritem", IN_Extra2Up);
 	Cmd_AddCommand ("-attack", IN_AttackUp);
 	Cmd_AddCommand ("+use", IN_UseDown);
 	Cmd_AddCommand ("-use", IN_UseUp);
@@ -624,6 +678,10 @@ void CL_InputVisitState (ss_visit_t visit, void *ctx)
 	SS_VAR (in_use);
 	SS_VAR (in_attack);
 	SS_VAR (in_altattack);
+	SS_VAR (in_extra1);
+	SS_VAR (in_extra2);
+	SS_VAR (in_leanleft);
+	SS_VAR (in_leanright);
 	SS_VAR (in_up);
 	SS_VAR (in_down);
 	SS_VAR (in_impulse);

@@ -637,7 +637,8 @@ static void set_input_binds(void)
       if (game_is(GAME_MODULE_HERETIC2) || game_is(GAME_MODULE_SOF))
          Cbuf_AddText("bind e \"+use\"\n");
       if (game_is(GAME_MODULE_SOF))
-         Cbuf_AddText("bind MOUSE2 \"+altattack\"\nbind F1 \"menu objectives\"\nbind g \"use Grenade\"\nbind h \"use Medical kit\"\n");
+         Cbuf_AddText("bind MOUSE2 \"+altattack\"\nbind F1 \"menu objectives\"\nbind g \"use Grenade\"\nbind h \"use Medical kit\"\n"
+               "bind ' \"+weaponextra1\"\nbind SEMICOLON \"+weaponextra2\"\nbind z \"+leanleft\"\nbind x \"+leanright\"\n");
       return;
    }
 
@@ -662,7 +663,8 @@ static void set_input_binds(void)
    if (game_is(GAME_MODULE_HERETIC2) || game_is(GAME_MODULE_SOF))
       Cbuf_AddText("bind AUX1 \"+use\"\n");
    if (game_is(GAME_MODULE_SOF))
-      Cbuf_AddText("bind AUX9 \"+altattack\"\nbind SELECT \"menu objectives\"\n");
+      Cbuf_AddText("bind AUX9 \"+altattack\"\nbind SELECT \"menu objectives\"\n"
+            "bind UPARROW \"+extra1oritem\"\nbind DOWNARROW \"+extra2oritem\"\n");
 }
 
 static bool context_needs_reinit = true;
@@ -3044,6 +3046,10 @@ bool retro_load_game(const struct retro_game_info *info)
          input_desc[i].description = (game_is(GAME_MODULE_HERETIC2) || game_is(GAME_MODULE_SOF)) ? "Push / Menu Select" : "Menu Select";
       if (input_desc[i].device == RETRO_DEVICE_JOYPAD && input_desc[i].id == RETRO_DEVICE_ID_JOYPAD_R3)
          input_desc[i].description = game_is(GAME_MODULE_SOF) ? "Drop Weapon" : "Drop Inventory Item";
+      if (input_desc[i].device == RETRO_DEVICE_JOYPAD && input_desc[i].id == RETRO_DEVICE_ID_JOYPAD_UP)
+         input_desc[i].description = game_is(GAME_MODULE_SOF) ? "Previous Item / Scope Zoom In" : "Menu Up";
+      if (input_desc[i].device == RETRO_DEVICE_JOYPAD && input_desc[i].id == RETRO_DEVICE_ID_JOYPAD_DOWN)
+         input_desc[i].description = game_is(GAME_MODULE_SOF) ? "Next Item / Scope Zoom Out" : "Menu Down";
    }
    environ_cb(RETRO_ENVIRONMENT_SET_INPUT_DESCRIPTORS, input_desc);
    if (game_module == 0 && !strstr(path_lower, game_modules[0].dir))

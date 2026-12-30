@@ -19,6 +19,10 @@ static const char *body_runs = "STD_RAIM_N_P_2 STD_RGUNUP_N_P_2 STD_R_N_PK_N STD
 static const char *body_backs = "STD_RBACKAIM_N_P_2 STD_WBACKAIM_N_P_2 STD_R_N_PK_N STD_WNORMAL_N_PK_A STD_ISTAND_N_A_N";
 static const char *body_right = "STD_RAIMSTRAF_RT_P_CBN STD_WAIMSTRAF_RT_P_2 STD_R_N_PK_N STD_WNORMAL_N_PK_A STD_ISTAND_N_A_N";
 static const char *body_left = "STD_RAIMSTRAF_LT_P_CBN STD_WAIMSTRAF_LT_P_2 STD_R_N_PK_N STD_WNORMAL_N_PK_A STD_ISTAND_N_A_N";
+static const char *body_leans[2][2] = {
+	{ "STD_HLEANRTSHT_MID_L_2 STD_HLEANRTSHT_MID_A_N STD_ISTAND_N_A_N", "STD_HLEANLTSHT_MID_L_2 STD_HLEANLTSHT_MID_A_N STD_ISTAND_N_A_N" },
+	{ "CCH_HLEANRTSHT_MID_L_2 CCH_HLEANRTSHT_MID_A_N STD_ISTAND_N_A_N", "CCH_HLEANLTSHT_MID_L_2 CCH_HLEANLTSHT_MID_A_N STD_ISTAND_N_A_N" }
+};
 static const char *body_ducks = "CCH_A_FWD_P_2 STD_ISTAND_N_A_N";
 static const char *body_lies = "LF_SAUTOFIRE_END_N_N LB_SAUTOFIRE_END_N_N STD_SHEAD_2FRNT_N_N";
 
@@ -70,6 +74,10 @@ SF_Body(edict_t *ent)
 	if (ent->deadflag)
 	{
 		list = body_lies;
+	}
+	else if (SF_Leans(ent, NULL))
+	{
+		list = body_leans[(ent->client->ps.pmove.pm_flags & PMF_DUCKED) ? 1 : 0][SF_Leans(ent, NULL) > 0];
 	}
 	else if (ent->client->ps.pmove.pm_flags & PMF_DUCKED)
 	{

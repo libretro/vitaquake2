@@ -540,6 +540,17 @@ T_Damage(edict_t *targ, edict_t *inflictor, edict_t *attacker,
 		return;
 	}
 
+	/* (his head, as he leans: a blast finds the rest of him itself) */
+	if (sof_active && (SF_Whose(targ) != targ))
+	{
+		if (dflags & DAMAGE_RADIUS)
+		{
+			return;
+		}
+
+		targ = SF_Whose(targ);
+	}
+
 	/* (Corvus has the Tome of Power read) */
 	if (h2_active && attacker->client && (attacker != targ) &&
 		(attacker->client->quad_framenum > level.framenum))

@@ -362,6 +362,15 @@ visible(edict_t *self, edict_t *other)
 		return true;
 	}
 
+	/* (Soldier of Fortune: he leans around a corner. Who is not after
+	 * him yet does not see that at once.) */
+	if (sof_active && SF_Leans(other, spot2) && ((self->enemy == other) || (random() < 0.05f)))
+	{
+		spot2[2] += 16;
+		trace = gi.trace(spot1, vec3_origin, vec3_origin, spot2, self, MASK_OPAQUE);
+		return trace.fraction == 1.0;
+	}
+
 	return false;
 }
 

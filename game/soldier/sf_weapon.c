@@ -437,13 +437,12 @@ static void
 SF_Fire(edict_t *ent, const sf_weapon_t *weapon)
 {
 	gclient_t *client = ent->client;
-	vec3_t start, forward, right, offset;
+	vec3_t start, forward, right;
 	int spread; /* (which of the pellets) */
 	float wide;
 
 	AngleVectors(client->v_angle, forward, right, NULL);
-	VectorSet(offset, 0, 0, ent->viewheight);
-	VectorAdd(ent->s.origin, offset, start);
+	SF_Eye(ent, start);
 
 	if (!weapon->clip)
 	{
@@ -523,8 +522,7 @@ SF_AltFire(edict_t *ent, const sf_weapon_t *weapon)
 	vec3_t start, forward;
 
 	AngleVectors(client->v_angle, forward, NULL, NULL);
-	VectorCopy(ent->s.origin, start);
-	start[2] += ent->viewheight;
+	SF_Eye(ent, start);
 
 	switch (weapon->other)
 	{
@@ -763,7 +761,7 @@ SF_WeaponThink(edict_t *ent)
 	const sf_weapon_t *weapon = SF_Weapon(client->pers.weapon);
 	const char *type, *what;
 	float ms, at;
-	int first, count, seq, n;
+	int first, count, seq, n, zoom;
 	qboolean pulled, other;
 
 	if (ent->health <= 0)
@@ -815,16 +813,25 @@ SF_WeaponThink(edict_t *ent)
 	pulled = ((client->buttons | client->latched_buttons) & BUTTON_ATTACK) != 0;
 	other = ((client->buttons | client->latched_buttons) & BUTTON_ALTATTACK) != 0;
 
-	/* (it is nearer for as long as it is held) */
-	if (SF_ZOOMED(client) && SF_ALT(client))
+	zoom = (client->buttons | client->latched_buttons) & (BUTTON_NEARER | BUTTON_FARTHER);
+	client->latched_buttons &= ~(BUTTON_NEARER | BUTTON_FARTHER);
+
+	/* (it is nearer for as long as what opened it is held, too; not a
+	 * scene's camera's) */
+	if ((weapon->other == ALT_SCOPE) && SF_ZOOMED(client) && !client->ps.stats[STAT_H2_CAMERA])
 	{
-		if (client->buttons & BUTTON_ALTATTACK)
+		if (SF_ALT(client) && !(client->buttons & BUTTON_ALTATTACK))
+		{
+			SF_ALT(client) = false;
+		}
+
+		if ((zoom == BUTTON_NEARER) || (!zoom && SF_ALT(client)))
 		{
 			SF_Zoom(ent, client->ps.fov - 5);
 		}
-		else
+		else if (zoom == BUTTON_FARTHER)
 		{
-			SF_ALT(client) = false;
+			SF_Zoom(ent, client->ps.fov + 5);
 		}
 	}
 

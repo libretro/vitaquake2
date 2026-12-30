@@ -1131,6 +1131,11 @@ const char *SF_MesoOf(const char *map);
 int SF_FindMove(const char *model, const char *list, int *first, int *count, float *ms);
 qboolean SF_PrecacheBody(void);
 void SF_Body(edict_t *ent);
+void SF_Lean(edict_t *ent, vec3_t offset, vec3_t angles);
+void SF_LeanThink(edict_t *self);
+int SF_Leans(const edict_t *who, vec3_t where);
+void SF_Eye(const edict_t *who, vec3_t eye);
+edict_t *SF_Whose(edict_t *hit);
 extern int sf_person_look;
 
 /* why the player has nothing in his hands, in the world's "style" */

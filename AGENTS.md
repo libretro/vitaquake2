@@ -791,7 +791,14 @@ are numbers there, not pictures. They are quads (`re.DrawQuads`), which every
 renderer draws at any size, tinted, and in their own colors. Through a scope
 (`STAT_SF_SCOPE`: the player's, or a `func_remote_camera`'s with volume 16)
 there is that instead of the outer two, 640 by 480 of the game's own in the
-middle of the screen; how near it is comes from the view's width.
+middle of the screen; how near it is comes from the view's width, which
+`+weaponextra1` and `+weaponextra2` change (the pad's up and down, that
+choose an item otherwise: `+extra1oritem`).
+
+He leans around a corner (`sf_lean.c`: `+leanleft`, `+leanright`, or `+use` and
+to a side) while he stands still. His head is an entity of its own then, which
+is seen and shot in his place: what hits something asks `SF_Whose` who it was,
+and where he sees and shoots from is `SF_Eye`, not his origin and view height.
 
 Its levels are run by scripts (`ds/*.os`, `sf_script.c`), which are looked
 at once a frame after everything has moved. All that a script is in the
