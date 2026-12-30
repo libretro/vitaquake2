@@ -583,13 +583,11 @@ void SV_StateStarted (void)
 
 /* ==================================================================== */
 
-/* Whether the game could be saved now: as SV_Savegame_f has it, but for a
- * deathmatch, which goes on as well */
+/* Whether the game could be saved now. The player may save neither a deathmatch
+ * nor a game he is dead in (SV_Savegame_f): a state may, and goes on there. */
 static qboolean State_MaySave (void)
 {
 	return sv.state == ss_game && svs.initialized && svs.clients && ge && ge->WriteLevel
-		&& !(maxclients->value == 1 && svs.clients[0].edict && svs.clients[0].edict->client
-			&& svs.clients[0].edict->client->ps.stats[STAT_HEALTH] <= 0)
 		&& (svs.clients[0].state == cs_spawned || seats[0].kind != SEAT_NONE);
 }
 

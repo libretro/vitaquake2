@@ -169,8 +169,7 @@ Additional input features:
 - Save states work in every game, and with them rewind and run-ahead. A state is
   exact while its level is up; loaded later, on another level or after a
   restart, it brings the game back as a saved game does. A state of a
-  film or of a dead player in a game of one holds only as long as its level
-  is up.
+  film holds only as long as the film is on.
 
 
 ## Multiplayer
