@@ -7,6 +7,12 @@
  * Loaded, they are put into save/current, which is where any saved game goes
  * before it is loaded. The player's own saved games are never touched.
  *
+ * Of a game that others can be in there is more: who was in it, and its rules
+ * (LINK_HOST). Loaded, each has his place kept: the game stands still until
+ * they are all back in it, or five seconds, and each goes on as who he was. A
+ * console that had joined another's game saves where that one is (LINK_JOIN),
+ * and joins it anew. Both save the port on the link bus (LINK_PORT).
+ *
  * This program is free software; you can redistribute it and/or
  * modify it under the terms of the GNU General Public License
  * as published by the Free Software Foundation; either version 2
@@ -25,6 +31,8 @@ void SV_WriteServerFile (qboolean autosave);
 void SV_ReadServerFile (void);
 void SV_WipeSavegame (char *savename);
 int SV_SessionLevel (int i, char *name, int size);
+void CL_JoinAgain (int index);
+int CL_JoinedIndex (void);
 void M_ForceMenuOff (void);
 extern int sv_link_lost_at;
 
@@ -39,8 +47,13 @@ typedef struct
 	int		len, room;
 } memfile_t;
 
-/* The server's, the game's and the level's two */
-#define	MEM_FILES	4
+/* The server's, the game's and the level's two, and LINK_HOST */
+#define	MEM_FILES	5
+
+/* What is not a saved game's, and no file is made of */
+#define	LINK_HOST	"host.lnk"
+#define	LINK_JOIN	"join.lnk"
+#define	LINK_PORT	"port.lnk"
 
 typedef struct
 {
@@ -235,6 +248,35 @@ static int State_Next (const byte *data, int len, int *at, sfile_t *f)
 	return 1;
 }
 
+static byte *State_Unpack (const byte *data, const sfile_t *f)
+{
+	byte	*file = (byte *)malloc (f->len + 1);
+	void	*z = rinflate_new (-15);
+	size_t	r, w, got = 0;
+	int		ret = RDEFLATE_PROCESS_ERROR;
+
+	if (file && z)
+	{
+		rinflate_set_in (z, data, f->packed);
+		rinflate_set_out (z, file, f->len + 1);
+		do
+		{
+			r = w = 0;
+			ret = rinflate_process (z, &r, &w);
+			got += w;
+		} while (ret == RDEFLATE_PROCESS_NEXT && (r || w));
+	}
+	if (z)
+		rinflate_free (z);
+	if (ret == RDEFLATE_PROCESS_END && got == (size_t)f->len)
+	{
+		file[got] = 0;
+		return file;
+	}
+	free (file);
+	return NULL;
+}
+
 /* The levels of this unit that the player has been to: their files are as
  * they were as he left. Packed once for each level that is played. */
 static byte		*levels;
@@ -302,22 +344,253 @@ static void State_Levels (void)
 	}
 }
 
-/* Whether the game could be saved now: as SV_Savegame_f has it */
-static qboolean State_MaySave (void)
+/* ====================================================================
+ * The players of a game that others can be in
+ * ==================================================================== */
+
+typedef enum
+{
+	SEAT_NONE,
+	SEAT_KEPT,		/* his body waits, he is not back */
+	SEAT_TAKEN		/* he is, and loads the level */
+} seat_kind_t;
+
+typedef struct
+{
+	int		kind;
+	int		index;		/* on the link bus; -1: this console's own */
+	int		svflags;
+	char	name[32];
+} seat_t;
+
+#define	SEATS_FRAMES	50		/* (the server's: five seconds) */
+
+static seat_t	seats[MAX_CLIENTS];
+static int		seats_open;		/* some are not NONE */
+static qboolean	state_starts;	/* the level that starts is a state's */
+
+static void State_CloseSeats (void)
+{
+	memset (seats, 0, sizeof(seats));
+	seats_open = 0;
+}
+
+/* A game starts (SV_InitGame): it has nobody from one before it */
+void SV_StateNewGame (void)
+{
+	state_starts = false;
+	State_CloseSeats ();
+}
+
+/* The rules of the game that the menu set and that are no CVAR_LATCH, which
+ * are in the server's file */
+static qboolean State_IsRule (const cvar_t *var)
+{
+	return (var->flags & CVAR_SERVERINFO) && !(var->flags & (CVAR_LATCH | CVAR_NOSET | CVAR_ARCHIVE | CVAR_USERINFO));
+}
+
+static void State_WriteSeats (void)
+{
+	RFILE		*f = rfopen (va ("/%s", LINK_HOST), "wb");
+	cvar_t		*var;
+	client_t	*cl;
+	seat_t		all[MAX_CLIENTS];
+	int			i;
+
+	if (!f)
+		return;
+	memset (all, 0, sizeof(all));
+	for (i = 0 ; i < maxclients->value && i < MAX_CLIENTS ; i++)
+	{
+		cl = &svs.clients[i];
+		if (seats[i].kind == SEAT_KEPT)
+		{
+			all[i] = seats[i];		/* (he is not back from the last one) */
+			continue;
+		}
+		if (cl->state != cs_spawned && seats[i].kind != SEAT_TAKEN)
+			continue;
+		all[i].kind = SEAT_KEPT;
+		all[i].index = NET_IsLinkAdr (cl->netchan.remote_address) ? cl->netchan.remote_address.ip[3] : -1;
+		all[i].svflags = cl->edict ? cl->edict->svflags : 0;
+		Q_strlcpy (all[i].name, cl->name, sizeof(all[i].name));
+	}
+	rfwrite (all, sizeof(all), 1, f);
+	for (var = cvar_vars ; var ; var = var->next)
+		if (State_IsRule (var))
+		{
+			rfwrite (var->name, strlen (var->name) + 1, 1, f);
+			rfwrite (var->string, strlen (var->string) + 1, 1, f);
+		}
+	rfclose (f);
+}
+
+/* (@data has a zero behind it) */
+static void State_ReadSeats (const byte *data, int len)
+{
+	const char	*p = (const char *)data + sizeof(seats), *end = (const char *)data + len, *value;
+	cvar_t		*var;
+	int			i;
+
+	if (len < (int)sizeof(seats))
+		return;
+	memcpy (seats, data, sizeof(seats));
+	seats_open = 0;
+	for (i = 0 ; i < MAX_CLIENTS ; i++)
+	{
+		seats[i].name[sizeof(seats[i].name) - 1] = 0;
+		if (seats[i].kind != SEAT_KEPT || i >= maxclients->value || seats[i].index > 254)
+			seats[i].kind = SEAT_NONE;
+		else
+			seats_open = 1;
+	}
+	while (p < end)
+	{
+		value = p + strlen (p) + 1;
+		if (value >= end)
+			break;
+		for (var = cvar_vars ; var ; var = var->next)
+			if (!strcmp (var->name, p) && State_IsRule (var))
+			{
+				Cvar_Set (var->name, (char *)value);
+				break;
+			}
+		p = value + strlen (value) + 1;
+	}
+}
+
+/* The place kept for who connects from @adr as @name, or -1: his console's with
+ * his name; or, if the consoles have changed places, one that has his name; or
+ * his console's */
+int SV_StateSeat (netadr_t adr, char *name)
+{
+	int		i, pass, index = NET_IsLinkAdr (adr) ? adr.ip[3] : -1;
+
+	if (!seats_open)
+		return -1;
+	for (pass = 0 ; pass < 3 ; pass++)
+		for (i = 0 ; i < MAX_CLIENTS ; i++)
+			if (seats[i].kind == SEAT_KEPT && (seats[i].index < 0) == (index < 0)
+					&& (pass == 1 || seats[i].index == index)
+					&& (pass == 2 || !strcmp (seats[i].name, name)))
+				return i;
+	return -1;
+}
+
+qboolean SV_StateSeatKept (int i)
+{
+	return seats[i].kind == SEAT_KEPT;
+}
+
+/* He is connected: his body is his (SV_StateBegin) once he has the level */
+void SV_StateSeatTaken (int i, int svflags)
+{
+	seats[i].kind = SEAT_TAKEN;
+	seats[i].svflags = svflags;
+	seats_open = 1;
+}
+
+int SV_StateSeatFlags (int i)
+{
+	return seats[i].svflags;
+}
+
+/* A client comes into the level: true if he has a body in it, which goes on as
+ * it was. The game module would put him somewhere anew (ClientBegin). */
+qboolean SV_StateBegin (client_t *cl)
+{
+	int				i = (int)(cl - svs.clients), k;
+	player_state_t	*ps;
+
+	if (!seats_open || seats[i].kind != SEAT_TAKEN)
+		return false;
+	seats[i].kind = SEAT_NONE;
+	for (seats_open = 0, k = 0 ; k < MAX_CLIENTS ; k++)
+		seats_open |= seats[k].kind != SEAT_NONE;
+	if (!cl->edict->inuse || !cl->edict->client)
+		return false;
+	/* (the client looks straight ahead as it connects) */
+	ps = &cl->edict->client->ps;
+	for (k = 0 ; k < 3 ; k++)
+		ps->pmove.delta_angles[k] = ANGLE2SHORT(ps->viewangles[k]);
+	return true;
+}
+
+static qboolean State_IsIn (int index)
 {
 	int		i;
 
-	/* (a game that others are in is theirs too: what they have of it is not
-	 * brought back by this console's, so it is none of its own to load. All of
-	 * them go back to an image together) */
-	for (i = 0 ; svs.clients && i < maxclients->value ; i++)
-		if (svs.clients[i].state >= cs_connected && svs.clients[i].netchan.remote_address.type != NA_LOOPBACK)
-			return false;
-	return Sys_GameHasSaves () && sv.state == ss_game && svs.initialized && svs.clients && ge && ge->WriteLevel
-		&& !Cvar_VariableValue ("deathmatch")
+	for (i = 0 ; i < maxclients->value ; i++)
+		if (svs.clients[i].state >= cs_connected && NET_IsLinkAdr (svs.clients[i].netchan.remote_address)
+				&& svs.clients[i].netchan.remote_address.ip[3] == index)
+			return true;
+	return false;
+}
+
+/* Once for each of the server's frames: whether the game stands still for
+ * those who are not back. Who does not come has left it. */
+qboolean SV_StateWaits (void)
+{
+	netadr_t	adr;
+	int			i;
+
+	if (!seats_open)
+		return false;
+	if (sv.framenum < SEATS_FRAMES)
+	{
+		/* (one whose console went back to an image is still connected to
+		 * the game there was: he is told that it is another) */
+		for (i = 0 ; i < MAX_CLIENTS && sv.framenum % 5 == 0 ; i++)
+			if (seats[i].kind == SEAT_KEPT && seats[i].index >= 0 && !State_IsIn (seats[i].index))
+			{
+				NET_StringToAdr (va ("link:%i", seats[i].index), &adr);
+				adr.port = BigShort (PORT_CLIENT);
+				Netchan_OutOfBandPrint (NS_SERVER, adr, "again");
+			}
+		return true;
+	}
+	for (i = 0 ; i < MAX_CLIENTS && i < maxclients->value ; i++)
+		if (seats[i].kind == SEAT_KEPT)
+		{
+			seats[i].kind = SEAT_NONE;
+			/* (a cooperative game has the body wait, as its saved games do) */
+			if (Cvar_VariableValue ("deathmatch") && EDICT_NUM(i+1)->inuse)
+				ge->ClientDisconnect (EDICT_NUM(i+1));
+		}
+	for (seats_open = 0, i = 0 ; i < MAX_CLIENTS ; i++)
+		seats_open |= seats[i].kind != SEAT_NONE;
+	return false;
+}
+
+/* A level starts (SV_SpawnServer): nobody is waited for if it is no state's */
+void SV_StateLevel (void)
+{
+	if (!state_starts)
+		State_CloseSeats ();
+}
+
+/* ...whether it is one's, and is loaded whatever the game (SV_CheckForSavegame) */
+qboolean SV_StateStarts (void)
+{
+	return state_starts;
+}
+
+/* ...and it is up */
+void SV_StateStarted (void)
+{
+	state_starts = false;
+}
+
+/* ==================================================================== */
+
+/* Whether the game could be saved now: as SV_Savegame_f has it, but for a
+ * deathmatch, which goes on as well */
+static qboolean State_MaySave (void)
+{
+	return sv.state == ss_game && svs.initialized && svs.clients && ge && ge->WriteLevel
 		&& !(maxclients->value == 1 && svs.clients[0].edict && svs.clients[0].edict->client
 			&& svs.clients[0].edict->client->ps.stats[STAT_HEALTH] <= 0)
-		&& svs.clients[0].state == cs_spawned;
+		&& (svs.clients[0].state == cs_spawned || seats[0].kind != SEAT_NONE);
 }
 
 static void State_WriteFiles (void)
@@ -335,6 +608,8 @@ static void State_WriteFiles (void)
 	Com_sprintf (name, sizeof(name), "/%s.sav", sv.name);
 	ge->WriteLevel (name);
 	SV_WriteServerFile (false);
+	if (maxclients->value > 1)
+		State_WriteSeats ();
 }
 
 static qboolean State_Write (void)
@@ -346,23 +621,56 @@ static qboolean State_Write (void)
 	if (!mem)
 		return false;
 	Mem_Begin ();
-	good = Com_Try (State_WriteFiles) && mem_count == MEM_FILES;
+	good = Com_Try (State_WriteFiles) && mem_count == MEM_FILES - (maxclients->value <= 1);
 	Mem_End ();
 	return good;
 }
 
+/* The port, which is written anew each time, and the end. Those of a row are
+ * never loaded where the image is no good (SS_Load): they do without. */
+static int State_Close (byte *data, int len, int room)
+{
+	static byte	port[128 * 1024];
+	int			n = last_row < STATE_ROW ? Sys_LinkSave (port, sizeof(port)) : 0;
+
+	if (n > 0)
+	{
+		n = State_Pack (data + len, room - len, LINK_PORT, port, n);
+		if (!n)
+			return 0;
+		len += n;
+	}
+	if (room - len < (int)sizeof(sfile_t))
+		return 0;
+	memset (data + len, 0, sizeof(sfile_t));
+	return len + (int)sizeof(sfile_t);
+}
+
+/* This console has joined another's game */
+static int State_Joined (byte *data, int room)
+{
+	int		index = CL_JoinedIndex ();
+	int		n;
+
+	if (index < 0 || last_row >= STATE_ROW)
+		return 0;
+	n = State_Pack (data, room, LINK_JOIN, (const byte *)&index, sizeof(index));
+	return n ? State_Close (data, n, room) : 0;
+}
+
 int SV_StateGame (unsigned char *data, int room, unsigned frame)
 {
-	sfile_t	end;
 	int		i, need, n;
 
+	last_row = frame - last_asked == 1 ? last_row + 1 : 0;
+	last_asked = frame;
+	if (!svs.initialized)
+		return State_Joined (data, room);
 	if (!State_MaySave ())
 	{
 		last_good = false;
 		return 0;
 	}
-	last_row = frame - last_asked == 1 ? last_row + 1 : 0;
-	last_asked = frame;
 	if (last_row < STATE_ROW || frame - last_made >= STATE_KEEP)
 		last_good = false;
 	if (!last_good)
@@ -371,7 +679,7 @@ int SV_StateGame (unsigned char *data, int room, unsigned frame)
 			State_Levels ();
 		if (!State_Write ())
 			return 0;
-		need = levels_len + (int)sizeof(end);
+		need = levels_len;
 		for (i = 0 ; i < mem_count ; i++)
 			need += PACKED_ROOM (mem[i].len);
 		if (!State_Room (&last, &last_room, need))
@@ -387,19 +695,18 @@ int SV_StateGame (unsigned char *data, int room, unsigned frame)
 		if (levels_len)
 			memcpy (last + last_len, levels, levels_len);
 		last_len += levels_len;
-		memset (&end, 0, sizeof(end));
-		memcpy (last + last_len, &end, sizeof(end));
-		last_len += sizeof(end);
 		last_made = frame;
 		last_good = true;
 	}
-	if (last_len > room)
+	n = 0;
+	if (last_len <= room)
 	{
-		Com_Printf ("The save state holds for this level only: the game is too large for it.\n");
-		return 0;
+		memcpy (data, last, last_len);
+		n = State_Close (data, last_len, room);
 	}
-	memcpy (data, last, last_len);
-	return last_len;
+	if (!n)
+		Com_Printf ("The save state holds for this level only: the game is too large for it.\n");
+	return n;
 }
 
 static qboolean State_Sealed (const byte *data, int len)
@@ -410,13 +717,38 @@ static qboolean State_Sealed (const byte *data, int len)
 int SV_StateGameValid (const unsigned char *data, int len)
 {
 	sfile_t	f;
-	int		at = 0, files = 0, ret;
+	int		at = 0, files = 0, joined = 0, ret;
 
 	while ((ret = State_Next (data, len, &at, &f)) == 1)
 		if (!strcmp (f.name, "server.ssv") || !strcmp (f.name, "game.ssv"))
 			files++;
-	return !ret && files == 2;
+		else if (!strcmp (f.name, LINK_JOIN))
+			joined++;
+	return !ret && (joined ? joined == 1 && !files : files == 2);
 }
+
+/* In retro_unserialize: the bus is as it was when the state was saved, and so
+ * is this console's port on it. The game is loaded in the next frame. */
+void SV_StateGamePort (const unsigned char *data, int len)
+{
+	sfile_t	f;
+	byte	*port;
+	int		at = 0;
+
+	while (State_Next (data, len, &at, &f) == 1)
+		if (!strcmp (f.name, LINK_PORT))
+		{
+			port = State_Unpack (data + at - f.packed, &f);
+			if (port && Sys_LinkLoad (port, f.len, 0))
+				Sys_LinkLoad (port, f.len, 1);
+			free (port);
+		}
+}
+
+/* What LINK_HOST has, from the load of the files to the start, and LINK_JOIN */
+static byte	*link_host;
+static int	link_host_len;
+static int	link_join;
 
 int SV_StateGameLoad (const unsigned char *data, int len)
 {
@@ -426,63 +758,84 @@ int SV_StateGameLoad (const unsigned char *data, int len)
 	sfile_t	f;
 	RFILE	*out;
 	byte	*file;
-	void	*z;
-	size_t	r, w, got;
-	int		at = 0, ret, good = 1;
+	int		at = 0, good = 1, wiped = 0;
 
-	SV_WipeSavegame ("current");
-	FS_CreatePath (va ("%s/save/current/", savedir));
+	free (link_host);
+	link_host = NULL;
+	link_join = -1;
 	while (good && State_Next (data, len, &at, &f) == 1)
 	{
-		good = 0;
-		file = (byte *)malloc (f.len + 1);
-		z = rinflate_new (-15);
-		if (file && z)
+		if (!strcmp (f.name, LINK_PORT))
+			continue;
+		file = State_Unpack (data + at - f.packed, &f);
+		good = file != NULL;
+		if (!good)
+			break;
+		if (!strcmp (f.name, LINK_JOIN))
 		{
-			rinflate_set_in (z, data + at - f.packed, f.packed);
-			rinflate_set_out (z, file, f.len + 1);
-			got = 0;
-			do
-			{
-				r = w = 0;
-				ret = rinflate_process (z, &r, &w);
-				got += w;
-			} while (ret == RDEFLATE_PROCESS_NEXT && (r || w));
-			if (ret == RDEFLATE_PROCESS_END && got == (size_t)f.len)
-			{
-				Com_sprintf (path, sizeof(path), "%s/save/current/%s", savedir, f.name);
-				out = rfopen (path, "wb");
-				if (out)
-				{
-					good = rfwrite (file, 1, f.len, out) == f.len;
-					rfclose (out);
-					/* (as a saved game's are; the game's own is already, and
-					 * so are those of the other levels) */
-					dot = strrchr (f.name, '.');
-					if (good && dot && !strcmp (dot, ".sav") && !State_Sealed (file, f.len))
-						SV_SealSaveFile (path);
-				}
-			}
+			good = f.len == (int)sizeof(link_join);
+			if (good)
+				memcpy (&link_join, file, sizeof(link_join));
+			good = good && link_join >= 0 && link_join <= 254;
+			free (file);
+			continue;
 		}
-		if (z)
-			rinflate_free (z);
+		if (!strcmp (f.name, LINK_HOST))
+		{
+			free (link_host);
+			link_host = file;
+			link_host_len = f.len;
+			continue;
+		}
+		if (!wiped)
+		{
+			SV_WipeSavegame ("current");
+			FS_CreatePath (va ("%s/save/current/", savedir));
+			wiped = 1;
+		}
+		good = 0;
+		Com_sprintf (path, sizeof(path), "%s/save/current/%s", savedir, f.name);
+		out = rfopen (path, "wb");
+		if (out)
+		{
+			good = rfwrite (file, 1, f.len, out) == f.len;
+			rfclose (out);
+			/* (as a saved game's are; the game's own is already, and
+			 * so are those of the other levels) */
+			dot = strrchr (f.name, '.');
+			if (good && dot && !strcmp (dot, ".sav") && !State_Sealed (file, f.len))
+				SV_SealSaveFile (path);
+		}
 		free (file);
 	}
 	if (!good)
 	{
 		Com_Printf ("The save state's game could not be put into %s/save/current.\n", savedir);
-		SV_WipeSavegame ("current");
+		if (wiped)
+			SV_WipeSavegame ("current");
 	}
 	return good;
 }
 
 void SV_StateGameStart (void)
 {
+	if (link_join >= 0)
+	{
+		CL_JoinAgain (link_join);
+		return;
+	}
 	/* (as the menu's own does: it is not up over the game, nor that paused) */
 	M_ForceMenuOff ();
 	SCR_BeginLoadingPlaque ();
 	SV_ReadServerFile ();
+	if (link_host)
+	{
+		State_ReadSeats (link_host, link_host_len);
+		free (link_host);
+		link_host = NULL;
+	}
 	sv.state = ss_dead;		/* (what is played now is not written) */
+	state_starts = true;
 	SV_Map (false, svs.mapcmd, true);
 }
 
@@ -523,6 +876,9 @@ void SV_StateShutdown (void)
 	last_good = false;
 	last_made = last_asked = 0;
 	last_row = 0;
+	free (link_host);
+	link_host = NULL;
+	SV_StateNewGame ();
 }
 
 /* What a frame changes of the server's. The files it may have open (a demo
@@ -539,6 +895,8 @@ void SV_VisitState (ss_visit_t visit, void *ctx)
 		visit (ctx, svs.client_entities, (int)(sizeof(entity_state_t) * svs.num_client_entities));
 	}
 	SS_VAR (sv_link_lost_at);
+	SS_VAR (seats);
+	SS_VAR (seats_open);
 	SV_VisitWorld (visit, ctx);
 	if (ge && ge->VisitState)
 		ge->VisitState (visit, ctx);

@@ -250,7 +250,8 @@ void SV_Begin_f (void)
 	sv_client->state = cs_spawned;
 
 	// call the game begin function
-	ge->ClientBegin (sv_player);
+	if (!SV_StateBegin (sv_client))
+		ge->ClientBegin (sv_player);
 
 	/* the level's first frame goes to it with the next one run, not up
 	 * to a tenth of a second on */

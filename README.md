@@ -169,8 +169,8 @@ Additional input features:
 - Save states work in every game, and with them rewind and run-ahead. A state is
   exact while its level is up; loaded later, on another level or after a
   restart, it brings the game back as a saved game does. A state of a
-  deathmatch, of Capture the Flag, of a film, of a dead player or of a game
-  with another console in it holds only as long as its level is up.
+  film or of a dead player in a game of one holds only as long as its level
+  is up.
 
 
 ## Multiplayer
@@ -178,8 +178,10 @@ Additional input features:
 Deathmatch, cooperative play and Capture the Flag are played between consoles
 that the frontend links (RetroArch's sessions): one picks "host link game" in
 the multiplayer menu, the others "join link game". Run-ahead,
-rewind and save states work there too, for all consoles together. There is no
-multiplayer over the internet or a local network of its own.
+rewind and save states work there too, for all consoles together: a state that
+is loaded on another level or after a restart has the host bring the level up
+and the others join it again, everybody where he was. There is no multiplayer
+over the internet or a local network of its own.
 
 
 ## Platforms

@@ -9,7 +9,8 @@
  *
  * One the player keeps has the game's own saved game behind the image
  * (server/sv_state.c). It is loaded where the image is good for nothing: on
- * another level, or by another run of the core.
+ * another level, or by another run of the core. One of a console that joined
+ * another's game has where that is, and it is joined again.
  *
  * What is not in it: the renderer, which draws what it is told; what a level
  * loaded; films and music, which go on; the menus.
@@ -622,6 +623,10 @@ ss_result_t SS_Load (const void *data, size_t size, ss_use_t use, int rewinding)
 			if (!put && use != SS_AHEAD)
 				CL_StateLoading ();
 		}
+		/* (one that was to be loaded is not, now) */
+		free (ss_pending);
+		ss_pending = NULL;
+		ss_pending_len = 0;
 		CM_StateLoaded ();
 		CL_StateLoaded (use);
 		SV_StateForget (0);
@@ -639,6 +644,7 @@ ss_result_t SS_Load (const void *data, size_t size, ss_use_t use, int rewinding)
 		return SS_REFUSED;
 	memcpy (ss_pending, (const byte *)data + sizeof(h) + h.image, h.game);
 	ss_pending_len = (int)h.game;
+	SV_StateGamePort (ss_pending, ss_pending_len);
 	return SS_LOADING;
 }
 

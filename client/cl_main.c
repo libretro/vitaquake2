@@ -418,6 +418,11 @@ void CL_Drop (void)
 }
 
 
+/* The game that is joined is one this console was in when a save state was
+ * saved: its player goes on as who he was (server/sv_state.c). Since when it is
+ * asked for, or 0. */
+static int	cl_again;
+
 /*
 =======================
 CL_SendConnectPacket
@@ -443,8 +448,8 @@ void CL_SendConnectPacket (void)
 	port = Cvar_VariableValue ("qport");
 	userinfo_modified = false;
 
-	Netchan_OutOfBandPrint (NS_CLIENT, adr, "connect %i %i %i \"%s\"\n",
-		PROTOCOL_VERSION, port, cls.challenge, Cvar_Userinfo() );
+	Netchan_OutOfBandPrint (NS_CLIENT, adr, "connect %i %i %i \"%s%s\"\n",
+		PROTOCOL_VERSION, port, cls.challenge, Cvar_Userinfo(), cl_again ? "\\again\\1" : "" );
 }
 
 /*
@@ -474,7 +479,15 @@ void CL_CheckForResend (void)
 	if (cls.state != ca_connecting)
 		return;
 
-	if (cls.realtime - cls.connect_time < 3000)
+	if (cl_again && curtime - cl_again > 10000)
+	{
+		Com_Printf ("The game that was saved is not there.\n");
+		cl_again = 0;
+		Cbuf_AddText ("disconnect\n");
+		return;
+	}
+
+	if (cls.realtime - cls.connect_time < (cl_again ? 1000 : 3000))
 		return;
 
 	if (!NET_StringToAdr (cls.servername, &adr))
@@ -500,16 +513,12 @@ CL_Connect_f
 
 ================
 */
-void CL_Connect_f (void)
+static void CL_ConnectTo (const char *name)
 {
-	char	*server;
+	char	server[sizeof(cls.servername)];
 
-	if (Cmd_Argc() != 2)
-	{
-		Com_Printf ("usage: connect <server>\n");
-		return;
-	}
-
+	/* (it may be of what the end of the game there is overwrites) */
+	Q_strlcpy (server, name, sizeof(server));
 	if (Com_ServerState ())
 	{	// if running a local server, kill it and reissue
 		SV_Shutdown (va("Server quit\n", msg), false);
@@ -519,15 +528,44 @@ void CL_Connect_f (void)
 		CL_Disconnect ();
 	}
 
-	server = Cmd_Argv (1);
-
 	NET_Config (true);		// allow remote
 
 	CL_Disconnect ();
 
 	cls.state = ca_connecting;
-	strncpy (cls.servername, server, sizeof(cls.servername)-1);
+	strcpy (cls.servername, server);
 	cls.connect_time = -99999;	// CL_CheckForResend() will fire immediately
+}
+
+void CL_Connect_f (void)
+{
+	if (Cmd_Argc() != 2)
+	{
+		Com_Printf ("usage: connect <server>\n");
+		return;
+	}
+
+	cl_again = 0;
+	CL_ConnectTo (Cmd_Argv (1));
+}
+
+/* Which console of the link bus hosts the game this one has joined and is in:
+ * its index there, or -1 */
+int CL_JoinedIndex (void)
+{
+	return (cls.state == ca_active && cls.netchan.tag && NET_IsLinkAdr (cls.netchan.remote_address)) ?
+		cls.netchan.remote_address.ip[3] : -1;
+}
+
+/* A save state of a game that console hosts was loaded, which it loads too:
+ * back into it, and into the player's own body */
+void CL_JoinAgain (int index)
+{
+	M_ForceMenuOff ();
+	CL_ConnectTo (va ("link:%i", index));
+	/* (what was shown stays until there is more to show) */
+	SCR_BeginLoadingPlaque ();
+	cl_again = curtime ? curtime : 1;
 }
 
 
@@ -889,6 +927,7 @@ void CL_ConnectionlessPacket (void)
 		}
 		Netchan_Setup (NS_CLIENT, &cls.netchan, net_from, cls.quakePort);
 		cls.netchan.tag = NET_IsLinkAdr (net_from) ? (unsigned)cls.challenge : 0;
+		cl_again = 0;
 		MSG_WriteChar (&cls.netchan.message, clc_stringcmd);
 		MSG_WriteString (&cls.netchan.message, "new");
 		cls.state = ca_connected;
@@ -936,6 +975,15 @@ void CL_ConnectionlessPacket (void)
 	{
 		cls.challenge = atoi(Cmd_Argv(1));
 		CL_SendConnectPacket ();
+		return;
+	}
+
+	/* the host has loaded a save state of the game, and this console was in
+	 * it then: it is still connected to the game there was */
+	if (!strcmp(c, "again"))
+	{
+		if (NET_IsLinkAdr (net_from) && CL_JoinedIndex () == net_from.ip[3])
+			CL_JoinAgain (net_from.ip[3]);
 		return;
 	}
 
@@ -1871,6 +1919,7 @@ void CL_LinkLost (int consoles)
 void CL_MainVisitState (ss_visit_t visit, void *ctx)
 {
 	SS_VAR (link_lost_at);
+	SS_VAR (cl_again);
 }
 
 //============================================================================

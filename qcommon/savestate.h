@@ -109,14 +109,14 @@ int			SV_StateGameValid (const unsigned char *data, int len);
 /* (the files are put where a saved game is loaded from; then it is) */
 int			SV_StateGameLoad (const unsigned char *data, int len);
 void		SV_StateGameStart (void);
+/* (what of it is the frontend's bus's is put back at once) */
+void		SV_StateGamePort (const unsigned char *data, int len);
 unsigned	SV_StateWorld (unsigned hash);
 /* what is kept of the last one is not what it would be now; @levels: nor is
  * what is kept of the other levels */
 void		SV_StateForget (int levels);
 void		SV_StateShutdown (void);
-/* (the platform's: whether the module played writes savegames) */
-int			Sys_GameHasSaves (void);
-/* (...and its port on the link bus: Link_StateSave, Link_StateLoad) */
+/* (the platform's: its port on the link bus, Link_StateSave, Link_StateLoad) */
 int			Sys_LinkSave (unsigned char *data, int room);
 int			Sys_LinkLoad (const unsigned char *data, int len, int put);
 

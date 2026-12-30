@@ -559,8 +559,8 @@ Nothing in it is edited here.
 ## Game modules
 
 The base game (`game/`), the mission packs (`rogue/`, `xatrix/`,
-`zaero/`) and Capture the Flag (`ctf/`, from yquake2/ctf; it has no saved
-games and uses the base game's `randk`) are all linked into the one core.
+`zaero/`) and Capture the Flag (`ctf/`, from yquake2/ctf; the player
+makes no saved game of it, a save state does; it uses the base game's `randk`) are all linked into the one core.
 A module's `header/shared.h` and `header/game.h` lay out what the engine
 shares with it - `qboolean` is the engine's `bool`, not an `int` - and the
 tests hold every module's layout to the base game's
@@ -654,10 +654,21 @@ that stays (`Cmd_FitsAhead`), and a film, a menu and a level that starts are
 only shown again, not run (`Com_AheadShows`). Music and a film's sound move on
 in the frame that is heard alone.
 
-In a game that others are in, a state is the image alone: the saved game that
-would be behind it is one console's, and brings back nothing of what the others
-have. So it holds for the level that is up. The same goes for Capture the Flag,
-which writes no saved games (`Sys_GameHasSaves`).
+In a game that others are in, every console has a state of its own and the
+frontend loads them all, so none may refuse what the others take. The host's has
+the saved game behind the image - a deathmatch's and Capture the Flag's too,
+which the player cannot save - and with it who was in the game and the rules the
+menu set (`host.lnk`). A joiner's has where the host is on the bus (`join.lnk`).
+Loaded where the image is good for nothing, the host's console brings the level
+up and keeps everybody's place (`seats`), the joiners' connect to it anew, and
+the game stands still until all are in it again, or for five seconds. Who comes
+back goes on in the body he had (`SV_StateBegin`): the game module's
+`ClientBegin` would put him somewhere else. A console that still has the image
+of its own is told by the host to join again (`again`).
+
+A function that an entity is given has to be in its module's
+`savegame/tables/gamefunc_list.h`, or there is no saved game while the entity
+is there; `run.sh` names one that is missing.
 
 Every module has its own `g_state.c`. What it asks memory for in play has to
 be there from the start (Capture the Flag's menus, `PMenu_Init`): a block that

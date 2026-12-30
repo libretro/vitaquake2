@@ -778,6 +778,10 @@ ReadClient(RFILE *f, gclient_t *client, short save_ver)
 		InitClientResp(client);
 	}
 
+	/* (whom a spectator followed, which is written as it was in memory: he
+	 * is where he was, and follows whom he likes) */
+	client->chase_target = NULL;
+
 	/* (the items the HUD draws by, held to the items there are) */
 	if ((client->pers.selected_item < -1) ||
 		(client->pers.selected_item >= game.num_items))

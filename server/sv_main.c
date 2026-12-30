@@ -279,6 +279,8 @@ void SVC_DirectConnect (void)
 	int			version;
 	int			qport;
 	int			challenge;
+	int			seat, svflags;
+	qboolean	again;
 
 	adr = net_from;
 
@@ -301,6 +303,13 @@ void SVC_DirectConnect (void)
 
 	// force the IP key/value pair so the game can filter based on ip
 	Info_SetValueForKey (userinfo, "ip", NET_AdrToString(net_from));
+
+	/* (a console that a save state brings back into the game: its player
+	 * goes on as who he was. sv_state.c) */
+	again = Info_ValueForKey (userinfo, "again")[0] != 0;
+	Info_RemoveKey (userinfo, "again");
+	seat = SV_StateSeat (adr, Info_ValueForKey (userinfo, "name"));
+	svflags = seat >= 0 ? SV_StateSeatFlags (seat) : 0;
 
 	// attractloop servers are ONLY for local clients
 	if (sv.attractloop)
@@ -352,15 +361,24 @@ void SVC_DirectConnect (void)
 			}
 			Com_Printf ("%s:reconnect\n", NET_AdrToString (adr));
 			newcl = cl;
+			if (again && seat < 0 && cl->state == cs_spawned && cl->edict)
+			{
+				seat = i;
+				svflags = cl->edict->svflags;
+			}
 			goto gotnewcl;
 		}
 	}
 
 	// find a client slot
 	newcl = NULL;
-	for (i=0,cl=svs.clients ; i<maxclients->value ; i++,cl++)
+	if (seat >= 0 && seat < maxclients->value && svs.clients[seat].state == cs_free)
+		newcl = &svs.clients[seat];
+	else
+		seat = -1;
+	for (i=0,cl=svs.clients ; i<maxclients->value && !newcl ; i++,cl++)
 	{
-		if (cl->state == cs_free)
+		if (cl->state == cs_free && !SV_StateSeatKept (i))
 		{
 			newcl = cl;
 			break;
@@ -394,6 +412,12 @@ gotnewcl:
 			Netchan_OutOfBandPrint (NS_SERVER, adr, "print\nConnection refused.\n" );
 		Com_DPrintf ("Game rejected a connection.\n");
 		return;
+	}
+
+	if (seat >= 0)
+	{
+		ent->svflags = svflags;		/* (a spectator is not seen) */
+		SV_StateSeatTaken (seat, svflags);
 	}
 
 	// parse some info from the info strings
@@ -747,7 +771,9 @@ void SV_RunGameFrame (void)
 	sv.time = sv.framenum*100;
 
 	// don't run if paused
-	if (!sv_paused->value || maxclients->value > 1)
+	if (SV_StateWaits ())
+		;	/* (for who was in the game when it was saved) */
+	else if (!sv_paused->value || maxclients->value > 1)
 	{
 		ge->RunFrame ();
 

@@ -3510,12 +3510,6 @@ int Sys_LinkLoad (const unsigned char *data, int len, int put)
    return Link_StateLoad(data, len, put);
 }
 
-/* (Capture the Flag's module writes no savegame) */
-int Sys_GameHasSaves (void)
-{
-   return boot_game_module != GAME_MODULE_CTF;
-}
-
 const struct retro_vfs_interface_info *Sys_FileInterface (void)
 {
    return Disc_Interface() ? Disc_Interface() : &vfs_iface_info;

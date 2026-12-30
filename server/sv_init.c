@@ -230,7 +230,7 @@ void SV_CheckForSavegame (void)
 	if (sv_noreload->value)
 		return;
 
-	if (Cvar_VariableValue ("deathmatch"))
+	if (Cvar_VariableValue ("deathmatch") && !SV_StateStarts ())
 		return;
 
 	Com_sprintf (name, sizeof(name), "%s/save/current/%s.sav", savedir, sv.name);
@@ -328,6 +328,7 @@ void SV_SpawnServer (char *server, char *spawnpoint, server_state_t serverstate,
 	Com_Printf ("------- Server Initialization -------\n");
 
 	Com_DPrintf ("SpawnServer: %s\n",server);
+	SV_StateLevel ();
 	if (sv.demofile)
 		rfclose (sv.demofile);
 
@@ -425,6 +426,7 @@ void SV_SpawnServer (char *server, char *spawnpoint, server_state_t serverstate,
 
 	// check for a savegame
 	SV_CheckForSavegame ();
+	SV_StateStarted ();
 
 	// set serverinfo variable
 	Cvar_FullSet ("mapname", sv.name, CVAR_SERVERINFO | CVAR_NOSET);
@@ -450,6 +452,7 @@ void SV_InitGame (void)
 	 * visit and won't restore a stale save/current level left over from a
 	 * previous game over it. */
 	SV_ResetSessionLevels ();
+	SV_StateNewGame ();
 
 	if (svs.initialized)
 	{

@@ -794,6 +794,10 @@ ReadClient(RFILE *f, gclient_t *client, short save_ver)
 		InitClientResp(client);
 	}
 
+	/* (whom a spectator followed, which is written as it was in memory: he
+	 * is where he was, and follows whom he likes) */
+	client->chase_target = NULL;
+
 	/* (the items the HUD draws by, held to the items there are) */
 	if ((client->pers.selected_item < -1) ||
 		(client->pers.selected_item >= game.num_items))
@@ -1070,6 +1074,60 @@ WriteLevelLocals(RFILE *f)
 }
 
 /*
+ * A deathmatch's rules (dm/tag.c, dm/ball.c) know
+ * who has the token, which entity is the ball, and
+ * the goals. Behind the level, in a deathmatch: that
+ * is saved with a save state only.
+ */
+extern edict_t *dball_ball_entity;
+extern int dball_ball_startpt_count;
+extern int dball_team1_goalscore;
+extern int dball_team2_goalscore;
+extern edict_t *tag_token;
+extern edict_t *tag_owner;
+extern int tag_count;
+
+static void
+WriteRules(RFILE *f)
+{
+	int v[7];
+
+	v[0] = dball_ball_entity ? (int)(dball_ball_entity - g_edicts) : 0;
+	v[1] = tag_token ? (int)(tag_token - g_edicts) : 0;
+	v[2] = tag_owner ? (int)(tag_owner - g_edicts) : 0;
+	v[3] = dball_ball_startpt_count;
+	v[4] = dball_team1_goalscore;
+	v[5] = dball_team2_goalscore;
+	v[6] = tag_count;
+	rfwrite(v, sizeof(v), 1, f);
+}
+
+static edict_t *
+RulesEdict(int num)
+{
+	return ((num > 0) && (num < game.maxentities)) ? &g_edicts[num] : NULL;
+}
+
+static void
+ReadRules(RFILE *f)
+{
+	int v[7];
+
+	if (rfread(v, sizeof(v), 1, f) != 1)
+	{
+		return;
+	}
+
+	dball_ball_entity = RulesEdict(v[0]);
+	tag_token = RulesEdict(v[1]);
+	tag_owner = RulesEdict(v[2]);
+	dball_ball_startpt_count = v[3];
+	dball_team1_goalscore = v[4];
+	dball_team2_goalscore = v[5];
+	tag_count = v[6];
+}
+
+/*
  * Writes the current level
  * into a file.
  */
@@ -1110,6 +1168,11 @@ WriteLevel(const char *filename)
 
 	i = -1;
 	rfwrite(&i, sizeof(i), 1, f);
+
+	if (deathmatch->value)
+	{
+		WriteRules(f);
+	}
 
 	rfclose(f);
 }
@@ -1223,6 +1286,11 @@ ReadLevel(const char *filename)
 		/* let the server rebuild world links for this ent */
 		memset(&ent->area, 0, sizeof(ent->area));
 		gi.linkentity(ent);
+	}
+
+	if (deathmatch->value)
+	{
+		ReadRules(f);
 	}
 
 	rfclose(f);

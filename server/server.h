@@ -326,6 +326,22 @@ int SV_AreaEdicts (vec3_t mins, vec3_t maxs, edict_t **list, int maxcount, int a
 //===================================================================
 
 //
+// sv_state.c: the players of a game that a save state brings back
+//
+int SV_StateSeat (netadr_t adr, char *name);
+qboolean SV_StateSeatKept (int i);
+void SV_StateSeatTaken (int i, int svflags);
+int SV_StateSeatFlags (int i);
+qboolean SV_StateBegin (client_t *cl);
+qboolean SV_StateWaits (void);
+void SV_StateLevel (void);
+qboolean SV_StateStarts (void);
+void SV_StateStarted (void);
+void SV_StateNewGame (void);
+
+//===================================================================
+
+//
 // functions that interact with everything apropriate
 //
 int SV_PointContents (vec3_t p);
