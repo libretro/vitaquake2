@@ -95,13 +95,13 @@ PlayerNoise(edict_t *who, vec3_t where, int type)
 {
 	edict_t *noise;
 
-	if (!who)
+	/* (Soldier of Fortune's people hear by rules of their own: SF_Heard) */
+	if (!who || sof_active)
 	{
 		return;
 	}
 
-	/* (Soldier of Fortune has no silencer, and what it holds is something else) */
-	if ((type == PNOISE_WEAPON) && !sof_active)
+	if (type == PNOISE_WEAPON)
 	{
 		if (who->client->silencer_shots)
 		{
@@ -118,11 +118,6 @@ PlayerNoise(edict_t *who, vec3_t where, int type)
 	if (who->flags & FL_NOTARGET)
 	{
 		return;
-	}
-
-	if (sof_active && (type != PNOISE_SELF))
-	{
-		SF_Noise(where);
 	}
 
 	if (!who->mynoise)

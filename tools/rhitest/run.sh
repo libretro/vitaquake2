@@ -1081,6 +1081,15 @@ linux() {
       return 0
    }
    check "core in software: Soldier of Fortune's people: one is shot, one is missed, and one shoots" sof_people
+   # (one with his back to the player hears a pistol, and not a rifle that
+   # makes no noise)
+   python3 $T/make_pak.py "$WORK/sofhear" sofhear && python3 $T/make_pak.py "$WORK/sofhush" sofhush || fails=$((fails + 1))
+   sof_hears() {
+      met sofhear 1500 A=1 && ! grep -a " died" "$WORK/met.txt" || { echo "he hears what is not there"; return 1; }
+      met sofhear 1500 RHITEST_PAD=120:13:4 && grep -a -q " died" "$WORK/met.txt" || { echo "he hears no shot"; return 1; }
+      met sofhush 1500 RHITEST_PAD=120:13:4 && ! grep -a " died" "$WORK/met.txt" || { echo "he hears a silent shot"; return 1; }
+   }
+   check "core in software: ...one hears a shot behind his back, but no silent one" sof_hears
    # (one behind a panel, which the player can lean past to his left)
    python3 $T/make_pak.py "$WORK/soflean" soflean || fails=$((fails + 1))
    sof_leans() {

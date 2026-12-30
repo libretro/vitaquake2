@@ -45,44 +45,46 @@ typedef struct
 	/* how much each of the two raises the alarm, and what it weighs */
 	float heard, alt_heard;
 	int weight;
+	/* how far off each is heard */
+	float loud, alt_loud;
 } sf_weapon_t;
 
 static const sf_weapon_t sf_weapons[] = {
 	{ "item_weapon_knife", "knife", "READY", "IDLE", "FIRE1_1A", NULL, "DONE", NULL,
-	  NULL, 0, 22, 0, 0, 0, 64, 0, NULL, SHOOTS_BULLET, NULL, NULL, "FIRE2_1", "FIRE2_2", 1, ALT_THROW, 0, 0, 0 },
+	  NULL, 0, 22, 0, 0, 0, 64, 0, NULL, SHOOTS_BULLET, NULL, NULL, "FIRE2_1", "FIRE2_2", 1, ALT_THROW, 0, 0, 0, 0, 0 },
 	{ "item_weapon_pistol1", "pistol1", "READY_A", "IDLE_A", "FIRE1_A", "RELOAD_A", "DONE_A", "DRYFIRE_1HAND",
 	  "item_ammo_sp_pistol", 18, 45, 0, 0.3f, 1.5f, 1536, 1, "weapons/gpistol/fire.wav",
-	  SHOOTS_BULLET, NULL, NULL, NULL, NULL, 0, ALT_NONE, 0.03f, 0, 1 },
+	  SHOOTS_BULLET, NULL, NULL, NULL, NULL, 0, ALT_NONE, 0.03f, 0, 1, 300, 0 },
 	{ "item_weapon_pistol2", "pistol2", "READY_A", "IDLE_A", "FIRE1_A", "RELOAD_A", "DONE_A", "DRYFIRE_LHAND",
 	  "item_ammo_sp_pistol2", 9, 120, 0, 0.2f, 0.8f, 2400, 5, "weapons/dpistol/fire.wav",
-	  SHOOTS_BULLET, NULL, NULL, NULL, NULL, 0, ALT_NONE, 0.08f, 0, 1 },
+	  SHOOTS_BULLET, NULL, NULL, NULL, NULL, 0, ALT_NONE, 0.08f, 0, 1, 700, 0 },
 	{ "item_weapon_machinepistol", "mpistol", "READY", "IDLE", "FIRE2_1", "RELOAD", "DONE", "DRYFIRE",
 	  "item_ammo_sp_pistol", 32, 40, 0, 0.6f, 3.5f, 1536, 0, "weapons/ipistol/fire.wav",
-	  SHOOTS_BULLET, NULL, NULL, NULL, NULL, 0, ALT_NONE, 0, 0, 2 },
+	  SHOOTS_BULLET, NULL, NULL, NULL, NULL, 0, ALT_NONE, 0, 0, 2, 0, 0 },
 	{ "item_weapon_assault_rifle", "assaultrifle", "READY", "IDLE_A", "FIRE1_A", "RELOAD_A", "DONE_A", "DRYFIRE_UP",
 	  "item_ammo_sp_auto", 40, 45, 0, 0.4f, 1.8f, 1536, 0, "weapons/assault/fire.wav",
-	  SHOOTS_BULLET, NULL, NULL, NULL, NULL, 0, ALT_NONE, 0.03f, 0, 2 },
+	  SHOOTS_BULLET, NULL, NULL, NULL, NULL, 0, ALT_NONE, 0.03f, 0, 2, 600, 0 },
 	{ "item_weapon_sniper_rifle", "sniperrifle", "READY", "IDLE_A", "FIRE1", "RELOAD", "DONE_A", "DRYFIRE",
 	  "item_ammo_sp_auto", 6, 80, 0, 0, 0, 4800, 2, "weapons/sniper/fire.wav",
-	  SHOOTS_BULLET, NULL, NULL, "SCOPEIN", NULL, 0, ALT_SCOPE, 0, 0, 2 },
+	  SHOOTS_BULLET, NULL, NULL, "SCOPEIN", NULL, 0, ALT_SCOPE, 0, 0, 2, 0, 0 },
 	{ "item_weapon_shotgun", "shotgun", "READY", "IDLE", "FIRE1", "RELOAD_LOOP", "DONE", "DRYFIRE",
 	  "item_ammo_sp_shotgun", 8, 14, 12, 3.5f, 3.5f, 1024, 5, "weapons/shotgun/fire.wav",
-	  SHOOTS_BULLET, NULL, NULL, NULL, NULL, 0, ALT_NONE, 0.2f, 0, 2 },
+	  SHOOTS_BULLET, NULL, NULL, NULL, NULL, 0, ALT_NONE, 0.2f, 0, 2, 800, 0 },
 	{ "item_weapon_autoshotgun", "autoshotgun", "READY", "IDLE", "FIRE1", "RELOAD", "DONE", "DRYFIRE",
 	  "item_ammo_sp_slug", 10, 100, 0, 1.5f, 1.5f, 1536, 4, "weapons/autoshot/fire.wav",
-	  SHOOTS_SLUG, NULL, NULL, "FIRE2", NULL, 2, ALT_BLAST, 0.04f, 0.02f, 2 },
+	  SHOOTS_SLUG, NULL, NULL, "FIRE2", NULL, 2, ALT_BLAST, 0.04f, 0.02f, 2, 400, 800 },
 	{ "item_weapon_machinegun", "machinegun", "READY", "IDLE", "FIRE1_1", "RELOAD", "DONE", "DRYFIRE",
 	  "item_ammo_sp_auto", 40, 100, 0, 0.1f, 0.4f, 2400, 0, "weapons/mgun/fire.wav",
-	  SHOOTS_BULLET, NULL, NULL, "FIRE2", NULL, 10, ALT_BURNING, 0.08f, 0.01f, 2 },
+	  SHOOTS_BULLET, NULL, NULL, "FIRE2", NULL, 10, ALT_BURNING, 0.08f, 0.01f, 2, 1000, 500 },
 	{ "item_weapon_rocketlauncher", "rocket", "READY", "IDLE", "FIRE1", "RELOAD", "DONE", "DRYFIRE",
 	  "item_ammo_sp_rocket", 4, 250, 0, 0, 0, 0, 0, "weapons/rocket/fire.wav",
-	  SHOOTS_ROCKET, NULL, NULL, "FIRE2", NULL, 1, ALT_SPLIT, 0.2f, 0.1f, 3 },
+	  SHOOTS_ROCKET, NULL, NULL, "FIRE2", NULL, 1, ALT_SPLIT, 0.2f, 0.1f, 3, 0, 0 },
 	{ "item_weapon_flamegun", "flamegun", "READY", "IDLE", "FIRE1_1", NULL, "DONE", "DRYFIRE",
 	  NULL, 60, 10, 0, 0, 0, 280, 0, "weapons/flamegun/fire.wav",
-	  SHOOTS_FLAME, "FIRE1_IDLE", "FIRE1_2", "FIRE2_1", "FIRE2_2", 6, ALT_FIREBALL, 0, 0.3f, 3 },
+	  SHOOTS_FLAME, "FIRE1_IDLE", "FIRE1_2", "FIRE2_1", "FIRE2_2", 6, ALT_FIREBALL, 0, 0.3f, 3, 0, 0 },
 	{ "item_weapon_microwavepulse", "mpg", "READY", "IDLE", "FIRE2", "RELOAD", "DONE", "DRYFIRE",
 	  "item_ammo_sp_battery", 30, 20, 0, 0, 0, 1024, 0, "weapons/mpg/fire.wav",
-	  SHOOTS_BEAM, "FIRE2_LOOP", "FIRE2_END", "FIRE1", "CHARGE", 10, ALT_BURST, 0, 0, 3 }
+	  SHOOTS_BEAM, "FIRE2_LOOP", "FIRE2_END", "FIRE1", "CHARGE", 10, ALT_BURST, 0, 0, 3, 0, 0 }
 };
 
 #define SF_WEAPONS ((int)(sizeof(sf_weapons) / sizeof(sf_weapons[0])))
@@ -510,8 +512,17 @@ SF_Fire(edict_t *ent, const sf_weapon_t *weapon)
 	gi.WriteShort(ent - g_edicts);
 	gi.WriteByte(MZ_SILENCED | MZ_BLASTER2);
 	gi.multicast(ent->s.origin, MULTICAST_PVS);
-	PlayerNoise(ent, start, PNOISE_WEAPON);
+	SF_Heard(ent, start, weapon->loud, NULL);
 	SF_Alarm(weapon->heard);
+}
+
+/* does what he holds kill without a sound */
+qboolean
+SF_Silent(const edict_t *who)
+{
+	const sf_weapon_t *weapon = who->client ? SF_Weapon(who->client->pers.weapon) : NULL;
+
+	return weapon && (weapon->shoots == SHOOTS_BULLET) && !weapon->loud;
 }
 
 /* what else a weapon can do is done */
@@ -550,7 +561,7 @@ SF_AltFire(edict_t *ent, const sf_weapon_t *weapon)
 			return;
 	}
 
-	PlayerNoise(ent, start, PNOISE_WEAPON);
+	SF_Heard(ent, start, weapon->alt_loud, NULL);
 	SF_Alarm(weapon->alt_heard);
 }
 

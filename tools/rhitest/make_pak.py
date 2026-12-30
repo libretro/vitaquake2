@@ -26,7 +26,7 @@ import struct
 import sys
 
 # (Soldier of Fortune's layout)
-SOF_MODES = ('sof', 'soflean', 'sofscope', 'sofbare', 'sofman', 'sofpast', 'soffoe', 'sofscene', 'sofsound', 'sofeffect', 'sofequip', 'sofmission', 'sofdog', 'sofmenu', 'sofpage', 'sofhead', 'sofarm', 'sofsleeve', 'sofmask', 'sofblown', 'sofgren', 'sofbreak', 'soflamp', 'sofgun', 'sofdekker', 'sofuse', 'sofgone',
+SOF_MODES = ('sof', 'sofhear', 'sofhush', 'soflean', 'sofscope', 'sofbare', 'sofman', 'sofpast', 'soffoe', 'sofscene', 'sofsound', 'sofeffect', 'sofequip', 'sofmission', 'sofdog', 'sofmenu', 'sofpage', 'sofhead', 'sofarm', 'sofsleeve', 'sofmask', 'sofblown', 'sofgren', 'sofbreak', 'soflamp', 'sofgun', 'sofdekker', 'sofuse', 'sofgone',
              'soforder', 'sofkill', 'sofhostage', 'sofhostages', 'sofmonitor', 'sofbang', 'sofsides', 'sofbody', 'sofshine', 'sofaim', 'sofaims', 'sofglass', 'sofhalf', 'soffog', 'sofedge', 'sofneck', 'sofgroin', 'sofsaves', 'sofcarry', 'sofalarm', 'sofself')
 
 
@@ -743,7 +743,7 @@ def box_map(mode=''):
         entities = entities.replace(b'"origin" "-64 -100 -30"', b'"origin" "-120 -100 40"')
         entities = entities.replace(b'"classname" "misc_teleporter_dest"', b'"classname" "item_ammo_sp_pistol"')
         entities = entities.replace(b'"angle" "20"', b'"angle" "0"')
-        if mode in ('sofman', 'sofpast', 'soffoe', 'soflean', 'sofhead', 'sofarm', 'sofsleeve', 'sofmask', 'sofneck', 'sofgroin', 'sofgren', 'sofshine'):
+        if mode in ('sofman', 'sofpast', 'soffoe', 'soflean', 'sofhear', 'sofhush', 'sofhead', 'sofarm', 'sofsleeve', 'sofmask', 'sofneck', 'sofgroin', 'sofgren', 'sofshine'):
             # (somebody before the player, whose death is told of: with his
             # back to him, or - soffoe - facing him, and he has seen him)
             entities = entities.replace(b'"classname" "misc_iraq_pottery"\n"origin" "40 30 -40"',
@@ -751,6 +751,14 @@ def box_map(mode=''):
                                             b'"angle" "180"' if mode in ('soffoe', 'soflean') else b'"angle" "180"\n"spawnflags" "524288"' if mode == 'sofgren' else b'"angle" "0"\n"spawnflags" "6"')
                                         + b'\n}\n{\n"classname" "trigger_relay"\n"origin" "0 0 0"\n"targetname" "said"\n"message" "The man is dead."')
             assert b'm_irq_msoldier2b' in entities
+        if mode in ('sofhear', 'sofhush'):
+            # (...with his back to him, blind but not deaf, and the player with
+            # his to him: he has a pistol, or a rifle that is not heard)
+            entities = entities.replace(b'"angle" "0"\n"spawnflags" "6"', b'"angle" "0"\n"spawnflags" "2"')
+            entities = entities.replace(b'"origin" "-64 0 -40"\n"angle" "0"', b'"origin" "-64 0 -40"\n"angle" "180"')
+            assert b'"spawnflags" "2"' in entities and b'"angle" "180"' in entities
+            if mode == 'sofhush':
+                entities = entities.rstrip(b'\0') + b'{\n"classname" "item_weapon_sniper_rifle"\n"origin" "-64 0 -40"\n}\n\0'
         if mode == 'soflean':
             # (...or would have, but for the panel, which the player can
             # lean past to his left)
@@ -1653,7 +1661,7 @@ def main():
                     files['ghoul/objects/generic/chunks_glass/glass_%s.ghb' % size] = ghb('GLASS', 12.0, parts=[
                         ('GLASS0%d' % n, 'GLASS', (0, 0, 0), (1, 1, 1)) for n in (1, 2, 3)])
                 files['ghoul/objects/generic/chunks_glass/glass.tga'] = tga(32, 32, lambda x, y: (0, 255, 255))
-            if mode in ('sofequip', 'sofscope'):
+            if mode in ('sofequip', 'sofscope', 'sofhush'):
                 # (through its scope: black but in the middle, and its rounds)
                 files['pics/scope/vinette.m32'] = m32('vinette', 128, 128, b''.join(
                     bytes((0, 0, 0, 255 if (127 - x) ** 2 + (127 - y) ** 2 > 100 ** 2 else 0)) for y in range(128) for x in range(128)))
@@ -1661,7 +1669,7 @@ def main():
                 files['pics/scope/arrows128_1.m32'] = m32('marks', 128, 128, b''.join(
                     bytes((0, 128, 0, 255 if 48 <= x < 80 and 48 <= y < 80 else 0)) for y in range(128) for x in range(128)))
                 files['pics/scope/bullet.m32'] = m32('bullet', 64, 16, b'\xff' * 4096)
-            if mode == 'sofequip':
+            if mode in ('sofequip', 'sofhush'):
                 rifle = 'ghoul/weapon/inview/sniperrifle/'
                 files[rifle + 'sniperrifle.ghb'] = ghb('PISTOL1', 2.0, place=(-4.0, -12.0, -5.0), sequences=[
                     (name, ((50.0, 'fire', ''), (150.0, 'sound', '/weapons/after')) if name == 'FIRE1' else ())

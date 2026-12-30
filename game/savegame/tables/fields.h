@@ -42,6 +42,7 @@
 {"wait", FOFS(wait), F_FLOAT},
 {"delay", FOFS(delay), F_FLOAT},
 {"random", FOFS(random), F_FLOAT},
+{"alertradius", FOFS(random), F_FLOAT},
 {"move_origin", FOFS(move_origin), F_VECTOR},
 {"move_angles", FOFS(move_angles), F_VECTOR},
 {"style", FOFS(style), F_INT},

@@ -362,9 +362,8 @@ visible(edict_t *self, edict_t *other)
 		return true;
 	}
 
-	/* (Soldier of Fortune: he leans around a corner. Who is not after
-	 * him yet does not see that at once.) */
-	if (sof_active && SF_Leans(other, spot2) && ((self->enemy == other) || (random() < 0.05f)))
+	/* (Soldier of Fortune: he leans around a corner) */
+	if (sof_active && SF_Leans(other, spot2) && SF_Spots(self, other))
 	{
 		spot2[2] += 16;
 		trace = gi.trace(spot1, vec3_origin, vec3_origin, spot2, self, MASK_OPAQUE);
@@ -452,7 +451,12 @@ FoundTarget(edict_t *self)
 	{
 		level.sight_entity = self;
 		level.sight_entity_framenum = level.framenum;
-		level.sight_entity->light_level = 128;
+
+		/* (Soldier of Fortune's people have what they lost there) */
+		if (!sof_active)
+		{
+			level.sight_entity->light_level = 128;
+		}
 	}
 
 	self->show_hostile = level.time + 1; /* wake up other monsters */

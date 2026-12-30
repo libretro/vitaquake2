@@ -256,7 +256,7 @@ SF_Burst(edict_t *rocket, cplane_t *plane)
 	}
 
 	SF_Effect(SF_EffectIndex("weapons/world/rocketexplode"), rocket->s.origin, normal, NULL);
-	SF_Noise(rocket->s.origin);
+	SF_Heard(rocket->owner ? rocket->owner : g_edicts, rocket->s.origin, 128, NULL);
 	SF_Alarm(0.4f);
 }
 

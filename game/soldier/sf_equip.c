@@ -168,7 +168,7 @@ SF_GoOff(edict_t *self, vec3_t up)
 		SF_Effect(SF_EffectIndex(is->burst), at, up, NULL);
 	}
 
-	SF_Noise(self->s.origin);
+	SF_Heard(owner, self->s.origin, 128, NULL);
 	SF_Alarm((T_KIND(self) == THROWN_C4) ? 0.6f : (T_KIND(self) == THROWN_BLAST) ? 0.1f :
 			(T_KIND(self) == THROWN_BURNING) ? 0.3f : (T_KIND(self) == THROWN_FLASHPACK) ? 0 : 0.4f);
 

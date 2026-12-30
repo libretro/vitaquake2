@@ -333,7 +333,10 @@ static const sf_place_t sf_places[] = {
 #define FLAG_SIZE 8			/* (a dog as large as any) */
 #define FLAG_DORMANT 16
 #define FLAG_INATTENTIVE 32
+#define FLAG_WAKES 64		/* (at once, wherever the player is) */
 #define FLAG_FIRM 128
+#define FLAG_ALONE 8192		/* calls nobody (any more) */
+#define FLAG_AWAKE 0x40000000	/* (none of the level's) */
 #define FLAG_LIES 65536
 #define FLAG_UNARMED 131072
 #define FLAG_THROWS 524288
@@ -357,6 +360,9 @@ enum
 #define P_HITIN(ent) ((ent)->gib_health)	/* (PART_...) */
 #define P_STUCK(ent) ((ent)->monsterinfo.nextframe)
 #define P_LOOKED(ent) ((ent)->powerarmor_time)
+#define P_HEARS(ent) ((ent)->mynoise)		/* who was heard, till he looks for him */
+#define P_SPOTTED(ent) ((ent)->last_sound_time)	/* when he made out whoever leans around a corner */
+#define P_ALERTRADIUS(ent) ((ent)->random)	/* who is as near is noticed behind his back */
 #define P_LEG(ent) ((ent)->volume)			/* 0: on his way to a corner; else what he does there */
 #define P_SITS(ent) ((ent)->count)			/* (a dog: it does) */
 #define P_SPOKE(ent) ((ent)->fly_sound_debounce_time)
@@ -647,6 +653,14 @@ SF_ShotAt(edict_t *self, vec3_t from, vec3_t at)
 
 	tr = gi.trace(from, NULL, NULL, at, self, MASK_SHOT);
 	return SF_Whose(tr.ent) == who;
+}
+
+/* he is about, and looks and listens */
+static void
+SF_Alert(edict_t *self)
+{
+	P_FLAGS(self) &= ~(FLAG_BLIND | FLAG_DEAF | FLAG_INATTENTIVE);
+	P_FLAGS(self) |= FLAG_AWAKE;
 }
 
 /* can he shoot at whom he is after from here */
@@ -1126,6 +1140,8 @@ SF_ToPlayer(int damage)
 	return take < 1 ? 1 : take;
 }
 
+static void SF_ShotPast(edict_t *who, vec3_t start, vec3_t dir);
+
 /*
  * A shot that finds what of somebody it goes into: past his ear is past him.
  */
@@ -1228,6 +1244,12 @@ SF_Bullet(edict_t *self, vec3_t start, vec3_t aim, int damage, int kick,
 	}
 
 	SF_Impact(&tr, dir, damage);
+
+	if (self->client)
+	{
+		SF_ShotPast(self, start, dir);
+		SF_Heard(self, tr.endpos, 60, NULL);
+	}
 }
 
 /* is one of the words in a name */
@@ -1499,76 +1521,269 @@ SF_PersonFire(edict_t *self)
 	SF_ShootAt(self, start, dir);
 }
 
+/* Nobody notices anything before the player has come near, or one of them
+ * lies dead by him. */
+static qboolean
+SF_Awake(edict_t *self)
+{
+	const edict_t *player = level.sight_client;
+	vec3_t v;
+	int i;
+
+	if (P_FLAGS(self) & (FLAG_AWAKE | FLAG_WAKES))
+	{
+		return true;
+	}
+
+	if (player)
+	{
+		VectorSubtract(player->s.origin, self->s.origin, v);
+
+		if (DotProduct(v, v) < 800 * 800)
+		{
+			P_FLAGS(self) |= FLAG_AWAKE;
+			return true;
+		}
+	}
+
+	/* (once a second, not all of them at the same time) */
+	for (i = (int)maxclients->value + 1; !((level.framenum + self->s.number) % 10) && (i < globals.num_edicts); i++)
+	{
+		if (g_edicts[i].inuse && SF_Person(&g_edicts[i]) && (g_edicts[i].deadflag == DEAD_DEAD))
+		{
+			VectorSubtract(g_edicts[i].s.origin, self->s.origin, v);
+
+			if (DotProduct(v, v) < 200 * 200)
+			{
+				P_FLAGS(self) |= FLAG_AWAKE;
+				return true;
+			}
+		}
+	}
+
+	return false;
+}
+
+/* does he face it: who moves is noticed further to the side */
+static qboolean
+SF_Faces(edict_t *self, const edict_t *other)
+{
+	float speed = DotProduct(other->velocity, other->velocity), least = -0.2f;
+	vec3_t v, forward;
+
+	if (P_FLAGS(self) & FLAG_INATTENTIVE)
+	{
+		speed *= 0.01f;
+		least += 0.225f;
+	}
+
+	least -= (speed > 40000) ? 0.5f : (speed > 10000) ? 0.25f : 0;
+	AngleVectors(self->s.angles, forward, NULL, NULL);
+	VectorSubtract(other->s.origin, self->s.origin, v);
+	VectorNormalize(v);
+	return DotProduct(v, forward) > least;
+}
+
+/* Does he make out the head of somebody who leans around a corner: not at
+ * once, later the darker it is there, and then for a while. */
+qboolean
+SF_Spots(edict_t *self, const edict_t *other)
+{
+	float much = 0.5f * (other->light_level / 128.0f * 0.75f + 0.25f);
+
+	if (!SF_Person(self) || (P_SPOTTED(self) && (level.time < P_SPOTTED(self) + 4)))
+	{
+		return true;
+	}
+
+	if (random() >= (self->enemy ? much : much * 0.1f))
+	{
+		return false;
+	}
+
+	P_SPOTTED(self) = level.time;
+	return self->enemy || (other->light_level >= 64);
+}
+
+/* is it anything to him that somebody is heard */
+static qboolean
+SF_Heeds(edict_t *self, edict_t *who)
+{
+	return (SF_Arm(self)->kind == ARMS_NONE) || SF_IsFoe(self, who);
+}
+
+/* (whom a script has begin calls nobody) */
+void
+SF_Alone(edict_t *who)
+{
+	if (SF_Person(who))
+	{
+		P_FLAGS(who) |= FLAG_ALONE;
+	}
+}
+
+/* Something is heard: by whom, how far, and (or NULL) who died of it without
+ * a sound, which only those know who see him. */
+void
+SF_Heard(edict_t *who, vec3_t where, float radius, edict_t *quiet)
+{
+	const edict_t *player = level.sight_client;
+	edict_t *ent;
+	vec3_t v;
+	int i;
+
+	if (deathmatch->value || (radius <= 0) || (who->flags & FL_NOTARGET))
+	{
+		return;
+	}
+
+	for (i = (int)maxclients->value + 1; i < globals.num_edicts; i++)
+	{
+		ent = &g_edicts[i];
+
+		if (!ent->inuse || (ent == who) || (ent == quiet) || !SF_Person(ent) || (ent->health <= 0) ||
+			(P_FLAGS(ent) & (FLAG_DORMANT | FLAG_DEAF)))
+		{
+			continue;
+		}
+
+		VectorSubtract(where, ent->s.origin, v);
+
+		if (DotProduct(v, v) > radius * radius)
+		{
+			continue;
+		}
+
+		if (!(P_FLAGS(ent) & (FLAG_AWAKE | FLAG_WAKES)))
+		{
+			if (!player)
+			{
+				continue;
+			}
+
+			VectorSubtract(player->s.origin, ent->s.origin, v);
+
+			if (v[0] * v[0] + v[1] * v[1] + 16 * v[2] * v[2] >= 1024 * 1024)
+			{
+				continue;
+			}
+		}
+
+		if (SF_Heeds(ent, who) && (!quiet || (!(P_FLAGS(ent) & FLAG_BLIND) && SF_Faces(ent, quiet) && visible(ent, quiet))))
+		{
+			P_HEARS(ent) = who;
+		}
+	}
+
+	if (!quiet)
+	{
+		SF_Noise(where);
+	}
+}
+
+/* who stands about where the player shot at nothing knows of it */
+static void
+SF_ShotPast(edict_t *who, vec3_t start, vec3_t dir)
+{
+	edict_t *ent;
+	vec3_t v;
+	float dist, dot;
+	int i;
+
+	if (deathmatch->value || (who->flags & FL_NOTARGET))
+	{
+		return;
+	}
+
+	for (i = (int)maxclients->value + 1; i < globals.num_edicts; i++)
+	{
+		ent = &g_edicts[i];
+
+		if (!ent->inuse || !SF_Person(ent) || (ent->health <= 0) || (P_FLAGS(ent) & (FLAG_DORMANT | FLAG_DEAF)))
+		{
+			continue;
+		}
+
+		VectorSubtract(ent->s.origin, start, v);
+		dist = VectorNormalize(v);
+		dot = DotProduct(v, dir);
+
+		if ((dist < 800) && (dot > 0.9397f) && SF_Heeds(ent, who))
+		{
+			P_HEARS(ent) = who;
+		}
+	}
+}
+
+/* he knows of somebody: those near him do, too, but once */
+static void
+SF_CallHelp(edict_t *self, edict_t *foe)
+{
+	vec3_t v;
+
+	VectorSubtract(foe->s.origin, self->s.origin, v);
+
+	if (!(P_FLAGS(self) & FLAG_ALONE) && (DotProduct(v, v) < 1000 * 1000))
+	{
+		P_FLAGS(self) |= FLAG_ALONE;
+		SF_Heard(foe, self->s.origin, 500, NULL);
+		P_HEARS(self) = NULL;
+	}
+}
+
 /* is there anybody to go after */
 static qboolean
 SF_Look(edict_t *self)
 {
-	edict_t *other = level.sight_client, *seen = NULL;
+	edict_t *other = level.sight_client, *seen = NULL, *heard = P_HEARS(self);
 	const sf_person_t *who = SF_Person(self);
-	vec3_t v, forward;
-	float dist;
+	vec3_t v;
+	float dist, near_by;
 	int flags = P_FLAGS(self), i;
 
-	if (SF_Arm(self)->kind == ARMS_HORNS)
+	if ((SF_Arm(self)->kind == ARMS_HORNS) || !SF_Awake(self))
 	{
 		return false;
+	}
+
+	P_HEARS(self) = NULL;
+
+	if (heard && (!heard->inuse || (heard->flags & FL_NOTARGET)))
+	{
+		heard = NULL;
 	}
 
 	if (SF_Arm(self)->kind == ARMS_NONE)
 	{
 		/* (it is shots they fear) */
-		if (level.sound_entity && level.sound_entity->inuse &&
-			(level.sound_entity_framenum >= (level.framenum - 1)) && !(flags & FLAG_DEAF))
+		if (heard)
 		{
-			VectorSubtract(level.sound_entity->s.origin, self->s.origin, v);
-
-			if ((VectorLength(v) < 700) && gi.inPHS(level.sound_entity->s.origin, self->s.origin))
-			{
-				VectorCopy(level.sound_entity->s.origin, self->monsterinfo.last_sighting);
-				self->enemy = NULL;
-				SF_PersonRun(self);
-				return true;
-			}
+			VectorCopy(heard->s.origin, self->monsterinfo.last_sighting);
+			self->enemy = NULL;
+			SF_PersonRun(self);
+			return true;
 		}
 
 		return false;
 	}
 
-	AngleVectors(self->s.angles, forward, NULL, NULL);
-
 	if (SF_IsFoe(self, other))
 	{
 		VectorSubtract(other->s.origin, self->s.origin, v);
-		dist = VectorNormalize(v);
+		dist = VectorLength(v);
+		near_by = (P_ALERTRADIUS(self) < 0.1f) ? 75 : P_ALERTRADIUS(self);
 
-		if ((dist < 75) || (!(flags & FLAG_BLIND) && (dist < 1500) && (other->timestamp < level.time) &&
-			 (DotProduct(v, forward) > ((flags & FLAG_INATTENTIVE) ? 0.5f : -0.2f))))
-		{
-			if (visible(self, other))
-			{
-				seen = other;
-			}
-		}
-
-		if (!seen && !(flags & FLAG_DEAF) && level.sound_entity &&
-			(level.sound_entity_framenum >= (level.framenum - 1)) && (dist < 1000) &&
-			gi.inPHS(self->s.origin, other->s.origin))
+		/* (in a safe place he is not seen but from very near) */
+		if ((dist <= near_by) || (!(flags & FLAG_BLIND) && (dist < 1500) &&
+			 ((dist < 80) || ((other->timestamp < level.time) && SF_Faces(self, other))) && visible(self, other)))
 		{
 			seen = other;
 		}
+	}
 
-		/* (somebody else has) */
-		if (!seen && !(flags & FLAG_BLIND) && level.sight_entity && (level.sight_entity != self) &&
-			(level.sight_entity_framenum >= (level.framenum - 1)) && level.sight_entity->inuse &&
-			(level.sight_entity->enemy == other) && SF_SameSide(self, level.sight_entity))
-		{
-			VectorSubtract(level.sight_entity->s.origin, self->s.origin, v);
-
-			if ((VectorLength(v) < 500) && visible(self, level.sight_entity))
-			{
-				seen = other;
-			}
-		}
+	if (!seen && heard && SF_IsFoe(self, heard))
+	{
+		seen = heard;
 	}
 
 	/* (now and then, whether any of the others' are about) */
@@ -1600,13 +1815,14 @@ SF_Look(edict_t *self)
 	}
 
 	self->enemy = seen;
-	P_FLAGS(self) &= ~(FLAG_BLIND | FLAG_DEAF | FLAG_INATTENTIVE);
+	SF_Alert(self);
 
 	if (seen->client && (who->side != SIDE_OURS))
 	{
 		SF_Call(self);
 	}
 
+	SF_CallHelp(self, seen);
 	FoundTarget(self);
 	return true;
 }
@@ -2565,7 +2781,8 @@ SF_PersonPain(edict_t *self, edict_t *other, float kick, int damage)
 {
 	const char *list;
 
-	P_FLAGS(self) &= ~(FLAG_BLIND | FLAG_DEAF | FLAG_INATTENTIVE);
+	SF_Alert(self);
+	P_FLAGS(self) |= FLAG_ALONE;
 	self->s.skinnum |= SKIN_PAIN;
 
 	/* (who is somewhere on his way goes on when it was but a door) */
@@ -2800,6 +3017,13 @@ SF_PersonDie(edict_t *self, edict_t *inflictor, edict_t *attacker, int damage,
 	}
 
 	SF_OrdersEnd(self);
+
+	/* (it is heard, but for what makes no noise: that must be seen) */
+	if (attacker && (attacker != self) && (attacker->client || SF_Person(attacker)) && !SF_InScene())
+	{
+		SF_Heard(attacker, self->s.origin, 600, SF_Silent(attacker) ? self : NULL);
+	}
+
 	behind = attacker && (attacker != self) && SF_Behind(self, attacker);
 	self->deadflag = DEAD_DEAD;
 	self->takedamage = DAMAGE_YES;
@@ -2973,7 +3197,7 @@ SF_PersonUse(edict_t *self, edict_t *other, edict_t *activator)
 		return;
 	}
 
-	P_FLAGS(self) &= ~(FLAG_BLIND | FLAG_DEAF | FLAG_INATTENTIVE);
+	SF_Alert(self);
 	SF_WakePerson(self);
 
 	if (!self->enemy && (P_DOES(self) != DO_ACT) && (SF_Arm(self)->kind != ARMS_NONE) &&
@@ -2981,6 +3205,7 @@ SF_PersonUse(edict_t *self, edict_t *other, edict_t *activator)
 	{
 		self->enemy = activator;
 		SF_Call(self);
+		SF_CallHelp(self, activator);
 		FoundTarget(self);
 		return;
 	}
@@ -3177,7 +3402,14 @@ SF_SpawnPerson(edict_t *ent)
 	SF_SetModel(ent, name);
 	SF_PrecachePerson(who, ent->model);
 	P_WHO(ent) = i + 1;
-	P_FLAGS(ent) = ent->spawnflags;
+	P_FLAGS(ent) = ent->spawnflags & ~FLAG_AWAKE;
+
+	/* (who has a place to fight from calls nobody to it) */
+	if (ent->combattarget)
+	{
+		P_FLAGS(ent) |= FLAG_ALONE;
+	}
+
 	ent->spawnflags = 0;
 	VectorSet(ent->mins, -16, -16, -32);
 	VectorSet(ent->maxs, 16, 16, 41);

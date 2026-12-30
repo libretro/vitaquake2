@@ -532,7 +532,7 @@ SF_AlarmFrame(void)
 			is->warned = level.time;
 			gi.sound(player, CHAN_AUTO, gi.soundindex("misc/padd/max.wav"), 1, ATTN_NONE, 0);
 			/* (whoever is near knows where he is) */
-			PlayerNoise(player, player->s.origin, PNOISE_SELF);
+			SF_Heard(player, player->s.origin, 1000, NULL);
 		}
 
 		if (level.time >= is->came + sf_spawning[row].often_up)

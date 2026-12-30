@@ -2579,6 +2579,7 @@ SF_RunScript(int slot)
 				{
 					edict_t *who = SF_Entity(script->activator);
 
+					SF_Alone(ent);
 					ent->use(ent, SF_Entity(script->entity), who ? who : ent);
 				}
 
