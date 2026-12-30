@@ -1399,6 +1399,10 @@ def main():
              # was heard from, twice: "status")
              'linkhost': b'l1;map box;l2;l3',
              'linkjoin': b'set name joinman;menu_joinserver;w10;w10;connect link:0',
+             # (...and leaves it, for its menu or a game of its own: a save
+             # state brings it back)
+             'linkleaves': b'set name joinman;bind AUX3 disconnect;menu_joinserver;w10;w10;connect link:0',
+             'linkaway': b'set name joinman;bind AUX3 own;menu_joinserver;w10;w10;connect link:0',
              # (...with a third console on the bus before the host's, its
              # multiplayer menu up and nothing more)
              'linkjoin1': b'set name joinman;menu_joinserver;w10;w10;connect link:1',
@@ -1471,6 +1475,7 @@ def main():
         # has two behind it; and where there is no end to them)
         start = b'set skill 5;set sk_saving 3;map box;w100;quicksave;w10;quicksave;w10;q2'
     files['default.cfg'] = (b'alias l1 "set name hostman;set hostname rhitest;set deathmatch 1;set maxclients 4"\n'
+                            + b'alias own "map box"\n'
                             + b'alias w1000 "w100;w100;w100;w100;w100;w100;w100;w100;w100;w100"\n'
                             + b'alias l1c "set name hostman;set hostname rhitest;set deathmatch 0;set coop 1;set maxclients 4"\n'
                             + b'alias l2 "w100;w100;say hello-host;status"\n'

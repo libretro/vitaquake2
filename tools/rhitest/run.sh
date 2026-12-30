@@ -292,6 +292,26 @@ for i, v in enumerate(out):
    return 0
 }
 
+save_names() { # each function that is put into an entity is in its module's savegame/tables/gamefunc_list.h
+   for game in game rogue xatrix zaero ctf; do
+      python3 - $game <<'END' || return 1
+import glob, re, sys
+m = sys.argv[1]
+text = {f: open(f, encoding='latin1').read() for f in glob.glob(m + '/**/*.c', recursive=True)}
+# (Zaero's developers' tools are not built)
+text = {f: re.sub(r'/\*.*?\*/|//[^\n]*', '', s, flags=re.S) for f, s in text.items() if '_Z_TESTMODE' not in s[:200]}
+known = set(re.findall(r'\{"(\w+)"', open(m + '/savegame/tables/gamefunc_list.h').read()))
+fields = 'prethink|think|blocked|touch|use|pain|die|endfunc|stand|idle|search|walk|run|dodge|attack|melee|sight|checkattack'
+used = set(n for s in text.values() for n in re.findall(r'(?:->|\.)(?:%s)\s*=\s*&?(\w+)\s*;' % fields, s))
+made = set(n for s in text.values() for n in re.findall(r'(?m)^(?:[a-z_][\w \t\*]*\s)?(\w+)[ \t]*\([^;{}()]*\)\s*\{', s))
+missing = sorted((used & made) - known)
+if missing:
+    print('%s: not in its saved games: %s' % (m, ' '.join(missing)))
+sys.exit(bool(missing) or len(used & known) < 50)
+END
+   done
+}
+
 layouts() { # every game module lays out what it shares with the engine as the base game does
    want=
    for game in game rogue xatrix zaero ctf; do
@@ -410,6 +430,40 @@ print("link: %d frames ahead, %d of %d pictures are others" % (n, len(bad), len(
 sys.exit(len(bad) > 4 or len(seen) < 100)
 END
 }
+session_kept() { # session_kept GAME HOST JOIN AT [MODE]: a state of two consoles is written, and loaded by two that are in no game
+   rm -f "$WORK/session.state"
+   session ${5:-play} "$2/$1" "$3/$1" RHITEST_SAVE=$4:"$WORK/session.state" && [ -s "$WORK/session.state" ] || return 1
+   for how in RHITEST_AHEAD=0 RHITEST_AHEAD=2 RHITEST_LINK_ORDER=1; do
+      session play "linkidle/$1" "linkidle/$1" RHITEST_LOAD=5:"$WORK/session.state" $how || return 1
+   done
+}
+session_back() { # session_back HOST JOIN SAVED LOADED MODE [HOW]: ...and loaded by the same two, which are not where they were
+   rm -f "$WORK/session.state"
+   case $5 in coop) how=coop;; *) how=play;; esac
+   [ -z "${6:-}" ] || how=play
+   session $how "$1/baseq2" "$2/baseq2" RHITEST_SAVE=$3:"$WORK/session.state" && [ -s "$WORK/session.state" ] || return 1
+   for how in RHITEST_AHEAD=0 RHITEST_AHEAD=2; do
+      session $5 "$1/baseq2" "$2/baseq2" RHITEST_LOAD=$4:"$WORK/session.state" $how ${6:-} || return 1
+   done
+}
+session_damaged() { # one of a session with a byte changed is taken by nobody
+   session play linkhost/baseq2 linkjoin/baseq2 RHITEST_SAVE=120:"$WORK/session.state" || return 1
+   for n in 1 2 3 4 5 6 7 8 9 10 11 12; do
+      session play linkhost/baseq2 linkjoin/baseq2 RHITEST_LOAD=100:"$WORK/session.state" RHITEST_LOAD_BAD=$n || return 1
+   done
+}
+session_three() {
+   rm -f "$WORK/session.state"
+   third="$WORK/link_c.so $WORK/linkjoin2/baseq2/pak0.pak"
+   session three linkhost/baseq2 linkjoin/baseq2 RHITEST_SAVE=200:"$WORK/session.state" && [ -s "$WORK/session.state" ] \
+      && third="$WORK/link_c.so $WORK/linkidle/baseq2/pak0.pak" \
+      && session three linkidle/baseq2 linkidle/baseq2 RHITEST_LOAD=5:"$WORK/session.state"
+}
+session() { # session MODE HOST JOIN NAME=VALUE...: with "three" there is $third too
+   way=$1; host=$2; join=$3; shift 3
+   env RHITEST_MOVE=2 "$@" "$WORK/host_link" "$WORK/link_a.so" "$WORK/link_b.so" "$WORK/$host/pak0.pak" "$WORK/$join/pak0.pak" \
+      $way $([ $way != three ] || echo $third)
+}
 state_kept() { # state_kept FRAMES [GAME]: a state is written, and loaded by another run of the core, which has none of its files
    rm -rf "$WORK/state.a" "$WORK/state.b"; mkdir -p "$WORK/state.a" "$WORK/state.b"
    RHITEST_SAVES="$WORK/state.a" "$WORK/host_state" "$CORE" "$WORK/fight/${2:-baseq2}/pak0.pak" "$1" save "$WORK/kept.state" || return 1
@@ -443,14 +497,14 @@ states() { # the frontend's save states (qcommon/savestate.c)
    check "states: ...not in a film, which goes on as it does" film_ahead
    check "states: gone back a frame at a time" on 200 rewind 200
    check "states: ...no further than to where the level began" env RHITEST_LEAST=100 RHITEST_SAVES="$WORK/state.dir" "$WORK/host_state" "$CORE" "$WORK/fight/baseq2/pak0.pak" 300 rewind 400
-   # (Capture the Flag has data of its own - teams, flags, the menu - and no
-   # saved game for another run of the core)
+   # (Capture the Flag has data of its own - teams, flags, the menu)
    python3 $T/make_pak.py "$WORK/flags" flags && mkdir -p "$WORK/fight/ctf" && cp "$WORK/flags/baseq2/pak0.pak" "$WORK/fight/ctf/" || fails=$((fails + 1))
    in_ctf() { env RHITEST_SAVES="$WORK/state.dir" "$WORK/host_state" "$CORE" "$WORK/fight/ctf/pak0.pak" "$@"; }
    check "states: ctf, played again from one, with all that a frame changes" state_whole 100 ctf
    check "states: ctf, ...later on, in a team" state_whole 700 ctf
    check "states: ctf, ...run ahead" in_ctf 160 ahead 2
    check "states: ctf, ...gone back a frame at a time" in_ctf 300 rewind 200
+   check "states: ctf, ...loaded by another run of the core" state_kept 700 ctf
    for game in rogue xatrix zaero; do
       mkdir -p "$WORK/fight/$game" && cp "$WORK/fight/baseq2/pak0.pak" "$WORK/fight/$game/"
       in_pack() { env RHITEST_SAVES="$WORK/state.dir" "$@"; }
@@ -1556,6 +1610,7 @@ sys.exit(not (well > 190 and hurt < well - 10))" "$WORK/alarm.rgba" "$WORK/calm.
    check "core: reads no clock" no_clock
    check "core: prints nothing itself and ends nothing" no_stdio
    check "core: its random numbers are its own" no_libc_rand
+   check "core: a function an entity has is known to the module's saved games by name" save_names
    check "core: every game module shares the engine's structures as the base game lays them out" layouts
    # (two consoles of the core on a link bus, tools/rhitest/host_link.c:
    # one hosts a game, the other finds it in the join menu and joins it,
@@ -1614,6 +1669,23 @@ sys.exit(not (well > 190 and hurt < well - 10))" "$WORK/alarm.rgba" "$WORK/calm.
    linked "...gone back to a state, and played again" linkhost/baseq2 linkjoin/baseq2 three RHITEST_AGAIN=30
    linked "Capture the Flag, a team each, run ahead" linkflags/ctf linkflagged/ctf play RHITEST_AHEAD=2
    linked "...gone back to a state, and played again" linkflags/ctf linkflagged/ctf play RHITEST_AGAIN=30
+   # (one that is loaded where its level is not up: the host's console brings
+   # it up again, the others join it again, and everybody is where he was)
+   for m in linkleaves linkaway; do python3 $T/make_pak.py "$WORK/$m" $m || fails=$((fails + 1)); done
+   for game in rogue zaero ctf; do
+      for m in linkhost linkjoin linkidle; do mkdir -p "$WORK/$m/$game" && cp "$WORK/$m/baseq2/pak0.pak" "$WORK/$m/$game/" || fails=$((fails + 1)); done
+   done
+   check "link: a state is loaded by another run of the cores" session_kept baseq2 linkhost linkjoin 120
+   check "link: ...of a cooperative game" session_kept baseq2 linkcoop linkjoin 170 coop
+   check "link: ...of a deathmatch of Rogue's" session_kept rogue linkhost linkjoin 120
+   check "link: ...of a deathmatch of Zaero's" session_kept zaero linkhost linkjoin 130
+   check "link: ...of Capture the Flag" session_kept ctf linkflags linkflagged 130
+   check "link: ...of three" session_three
+   check "link: a state is loaded on another level" session_back linkcoop linkjoin 170 400 coop
+   check "link: ...with the joiner gone from the game" session_back linkhost linkleaves 120 220 garbage RHITEST_LEAVE=140
+   check "link: ...and the host on another level" session_back linkcoop linkleaves 120 400 coop RHITEST_LEAVE=140
+   check "link: ...and the joiner in a game of his own" session_back linkhost linkaway 120 230 garbage RHITEST_LEAVE=140
+   check "link: a damaged one is loaded by nobody" session_damaged
    check "core: a menu opened with no level up is drawn" "$WORK/host_soft" "$CORE" "$WORK/menustart/baseq2/pak0.pak" 60 960x544 960 544
    check "link: the multiplayer and join menus without a link bus" "$WORK/host_soft" "$CORE" "$WORK/linkmenu/baseq2/pak0.pak" 180 960x544 960 544
    check "core: two runs are the same sample for sample, pixel for pixel" same_run env RHITEST_AUDIO=900 "$WORK/host_soft" "$CORE" "$WORK/data/baseq2/pak0.pak" 300 960x544 960 544
@@ -1975,6 +2047,18 @@ windows() {
    wlinked() { ( cd "$WORK" && env RHITEST_MOVE=1 "$1" timeout 600 "$WINE" host_link.exe "Z:$WORK/link_a.dll" "Z:$WORK/link_b.dll" "Z:$WORK/linkhost/baseq2/pak0.pak" "Z:$WORK/linkjoin/baseq2/pak0.pak" play ); }
    check "link: ...a frame run ahead" wlinked RHITEST_AHEAD=1
    check "link: ...gone back to a state, and played again" wlinked RHITEST_AGAIN=30
+   # (the state's file is where the program is run)
+   wsession() { host=$1; join=$2; shift 2; ( cd "$WORK" && env RHITEST_MOVE=2 "$@" timeout 600 "$WINE" host_link.exe "Z:$WORK/link_a.dll" "Z:$WORK/link_b.dll" "Z:$WORK/$host/pak0.pak" "Z:$WORK/$join/pak0.pak" play ); }
+   wkept() { # wkept GAME HOST JOIN AT
+      rm -f "$WORK/session.state"
+      wsession "$2/$1" "$3/$1" RHITEST_SAVE=$4:session.state && [ -s "$WORK/session.state" ] || return 1
+      wsession "linkidle/$1" "linkidle/$1" RHITEST_LOAD=5:session.state && wsession "linkidle/$1" "linkidle/$1" RHITEST_LOAD=5:session.state RHITEST_AHEAD=2
+   }
+   for m in linkflags linkflagged linkidle; do
+      python3 $T/make_pak.py "$WORK/$m" $m && mkdir -p "$WORK/$m/ctf" && cp "$WORK/$m/baseq2/pak0.pak" "$WORK/$m/ctf/" || fails=$((fails + 1))
+   done
+   check "link: a state is loaded by another run of the cores" wkept baseq2 linkhost linkjoin 120
+   check "link: ...of Capture the Flag" wkept ctf linkflags linkflagged 130
    check "core's film: its sound is whole" wfilm cin 200 300
    check "core's film: one cut short ends and the room follows" wfilm cincut 300 900
 }
