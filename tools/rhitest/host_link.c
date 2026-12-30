@@ -131,7 +131,7 @@ typedef struct console
    bool (RETRO_CALLCONV *save)(void *, size_t);
    bool (RETRO_CALLCONV *restore)(const void *, size_t);
    unsigned long picture, sound;
-   unsigned char small[SMALL * SMALL];   /* the picture's light, in cells */
+   unsigned char view_cells[SMALL * SMALL];   /* the picture's light, in cells */
 } console_t;
 
 #define ALIKE 45           /* (the light of a cell, of 63, on average in tenths) */
@@ -568,7 +568,7 @@ static void RETRO_CALLCONV video(const void *data, unsigned w, unsigned h, size_
       for (k = 0; k < 24; k++)
          for (x = 0; x < 24; x++)
             sum += (((const uint16_t *)((const char *)data + (y0 + k * h / SMALL / 24) * pitch))[x0 + x * w / SMALL / 24] >> 5) & 63;
-      now->small[y] = (unsigned char)(sum / (24 * 24));
+      now->view_cells[y] = (unsigned char)(sum / (24 * 24));
    }
 }
 
@@ -935,7 +935,7 @@ static bool session_files(void)
    }
    for (i = 0; i < CONSOLES; i++)
       if (consoles[i].alive)
-         before[i] = unlike(consoles[i].small, l.was[i].small);
+         before[i] = unlike(consoles[i].view_cells, l.was[i].view_cells);
    if (session_load(&l) != LOADED)
    {
       fprintf(stderr, "host_link: the state in the file is not loaded\n");
@@ -956,7 +956,7 @@ static bool session_files(void)
       for (i = 0; i < CONSOLES; i++)
          if (consoles[i].alive)
          {
-            unsigned d = unlike(consoles[i].small, l.was[i].small);
+            unsigned d = unlike(consoles[i].view_cells, l.was[i].view_cells);
             if (k < 60 && d < best[i])
                best[i] = d;
             walked = walked || (k > 100 && d > ALIKE);

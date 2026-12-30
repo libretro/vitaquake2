@@ -15,8 +15,9 @@
  *  list N     what is shown in the next 200 frames, N of them run ahead: with
  *             a film or a menu up that is what is shown with none.
  *  rewind N   a state each frame for N frames, and back through all of them.
- *  save FILE  the state is written to FILE; load FILE: it is loaded from FILE
- *             instead, 60 frames are played and the last picture is put into
+ *  save FILE  the state is written to FILE, and what is shown after it into
+ *             RHITEST_PICTURE; load FILE: it is loaded from FILE instead, 60
+ *             frames are played and the last picture is put into
  *             RHITEST_PICTURE.
  *  damage     states that are cut short, changed or nonsense are refused, or
  *             loaded; the game goes on.
@@ -538,6 +539,12 @@ int main(int argc, char **argv)
       fclose(f);
       if (ret)
          fail("no state is saved", 0);
+      else if (getenv("RHITEST_PICTURE") && (picture = fopen(getenv("RHITEST_PICTURE"), "wb")))
+      {
+         frame();
+         fclose(picture);
+         picture = NULL;
+      }
    }
    else if (!strcmp(argv[4], "load") && argc > 5)
    {

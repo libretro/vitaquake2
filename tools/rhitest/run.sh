@@ -481,6 +481,29 @@ film_ahead() { # film_ahead: a film's pictures and sound are the same with frame
    [ -s "$WORK/list.0.u" ] && cmp "$WORK/list.0.u" "$WORK/list.1.u"
 }
 
+state_dead() {
+   dead() { env RHITEST_VERBOSE=1 "$@" 2>&1; }
+   rm -rf "$WORK/dead.a" "$WORK/dead.b"; mkdir -p "$WORK/dead.a" "$WORK/dead.b"
+   pak="$WORK/beaten/baseq2/pak0.pak"
+   dead RHITEST_IDLE=1 RHITEST_PICTURE="$WORK/dead.1" RHITEST_SAVES="$WORK/dead.a" "$WORK/host_state" "$CORE" "$pak" 1000 save "$WORK/dead.state" > "$WORK/dead.txt" || return 1
+   grep -a -q "unnamed died" "$WORK/dead.txt" || { echo "the player lives"; return 1; }
+   dead RHITEST_IDLE=1 RHITEST_PICTURE="$WORK/dead.2" RHITEST_SAVES="$WORK/dead.b" "$WORK/host_state" "$CORE" "$pak" 20 load "$WORK/dead.state" > "$WORK/dead.txt" || return 1
+   # (he lies where he lay, and does not die again)
+   grep -a -q "unnamed died" "$WORK/dead.txt" && { echo "the player lived, and died"; return 1; }
+   python3 - "$WORK/dead.1" "$WORK/dead.2" <<'END' || return 1
+import sys
+a, b = (open(f, 'rb').read() for f in sys.argv[1:3])
+def cell(p, x, y): # (a sixteenth of the picture: its green)
+    v = [p[((y * 68 + j) * 480 + x * 120 + i) * 4 + 1] for j in range(0, 68, 4) for i in range(0, 120, 4)]
+    return sum(v) / len(v)
+d = sum(abs(cell(a, x, y) - cell(b, x, y)) for x in range(4) for y in range(4)) / 16
+print('dead: %.1f unlike' % d)
+sys.exit(d > 16)
+END
+   # (a button has him pick a saved game, as ever: the level begins again)
+   dead RHITEST_SAVES="$WORK/dead.b" "$WORK/host_state" "$CORE" "$pak" 90 load "$WORK/dead.state" > "$WORK/dead.txt" || return 1
+   grep -a -q "Loading game" "$WORK/dead.txt" || { echo "no game is loaded"; return 1; }
+}
 states() { # the frontend's save states (qcommon/savestate.c)
    cc -O1 -Wall -Ilibretro-common/include $T/host_state.c -o "$WORK/host_state" -ldl || { fails=$((fails + 1)); return; }
    python3 $T/make_pak.py "$WORK/fight" fight && python3 $T/make_pak.py "$WORK/cin" cin || { fails=$((fails + 1)); return; }
@@ -532,6 +555,10 @@ states() { # the frontend's save states (qcommon/savestate.c)
    check "states: loaded by another run of the core" state_kept 200
    check "states: ...in the second level, with the first behind it" state_kept 900
    check "states: ...the first is in it" [ -f "$WORK/state.b/baseq2/save/current/box.sav" ]
+   # (a player who lies dead, which no saved game of his own has)
+   python3 $T/make_pak.py "$WORK/beaten" beaten || fails=$((fails + 1))
+   check "states: ...of a dead player, who is still dead, and can load a game" state_dead
+   check "states: ...a dead player's frames are run ahead" env RHITEST_IDLE=1 RHITEST_SAVES="$WORK/state.dir" "$WORK/host_state" "$CORE" "$WORK/beaten/baseq2/pak0.pak" 1000 ahead 2
    check "states: damaged ones do no harm" on 300 damage
 }
 

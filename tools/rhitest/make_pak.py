@@ -1026,7 +1026,7 @@ def box_map(mode=''):
                          b'{\n"classname" "misc_remote_camera"\n"origin" "100 100 40"\n"targetname" "cam"\n"target" "tome"\n"spawnflags" "2"\n}\n'
                          b'{\n"classname" "character_tome"\n"origin" "0 60 0"\n"targetname" "tome"\n}\n\0')
         assert shot or b'obj_lever3' in entities
-    if mode == 'fight':
+    if mode in ('fight', 'beaten'):
         # (some of everybody who fights, for a state of the game to have
         # what each is in the middle of)
         entities = entities.replace(b'"origin" "-64 -100 -30"', b'"origin" "-120 -100 40"')
@@ -1380,11 +1380,13 @@ def main():
         files['video/rhitest.cin'] = cin(8)
     elif mode in ('cincut', 'cinheader'):
         files['video/rhitest.cin'] = cin_bad(mode[3:])
-    if mode in ('fight', 'flags', 'linkflags', 'linkflagged'):
+    if mode in ('fight', 'beaten', 'flags', 'linkflags', 'linkflagged'):
         files['maps/box2.bsp'] = files['maps/box.bsp']
     start = {'console': b'toggleconsole',
              # (the player does not die of it; tools/rhitest/host_state.c)
              'fight': b'set cheats 1;map box;w10;god;give all;w1000;w100;gamemap box2',
+             # (...or does, soon)
+             'beaten': b'map box',
              # (...and in Capture the Flag, with its menu gone through)
              'flags': b'set cheats 1;set deathmatch 1;set maxclients 4;map box;w10;inven;w10;invnext;w10;invnext;w100;team red;w100;god;give all;inven;w100;inven;w1000;gamemap box2',
              'linkflags': b'l1;map box;w10;team red;l2;l3',
