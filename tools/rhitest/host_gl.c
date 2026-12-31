@@ -17,6 +17,9 @@
 #include "scene.h"
 
 extern void glGenerateMipmap(GLenum);
+extern GLsync glFenceSync(GLenum, GLbitfield);
+extern GLenum glClientWaitSync(GLsync, GLbitfield, GLuint64);
+extern void glDeleteSync(GLsync);
 
 static void RETRO_CALLCONV logger(enum retro_log_level level, const char *fmt, ...)
 {
@@ -28,7 +31,24 @@ static void RETRO_CALLCONV logger(enum retro_log_level level, const char *fmt, .
    va_end(ap);
 }
 
-static void frame_shown(void) { }
+/* A frontend shows its frames, and so the core is never far ahead of the
+ * drawing. Without this the software renderer is handed hundreds, and the
+ * core stands still for seconds when something waits for them all. Every
+ * eighth frame is waited for, sixteen later: a fence a frame is slower. */
+static void frame_shown(void)
+{
+   static GLsync shown[2];
+   static unsigned count;
+   GLsync *fence = &shown[(count >> 3) & 1];
+   if (count++ & 7)
+      return;
+   if (*fence)
+   {
+      glClientWaitSync(*fence, GL_SYNC_FLUSH_COMMANDS_BIT, ~(GLuint64)0);
+      glDeleteSync(*fence);
+   }
+   *fence = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
+}
 static void idle(void) { glFinish(); }
 
 #define CORE_CONTEXT RETRO_HW_CONTEXT_OPENGL
