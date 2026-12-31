@@ -827,6 +827,11 @@ SF_FireBeam(edict_t *self, vec3_t start, vec3_t dir, qboolean burst)
 			damage = SF_ToPlayer(damage);
 		}
 
+		if (!burst && tr.ent->classname && !strstr(tr.ent->classname, "boss"))
+		{
+			SF_Daze(tr.ent, 25);
+		}
+
 		T_Damage(tr.ent, self, self, dir, tr.endpos, tr.plane.normal, damage, burst ? 100 : 0,
 				burst ? 0 : DAMAGE_NO_KNOCKBACK, MOD_RAILGUN);
 		skip = tr.ent;

@@ -409,6 +409,7 @@ SF_PrecacheGore(void)
 	/* (there before the first of them is shot) */
 	gi.cvar("lock_gorezones", "0", 0);
 	gi.cvar("lock_sever", "0", 0);
+	gi.cvar("lock_deaths", "0", 0);
 	gi.cvar("lock_blood", "0", 0);
 }
 

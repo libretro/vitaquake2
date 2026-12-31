@@ -297,6 +297,10 @@ SF_PrecacheWeapon(const gitem_t *item)
 		case ALT_BURST:
 			SF_EffectIndex("weapons/world/mpgburst");
 			SF_EffectIndex("weapons/world/mpgzap");
+			SF_EffectIndex("environ/pulsecook");
+			SF_EffectIndex("gore/mpgsplatter");
+			gi.soundindex("weapons/mpg/expand.wav");
+			gi.soundindex("weapons/mpg/burst.wav");
 			break;
 		case ALT_FIREBALL:
 			SF_EffectIndex("weapons/world/fthrower");

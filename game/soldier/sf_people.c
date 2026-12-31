@@ -9,6 +9,7 @@
  * a step brings them on. */
 
 #include "../header/local.h"
+#include "../../qcommon/ghoulkit.h"
 #include "sf_models.h"
 #include "sf_script.h"
 
@@ -25,10 +26,9 @@ qboolean GhoulKit_Step(const char *name, int frame, float *step);
 const char *GhoulKit_Hit(const char *name, int frame, int skin, const float *start,
 		const float *end, float *at);
 
-/* (the skin's: ghoulkit.h) */
-#define SKIN_NOWEAPON 1
-#define SKIN_DEAD 2
-#define SKIN_PAIN 4
+#define SKIN_NOWEAPON PERSON_NOWEAPON
+#define SKIN_DEAD PERSON_DEAD
+#define SKIN_PAIN PERSON_PAIN
 
 enum { ARMS_NONE, ARMS_PISTOL, ARMS_AUTO, ARMS_RIFLE, ARMS_SNIPER, ARMS_SHOTGUN, ARMS_LAUNCHER,
 	ARMS_JAWS, ARMS_HORNS, ARMS_KINDS };
@@ -204,6 +204,18 @@ static const char *moves_back[ARMS_KINDS] = {
 	"STD_RBACKAIM_N_L_2 STD_WBACKAIM_N_L_2",
 	NULL,
 	NULL
+};
+/* (and to the right, to the left) */
+static const char *moves_side[ARMS_KINDS][2] = {
+	{ NULL, NULL },
+	{ "STD_RAIMSTRAF_RT_P_CBN STD_WAIMSTRAF_RT_P_2", "STD_RAIMSTRAF_LT_P_CBN STD_WAIMSTRAF_LT_P_2" },
+	{ "STD_RAIMSTRAF_RT_P_CBN STD_WAIMSTRAF_RT_P_2", "STD_RAIMSTRAF_LT_P_CBN STD_WAIMSTRAF_LT_P_2" },
+	{ "STD_RAIMSTRAF_RT_MRS_2 STD_WAIMSTRAF_RT_MS_2", "STD_RAIMSTRAF_LT_MRS_2 STD_WAIMSTRAF_LT_MS_2" },
+	{ "STD_RAIMSTRAF_RT_MRS_2 STD_WAIMSTRAF_RT_R_2", "STD_RAIMSTRAF_LT_MRS_2 STD_WAIMSTRAF_LT_R_2" },
+	{ "STD_RAIMSTRAF_RT_MRS_2 STD_WAIMSTRAF_RT_MS_2", "STD_RAIMSTRAF_LT_MRS_2 STD_WAIMSTRAF_LT_MS_2" },
+	{ "STD_RAIMSTRAF_RT_L_2 STD_WAIMSTRAF_RT_L_2", "STD_RAIMSTRAF_LT_L_2 STD_WAIMSTRAF_LT_L_2" },
+	{ NULL, NULL },
+	{ NULL, NULL }
 };
 /* (down on a knee, there, shooting, and up again) */
 static const char *moves_down[ARMS_KINDS] = {
@@ -429,8 +441,12 @@ enum
 {
 	DO_STAND, DO_WALK, DO_RUN, DO_AIM, DO_FIRE, DO_RELOAD, DO_SIDE, DO_PAIN,
 	DO_FLEE, DO_COWER, DO_ACT, DO_PATH, DO_DIE, DO_LIE, DO_THROW,
-	DO_GUESS, DO_HURT, DO_DARK
+	DO_GUESS, DO_HURT, DO_DARK, DO_DOWN
 };
+
+/* (P_BURST of who dies: he may yet writhe, does not, begins to, does it; is
+ * shaken by shot after shot; bursts) */
+enum { DIES, DIES_AT_ONCE, DIES_ROLLS_OVER, DIES_WRITHES, DIES_SHAKEN, DIES_COOKED };
 
 /* (of an entity's fields, those they have no other use for) */
 #define P_WHO(ent) ((ent)->radius_dmg)		/* of sf_people, from 1 */
@@ -459,6 +475,8 @@ enum
 #define P_LIMB(ent) ((ent)->pos1[1])
 #define P_DARK(ent) ((ent)->pos1[2])		/* he sees well again then: he was dazzled */
 #define P_NOISE(ent) ((ent)->move_angles[0])	/* when he last heard his enemy: he is at last_sighting */
+#define P_BACK(ent) ((ent)->move_angles[1])	/* how far to the side he backs off, in degrees */
+#define P_POOL(ent) ((ent)->move_angles[2])	/* he lies in his blood already */
 #define P_LEG(ent) ((ent)->volume)			/* 0: on his way to a corner; else what he does there */
 #define P_SITS(ent) ((ent)->count)			/* (a dog: it does) */
 #define P_SPOKE(ent) ((ent)->fly_sound_debounce_time)
@@ -688,6 +706,13 @@ SF_Call(edict_t *self)
 void SF_PersonAttack(edict_t *self);
 static void SF_Decide(edict_t *self);
 static void SF_PersonFire(edict_t *self);
+
+/* (who does not want to see much of how they die) */
+static qboolean
+SF_LocksDeaths(void)
+{
+	return gi.cvar("lock_deaths", "0", 0)->value != 0;
+}
 
 void
 SF_PersonStand(edict_t *self)
@@ -1315,13 +1340,18 @@ SF_Aims(edict_t *self, float seconds)
 
 enum { GOES_BACK, ROLLS_RIGHT, ROLLS_LEFT }; /* (lefty) */
 
-/* he goes backwards, if he can */
+/* He goes backwards, or if there is something behind him aside as well: the
+ * way that has the most room, and from which he can still shoot. */
 static qboolean
 SF_BacksOff(edict_t *self)
 {
+	static const struct { float turn, worth; } ways[] = { { 0, 1 }, { 45, 0.8f }, { -45, 0.8f }, { 90, 0.5f }, { -90, 0.5f } };
 	const int kind = SF_Arm(self)->kind;
-	vec3_t v, to;
+	const char *list;
+	vec3_t v, dir, from, to;
 	trace_t tr;
+	float best = 0, turn = 0, room;
+	int i;
 
 	if (!moves_back[kind])
 	{
@@ -1329,12 +1359,37 @@ SF_BacksOff(edict_t *self)
 	}
 
 	VectorSubtract(self->s.origin, self->enemy->s.origin, v);
-	v[2] = 0;
-	VectorNormalize(v);
-	VectorMA(self->s.origin, 40, v, to);
-	tr = gi.trace(self->s.origin, self->mins, self->maxs, to, self, MASK_MONSTERSOLID);
+	v[YAW] = vectoyaw(v);
+	v[PITCH] = v[ROLL] = 0;
 
-	if (tr.fraction < 1)
+	for (i = 0; i < (int)(sizeof(ways) / sizeof(ways[0])); i++)
+	{
+		vec3_t angles;
+
+		VectorCopy(v, angles);
+		angles[YAW] += ways[i].turn;
+		AngleVectors(angles, dir, NULL, NULL);
+		VectorMA(self->s.origin, 128, dir, to);
+		tr = gi.trace(self->s.origin, self->mins, self->maxs, to, self, MASK_MONSTERSOLID);
+		VectorMA(self->s.origin, 18, dir, from);
+		from[2] += self->viewheight - 8;
+
+		if ((tr.fraction * 128 < 40) || (!(arm_fights[SF_Person(self)->weapon].how & FIGHTS_LATER) && !SF_ShotAt(self, from, to)))
+		{
+			continue;
+		}
+
+		/* (he does not turn about for a little more) */
+		room = tr.fraction * ways[i].worth * ((P_BACK(self) == ways[i].turn) ? 1.25f : 1);
+
+		if (room > best)
+		{
+			best = room;
+			turn = ways[i].turn;
+		}
+	}
+
+	if (best <= 0)
 	{
 		return false;
 	}
@@ -1344,13 +1399,16 @@ SF_BacksOff(edict_t *self)
 		return true;
 	}
 
-	if (!SF_Move(self, moves_back[kind]))
+	list = (turn >= 90) ? moves_side[kind][0] : (turn <= -90) ? moves_side[kind][1] : moves_back[kind];
+
+	if (!SF_Move(self, list) && !SF_Move(self, moves_back[kind]))
 	{
 		return false;
 	}
 
 	P_DOES(self) = DO_SIDE;
 	P_UNTIL(self) = level.time + 1;
+	P_BACK(self) = turn;
 	self->monsterinfo.lefty = GOES_BACK;
 	return true;
 }
@@ -1822,6 +1880,21 @@ SF_WhichLimb(const char *part, qboolean arm)
 	part += !Q_strncasecmp((char *)part, "DRESSHIPS_", 10) ? 10 : 0;
 
 	return (arm ? LIMB_RIGHT_ARM : LIMB_RIGHT_LEG) + (((*part == 'L') || (*part == 'l')) ? 1 : 0);
+}
+
+/* a shot throws him off his feet */
+static void
+SF_ThrowBack(edict_t *self)
+{
+	vec3_t forward;
+
+	if (self->velocity[2] < 10)
+	{
+		AngleVectors(self->s.angles, forward, NULL, NULL);
+		VectorScale(forward, -200, self->velocity);
+		self->velocity[2] = 120;
+		self->groundentity = NULL;
+	}
 }
 
 /* it is where it hurts most (a node of his says where that is) */
@@ -2494,7 +2567,7 @@ SF_Stays(const edict_t *self)
 {
 	const sf_order_t *order = (P_DOES(self) == DO_ACT) ? SF_Orders(self) : NULL;
 
-	return (P_DOES(self) == DO_DIE) || (P_DOES(self) == DO_LIE) || ((P_DOES(self) == DO_ACT) &&
+	return ((P_DOES(self) == DO_DIE) && (P_BURST(self) != DIES_WRITHES)) || (P_DOES(self) == DO_LIE) || ((P_DOES(self) == DO_ACT) &&
 			(order ? (sf_acts[order->act].kind == ACT_DROP) : P_STUCK(self)));
 }
 
@@ -2684,6 +2757,39 @@ SF_Fear(vec3_t point)
 	}
 }
 
+/* he sees next to nothing for so many seconds, and is out of the fight till
+ * the worst of it is over */
+void
+SF_Daze(edict_t *who, float dark)
+{
+	if (!SF_Person(who) || SF_IsBeast(SF_Person(who)) || (who->health <= 0) || (P_DOES(who) == DO_ACT) ||
+		(P_DOES(who) == DO_DOWN) || (who->svflags & SVF_NOCLIENT))
+	{
+		return;
+	}
+
+	if (level.time + dark > P_DARK(who))
+	{
+		P_DARK(who) = level.time + dark;
+	}
+
+	if ((dark < 20) || ((P_DOES(who) == DO_DARK) && !P_BURST(who)))
+	{
+		return;
+	}
+
+	P_BURST(who) = 0;
+
+	if (SF_Move(who, "STD_PBLINDED_TO_A_N"))
+	{
+		SF_Do(who, DO_DARK, "", 0);
+	}
+	else if (P_DOES(who) != DO_COWER)
+	{
+		SF_Do(who, DO_COWER, "STD_XAFRAIDSHAKE_N_N_N CCH_XCCHCOWER_MID_A_A STD_ISTAND_N_A_N", 2 + random() * 2);
+	}
+}
+
 /* who sees something go off, or is by it, is no use for a while */
 void
 SF_StunNear(vec3_t point, float radius)
@@ -2695,7 +2801,7 @@ SF_StunNear(vec3_t point, float radius)
 
 	while ((who = findradius(who, point, (radius > 1500) ? 1500 : radius)) != NULL)
 	{
-		if (!SF_Person(who) || SF_IsBeast(SF_Person(who)) || (who->health <= 0) || (P_DOES(who) == DO_ACT) || (who->svflags & SVF_NOCLIENT))
+		if (!SF_Person(who))
 		{
 			continue;
 		}
@@ -2714,28 +2820,7 @@ SF_StunNear(vec3_t point, float radius)
 		/* (it goes by in as many seconds) */
 		d = VectorNormalize(v);
 		dark = (DotProduct(v, forward) + 1.25f) * radius * 0.5f / (d + 1);
-		dark = (dark > 25) ? 25 : dark;
-
-		if (level.time + dark > P_DARK(who))
-		{
-			P_DARK(who) = level.time + dark;
-		}
-
-		if (dark < 20)
-		{
-			continue;
-		}
-
-		P_BURST(who) = 0;
-
-		if (SF_Move(who, "STD_PBLINDED_TO_A_N"))
-		{
-			SF_Do(who, DO_DARK, "", 0);
-		}
-		else
-		{
-			SF_Do(who, DO_COWER, "STD_XAFRAIDSHAKE_N_N_N CCH_XCCHCOWER_MID_A_A STD_ISTAND_N_A_N", 2 + random() * 2);
-		}
+		SF_Daze(who, (dark > 25) ? 25 : dark);
 	}
 }
 
@@ -3264,7 +3349,7 @@ SF_Sidles(edict_t *self, float dist, qboolean over, qboolean sees)
 
 	ai_charge(self, 0);
 
-	if (!M_walkmove(self, self->s.angles[YAW] + 180, dist))
+	if (!M_walkmove(self, self->s.angles[YAW] + 180 + P_BACK(self), dist))
 	{
 		SF_Aims(self, 0.2f);
 		return;
@@ -3379,6 +3464,99 @@ SF_GetsAway(edict_t *self)
 
 	G_FreeEdict(self);
 	return true;
+}
+
+/* What somebody does after he fell: he may roll over, writhe for some seconds
+ * and be dead then. false: he is */
+static const char *moves_writhe[3][3] = {
+	{ "LB_PHOLDLEGTO_RT_N_N", "LB_PHOLDLEG_RT_N_N", "LB_PHOLDLEGDIE_RT_N_N" },
+	{ "LB_PHOLDLEGTO_LT_N_N", "LB_PHOLDLEG_LT_N_N", "LB_PHOLDLEGDIE_LT_N_N" },
+	{ "LB_PGENERICTO_N_N_N", "LB_PGENERIC_N_N_N", "LB_PGENERICDIE_N_N_N" }
+};
+
+/* is that one of these what he does now */
+static qboolean
+SF_Does(const edict_t *self, const char *list)
+{
+	int first, count;
+	float ms;
+
+	while (*list)
+	{
+		char name[64];
+		int n = (int)strcspn(list, " ");
+
+		Q_strlcpy(name, list, (n + 1 < (int)sizeof(name)) ? n + 1 : (int)sizeof(name));
+		list += n;
+		list += (*list == ' ') ? 1 : 0;
+
+		if (SF_FindMove(self->model, name, &first, &count, &ms) == P_SEQUENCE(self))
+		{
+			return true;
+		}
+	}
+
+	return false;
+}
+
+static qboolean
+SF_DiesOn(edict_t *self)
+{
+	vec3_t up = { 0, 0, 1 }, under;
+
+	switch (P_BURST(self))
+	{
+		case DIES:
+
+			if ((randk() % 3) || (self->s.skinnum & (int)PERSON_LOST(LIMB_HEAD)) || SF_LocksDeaths())
+			{
+				return false;
+			}
+
+			P_LIMB(self) = SF_Does(self, "STD_SLEGRT_2BK_N_N") ? 0 : SF_Does(self, "STD_SLEGLT_2BK_N_N") ? 1 : 2;
+
+			if (!SF_Move(self, moves_writhe[(int)P_LIMB(self)][0]))
+			{
+				return false;
+			}
+
+			P_BURST(self) = DIES_ROLLS_OVER;
+			self->s.skinnum = (self->s.skinnum & ~SKIN_DEAD) | SKIN_PAIN;
+			P_SPOKE(self) = 0;
+			SF_Speak(self, "writhe", 7);
+			return true;
+		case DIES_ROLLS_OVER:
+
+			if (!SF_Move(self, moves_writhe[(int)P_LIMB(self)][1]))
+			{
+				return false;
+			}
+
+			P_BURST(self) = DIES_WRITHES;
+			P_UNTIL(self) = level.time + 3 + random() * 3;
+			return true;
+		case DIES_WRITHES:
+
+			if (level.time < P_UNTIL(self))
+			{
+				return true;
+			}
+
+			P_BURST(self) = DIES_AT_ONCE;
+			return SF_Move(self, moves_writhe[(int)P_LIMB(self)][2]);
+		case DIES_SHAKEN:
+			P_BURST(self) = DIES_AT_ONCE;
+			return SF_Move(self, "STD_SHEAD_2FRNT_N_N");
+		case DIES_COOKED:
+			P_BURST(self) = DIES_AT_ONCE;
+			SF_Effect(SF_EffectIndex("gore/mpgsplatter"), self->s.origin, up, NULL);
+			gi.sound(self, CHAN_AUTO, gi.soundindex("weapons/mpg/burst.wav"), 1, ATTN_NORM, 0);
+			VectorMA(self->s.origin, -24, up, under);
+			SF_TearApart(self, under);
+			return !(self->takedamage);
+		default:
+			return false;
+	}
 }
 
 void
@@ -3685,21 +3863,39 @@ SF_PersonThink(edict_t *self)
 
 			break;
 
-		case DO_DIE:
+		case DO_DOWN:
 
-			if (step[0] || step[1])
+			SF_StepsAside(self, step);
+
+			/* (P_BURST: he gets up) */
+			if (over && !P_BURST(self) && SF_Move(self, "LB_XGETUP_N_A_N"))
 			{
-				float yaw = self->s.angles[YAW] + (float)(atan2(step[1], step[0]) * 180 / M_PI);
-
-				M_walkmove(self, yaw, (float)sqrt(step[0] * step[0] + step[1] * step[1]));
+				P_BURST(self) = 1;
+				SF_Speak(self, "getup", 1);
+			}
+			else if (over)
+			{
+				SF_Decide(self);
 			}
 
-			if (over)
+			break;
+
+		case DO_DIE:
+
+			SF_StepsAside(self, step);
+
+			if (over && !SF_DiesOn(self))
 			{
 				vec3_t down = { 0, 0, -1 };
 
 				P_DOES(self) = DO_LIE;
-				SF_Effect(SF_EffectIndex("gore/bloodpool"), self->s.origin, down, NULL);
+				self->s.skinnum |= SKIN_DEAD;
+
+				if (!P_POOL(self))
+				{
+					P_POOL(self) = 1;
+					SF_Effect(SF_EffectIndex("gore/bloodpool"), self->s.origin, down, NULL);
+				}
 			}
 
 			break;
@@ -3761,7 +3957,7 @@ SF_PersonPain(edict_t *self, edict_t *other, float kick, int damage)
 	self->s.skinnum |= SKIN_PAIN;
 
 	/* (who is somewhere on his way goes on when it was but a door) */
-	if ((P_DOES(self) == DO_ACT) || ((P_DOES(self) == DO_PATH) && other && !other->client && !SF_Person(other)))
+	if ((P_DOES(self) == DO_ACT) || (P_DOES(self) == DO_DOWN) || ((P_DOES(self) == DO_PATH) && other && !other->client && !SF_Person(other)))
 	{
 		return;
 	}
@@ -3795,6 +3991,18 @@ SF_PersonPain(edict_t *self, edict_t *other, float kick, int damage)
 			self->enemy = other;
 		}
 
+		return;
+	}
+
+	/* (it throws him on his back, now and then, and he gets up again) */
+	if ((damage > 75) && !(randk() % 6) && other && !SF_Behind(self, other) && !(P_FLAGS(self) & FLAG_KNEELS) &&
+		!(SF_Person(self)->armor & 2) && SF_Move(self, "LB_XGETUP_N_A_N") && SF_Move(self, "STD_SBLOWN_2BK_N_N"))
+	{
+		SF_Do(self, DO_DOWN, "", 0);
+		SF_ThrowBack(self);
+		P_BURST(self) = 0;
+		SF_Speak(self, "scream", 8);
+		self->enemy = self->enemy ? self->enemy : other;
 		return;
 	}
 
@@ -3853,9 +4061,9 @@ SF_LoseWeapon(edict_t *self)
 	SF_SpawnItem(drop);
 }
 
-/* was that something that goes off, and more than enough */
+/* was that something that goes off */
 static qboolean
-SF_TearsApart(const edict_t *self)
+SF_ByBlast(void)
 {
 	switch (meansOfDeath & ~MOD_FRIENDLY_FIRE)
 	{
@@ -3868,10 +4076,17 @@ SF_TearsApart(const edict_t *self)
 		case MOD_EXPLOSIVE:
 		case MOD_BARREL:
 		case MOD_BOMB:
-			return (self->health < -50) && !SF_IsBeast(SF_Person(self));
+			return true;
 		default:
 			return false;
 	}
+}
+
+/* (and more than enough) */
+static qboolean
+SF_TearsApart(const edict_t *self)
+{
+	return (self->health < -50) && SF_ByBlast() && !SF_IsBeast(SF_Person(self));
 }
 
 #define SF_HOSTAGE 16384
@@ -3986,12 +4201,189 @@ SF_Bounty(edict_t *self)
 	return SF_IsBeast(who) && (who->body != 'd') ? 0 : (int)money;
 }
 
+/* (what a part of the body that has no limb is, for how he dies) */
+enum { HIT_ANYWHERE, HIT_SHOULDER_R, HIT_SHOULDER_L, HIT_GUT };
+
+static int
+SF_HitWhere(edict_t *who, vec3_t point)
+{
+	vec3_t v, forward, right;
+	float aside;
+
+	if (P_HITIN(who) != PART_BODY)
+	{
+		return HIT_ANYWHERE;
+	}
+
+	AngleVectors(who->s.angles, forward, right, NULL);
+	VectorSubtract(point, who->s.origin, v);
+	aside = DotProduct(v, right);
+
+	if ((v[2] > 12) && (fabs(aside) > 6))
+	{
+		return (aside > 0) ? HIT_SHOULDER_R : HIT_SHOULDER_L;
+	}
+
+	return ((v[2] < 6) && (v[2] > -8) && (DotProduct(v, forward) > 0)) ? HIT_GUT : HIT_ANYWHERE;
+}
+
+/* Somebody dies: how, by what it was and where he was hit. */
+static const char *
+SF_Dying(edict_t *self, edict_t *inflictor, edict_t *attacker, int damage, qboolean behind, vec3_t point)
+{
+	const gitem_t *held = (attacker && attacker->client) ? attacker->client->pers.weapon : NULL;
+	const int does = P_DOES(self);
+
+	P_BURST(self) = DIES_AT_ONCE;
+	P_POOL(self) = 0;
+
+	if (SF_LocksDeaths())
+	{
+		SF_Speak(self, "scream", 8);
+		return "STD_SHEAD_2FRNT_N_N";
+	}
+
+	if (P_FLAGS(self) & FLAG_KNEELS)
+	{
+		SF_Speak(self, "scream", 8);
+		P_BURST(self) = DIES;
+		return "CCH_SDEAD_2BK_N_N";
+	}
+
+	if (does == DO_DOWN)
+	{
+		return "LB_SAUTOFIRE_END_N_N";
+	}
+
+	if (SF_ByBlast())
+	{
+		SF_Speak(self, "scream", 8);
+		return behind ? "STD_SHEAD_2FRNT_N_N" : "STD_SVIOLENT_N_N_N STD_STOKNEES_2BK_N_N";
+	}
+
+	if (((meansOfDeath & ~MOD_FRIENDLY_FIRE) == MOD_RAILGUN) && (damage >= 200))
+	{
+		SF_Speak(self, "choke", 2);
+
+		if (SF_Move(self, "STD_SMICRO_N_N_N"))
+		{
+			P_BURST(self) = DIES_COOKED;
+			SF_EffectOn(SF_EffectIndex("environ/pulsecook"), self);
+			gi.sound(self, CHAN_BODY, gi.soundindex("weapons/mpg/expand.wav"), 0.6f, ATTN_NORM, 0);
+			return "STD_SMICRO_N_N_N";
+		}
+	}
+
+	if (inflictor && inflictor->classname && !strcmp(inflictor->classname, "sf_burning"))
+	{
+		SF_Speak(self, "burn", 1);
+		return "STD_SONFIRE_2BK_N_N";
+	}
+
+	if (held && (inflictor == attacker) && !strcmp(held->classname, "item_weapon_assault_rifle") && SF_Move(self, "STD_SDANCE_N_N_N"))
+	{
+		P_BURST(self) = DIES_SHAKEN;
+		return "STD_SDANCE_N_N_N";
+	}
+
+	P_BURST(self) = DIES;
+
+	switch (P_HITIN(self))
+	{
+		case PART_HEAD:
+			return "STD_SHEAD_2FRNT_N_N";
+		case PART_THROAT:
+			SF_Speak(self, "choke", 2);
+			return "STD_STHROAT_2SIDE_N_N";
+		case PART_GROIN:
+			SF_Speak(self, "crotch", 2);
+			return "STD_SGROIN_2SIDE_N_N";
+		default:
+			break;
+	}
+
+	SF_Speak(self, "scream", 8);
+
+	if (P_HITIN(self) == PART_LEG)
+	{
+		return ((int)P_LIMB(self) == LIMB_LEFT_LEG) ? "STD_SLEGLT_2BK_N_N STD_SLEGRT_2BK_N_N" : "STD_SLEGRT_2BK_N_N STD_SLEGLT_2BK_N_N";
+	}
+
+	switch (SF_HitWhere(self, point))
+	{
+		case HIT_SHOULDER_R:
+			return "STD_SSHOULDER_RT_N_N";
+		case HIT_SHOULDER_L:
+			return "STD_SSHOULDER_LT_N_N";
+		case HIT_GUT:
+			return "STD_SGUT_2SIDE_N_N";
+		default:
+			break;
+	}
+
+	if (randk() & 3)
+	{
+		if (!behind && !(randk() % 3))
+		{
+			return "STD_SCHEST_2FRNT_N_N";
+		}
+
+		P_BURST(self) = DIES_AT_ONCE;
+		return behind ? "STD_SINBACK_2FRNT_N_N" : "STD_SBLOWN_2BK_N_N STD_SVIOLENT_N_N_N";
+	}
+
+	if ((randk() & 3) && ((does == DO_RUN) || (does == DO_FLEE) || (does == DO_WALK) || (does == DO_PATH) || (does == DO_SIDE)))
+	{
+		return (randk() & 1) ? "STD_SSTUMBLE_2FRNT_N_N STD_SSTUMBLE_2BK_P_N STD_SSTUMBLE_2BK_N_N" :
+			"STD_SSTUMBLE_2BK_P_N STD_SSTUMBLE_2BK_N_N STD_SSTUMBLE_2FRNT_N_N";
+	}
+
+	P_BURST(self) = DIES_AT_ONCE;
+	return "STD_STOKNEES_2BK_N_N";
+}
+
+/* Somebody is shot who lies there, or is about to: it shakes him. */
+static void
+SF_ShotAgain(edict_t *self)
+{
+	const char *list = NULL;
+
+	if (SF_IsBeast(SF_Person(self)) || SF_LocksDeaths())
+	{
+		return;
+	}
+
+	if ((P_DOES(self) == DO_DIE) && (P_BURST(self) == DIES_SHAKEN))
+	{
+		list = (P_ELAPSED(self) > 300) ? "STD_SHEAD_2FRNT_N_N" : NULL;
+	}
+	else if ((P_DOES(self) == DO_LIE) || (P_BURST(self) == DIES_WRITHES) || (P_BURST(self) == DIES_ROLLS_OVER))
+	{
+		list = SF_Does(self, "STD_SHEAD_2FRNT_N_N STD_SCHEST_2FRNT_N_N STD_SINBACK_2FRNT_N_N STD_SSTUMBLE_2FRNT_N_N LF_SAUTOFIRE_END_N_N") ?
+			"LF_SAUTOFIRE_END_N_N" :
+			SF_Does(self, "STD_SBLOWN_2BK_N_N STD_SLEGLT_2BK_N_N STD_SLEGRT_2BK_N_N STD_SSTUMBLE_2BK_P_N STD_SSTUMBLE_2BK_N_N STD_STOKNEES_2BK_N_N "
+				"STD_SONFIRE_2BK_N_N CCH_SDEAD_2BK_N_N LB_SAUTOFIRE_END_N_N LB_PGENERICTO_N_N_N LB_PGENERIC_N_N_N LB_PGENERICDIE_N_N_N "
+				"LB_PHOLDLEGTO_RT_N_N LB_PHOLDLEG_RT_N_N LB_PHOLDLEGDIE_RT_N_N LB_PHOLDLEGTO_LT_N_N LB_PHOLDLEG_LT_N_N LB_PHOLDLEGDIE_LT_N_N") ?
+			"LB_SAUTOFIRE_END_N_N" : NULL;
+	}
+
+	if (!list || !SF_Move(self, list))
+	{
+		return;
+	}
+
+	P_DOES(self) = DO_DIE;
+	P_BURST(self) = DIES_AT_ONCE;
+	self->think = SF_PersonThink;
+	self->nextthink = level.time + FRAMETIME;
+}
+
 void
 SF_PersonDie(edict_t *self, edict_t *inflictor, edict_t *attacker, int damage,
 		vec3_t point)
 {
 	const char *list;
-	qboolean behind, low;
+	qboolean behind;
 
 	/* (a body can still be blown to pieces) */
 	if (self->deadflag == DEAD_DEAD)
@@ -3999,6 +4391,10 @@ SF_PersonDie(edict_t *self, edict_t *inflictor, edict_t *attacker, int damage,
 		if (SF_TearsApart(self))
 		{
 			SF_TearApart(self, inflictor ? inflictor->s.origin : point);
+		}
+		else
+		{
+			SF_ShotAgain(self);
 		}
 
 		return;
@@ -4077,51 +4473,21 @@ SF_PersonDie(edict_t *self, edict_t *inflictor, edict_t *attacker, int damage,
 		list = (SF_Person(self)->body == 'b') ? "STD_S_RT" : (damage > 90) ? "STD_SBLOWN_2BK" :
 			(P_DOES(self) == DO_RUN) ? "STD_STUMBLE_RT" : "STD_STOSIDE_RT";
 	}
-	else if (P_HITIN(self) == PART_HEAD)
-	{
-		list = "STD_SHEAD_2FRNT_N_N STD_SVIOLENT_N_N_N STD_SCHEST_2FRNT_N_N STD_STOKNEES_2BK_N_N CCH_SDEAD_2BK_N_N";
-	}
-	else if (P_HITIN(self) == PART_THROAT)
-	{
-		SF_Speak(self, "choke", 2);
-		list = "STD_STHROAT_2SIDE_N_N STD_SHEAD_2FRNT_N_N STD_SVIOLENT_N_N_N STD_STOKNEES_2BK_N_N CCH_SDEAD_2BK_N_N";
-	}
-	else if (P_HITIN(self) == PART_GROIN)
-	{
-		SF_Speak(self, "crotch", 2);
-		list = "STD_SGROIN_2SIDE_N_N STD_STOKNEES_2BK_N_N STD_SCHEST_2FRNT_N_N STD_SHEAD_2FRNT_N_N CCH_SDEAD_2BK_N_N";
-	}
 	else
 	{
-		SF_Speak(self, "scream", 8);
-
-		if (P_HITIN(self) == PART_LEG)
-		{
-			list = (randk() & 1) ? "STD_SLEGLT_2BK_N_N STD_SLEGRT_2BK_N_N STD_SVIOLENT_N_N_N STD_SHEAD_2FRNT_N_N" :
-				"STD_SLEGRT_2BK_N_N STD_SLEGLT_2BK_N_N STD_SVIOLENT_N_N_N STD_SHEAD_2FRNT_N_N";
-		}
-		else if (behind)
-		{
-			list = "STD_SINBACK_2FRNT_N_N STD_SCHEST_2FRNT_N_N STD_SHEAD_2FRNT_N_N STD_SVIOLENT_N_N_N";
-		}
-		else if ((damage > 70) || !(randk() % 3))
-		{
-			list = "STD_SBLOWN_2BK_N_N STD_SVIOLENT_N_N_N STD_STOKNEES_2BK_N_N STD_SHEAD_2FRNT_N_N";
-		}
-		else
-		{
-			list = (randk() & 1) ? "STD_SCHEST_2FRNT_N_N STD_STOKNEES_2BK_N_N STD_SHEAD_2FRNT_N_N" :
-				"STD_STOKNEES_2BK_N_N STD_SVIOLENT_N_N_N STD_SCHEST_2FRNT_N_N STD_SHEAD_2FRNT_N_N";
-		}
+		list = SF_Dying(self, inflictor, attacker, damage, behind, point);
 	}
 
-	/* (who is on his knee falls over from there) */
-	low = (P_FLAGS(self) & FLAG_KNEELS) != 0;
-	SF_Do(self, DO_DIE, list, 0);
+	SF_Do(self, DO_DIE, "", 0);
 
-	if (low)
+	if (!SF_Move(self, list))
 	{
-		SF_Move(self, "CCH_SDEAD_2BK_N_N");
+		SF_Move(self, "STD_SHEAD_2FRNT_N_N STD_SVIOLENT_N_N_N STD_SCHEST_2FRNT_N_N STD_STOKNEES_2BK_N_N CCH_SDEAD_2BK_N_N");
+	}
+
+	if (!SF_IsBeast(SF_Person(self)) && SF_Does(self, "STD_SBLOWN_2BK_N_N"))
+	{
+		SF_ThrowBack(self);
 	}
 
 	self->think = SF_PersonThink;
@@ -4348,6 +4714,14 @@ SF_PrecachePerson(const sf_person_t *who, const char *model)
 		if (i == 1)
 		{
 			gi.soundindex(va("enemy/dth/%s/disarm%d.wav", (who->body == 'f') ? "fem" : place->dying, i));
+			gi.soundindex(va("enemy/dth/%s/getup%d.wav", (who->body == 'f') ? "fem" : place->dying, i));
+			gi.soundindex(va("enemy/dth/%s/burn%d.wav", (who->body == 'f') ? "fem" : place->dying, i));
+		}
+
+		if (i <= 2)
+		{
+			gi.soundindex(va("enemy/dth/%s/choke%d.wav", (who->body == 'f') ? "fem" : place->dying, i));
+			gi.soundindex(va("enemy/dth/%s/crotch%d.wav", (who->body == 'f') ? "fem" : place->dying, i));
 		}
 
 		if (i <= 3)

@@ -26,7 +26,7 @@ import struct
 import sys
 
 # (Soldier of Fortune's layout)
-SOF_MODES = ('sof', 'sofkneel', 'sofroll', 'sofhand', 'sofleg', 'sofdark', 'sofblind', 'soffirm', 'sofhear', 'sofhush', 'soflean', 'sofscope', 'sofbare', 'sofman', 'sofpast', 'soffoe', 'sofscene', 'sofsound', 'sofeffect', 'sofequip', 'sofmission', 'sofdog', 'sofmenu', 'sofpage', 'sofhead', 'sofarm', 'sofsleeve', 'sofmask', 'sofblown', 'sofgren', 'sofbreak', 'soflamp', 'sofgun', 'sofdekker', 'sofuse', 'sofgone',
+SOF_MODES = ('sof', 'sofkneel', 'sofroll', 'sofhand', 'sofleg', 'sofdark', 'sofblind', 'sofdown', 'sofwrithe', 'sofaside', 'soffirm', 'sofhear', 'sofhush', 'soflean', 'sofscope', 'sofbare', 'sofman', 'sofpast', 'soffoe', 'sofscene', 'sofsound', 'sofeffect', 'sofequip', 'sofmission', 'sofdog', 'sofmenu', 'sofpage', 'sofhead', 'sofarm', 'sofsleeve', 'sofmask', 'sofblown', 'sofgren', 'sofbreak', 'soflamp', 'sofgun', 'sofdekker', 'sofuse', 'sofgone',
              'soforder', 'sofkill', 'sofhostage', 'sofhostages', 'sofmonitor', 'sofbang', 'sofsides', 'sofbody', 'sofshine', 'sofaim', 'sofaims', 'sofglass', 'sofhalf', 'soffog', 'sofedge', 'sofneck', 'sofgroin', 'sofsaves', 'sofcarry', 'sofalarm', 'sofself')
 
 
@@ -743,12 +743,12 @@ def box_map(mode=''):
         entities = entities.replace(b'"origin" "-64 -100 -30"', b'"origin" "-120 -100 40"')
         entities = entities.replace(b'"classname" "misc_teleporter_dest"', b'"classname" "item_ammo_sp_pistol"')
         entities = entities.replace(b'"angle" "20"', b'"angle" "0"')
-        if mode in ('sofman', 'sofpast', 'soffoe', 'sofkneel', 'sofroll', 'sofhand', 'sofleg', 'sofdark', 'sofblind', 'soflean', 'soffirm', 'sofhear', 'sofhush', 'sofhead', 'sofarm', 'sofsleeve', 'sofmask', 'sofneck', 'sofgroin', 'sofgren', 'sofshine'):
+        if mode in ('sofman', 'sofpast', 'soffoe', 'sofkneel', 'sofroll', 'sofhand', 'sofleg', 'sofdark', 'sofblind', 'sofdown', 'sofwrithe', 'sofaside', 'soflean', 'soffirm', 'sofhear', 'sofhush', 'sofhead', 'sofarm', 'sofsleeve', 'sofmask', 'sofneck', 'sofgroin', 'sofgren', 'sofshine'):
             # (somebody before the player, whose death is told of: with his
             # back to him, or - soffoe - facing him, and he has seen him)
             entities = entities.replace(b'"classname" "misc_iraq_pottery"\n"origin" "40 30 -40"',
                                         b'"classname" "m_irq_msoldier2b"\n"origin" "40 0 -30"\n"killtarget" "said"\n' + (
-                                            b'"angle" "180"' if mode in ('soffoe', 'soflean', 'sofkneel', 'sofroll', 'sofhand') else b'"angle" "180"\n"health" "5000"' if mode in ('sofleg', 'sofdark') else b'"angle" "180"\n"spawnflags" "128"' if mode in ('soffirm', 'sofblind') else b'"angle" "180"\n"spawnflags" "524288"' if mode == 'sofgren' else b'"angle" "0"\n"spawnflags" "6"')
+                                            b'"angle" "180"' if mode in ('soffoe', 'soflean', 'sofkneel', 'sofroll', 'sofhand', 'sofaside') else b'"angle" "180"\n"health" "5000"' if mode in ('sofleg', 'sofdark', 'sofdown') else b'"angle" "180"\n"health" "20"' if mode == 'sofwrithe' else b'"angle" "180"\n"spawnflags" "128"' if mode in ('soffirm', 'sofblind') else b'"angle" "180"\n"spawnflags" "524288"' if mode == 'sofgren' else b'"angle" "0"\n"spawnflags" "6"')
                                         + b'\n}\n{\n"classname" "trigger_relay"\n"origin" "0 0 0"\n"targetname" "said"\n"message" "The man is dead."')
             assert b'm_irq_msoldier2b' in entities
         if mode in ('sofhear', 'sofhush'):
@@ -759,6 +759,9 @@ def box_map(mode=''):
             assert b'"spawnflags" "2"' in entities and b'"angle" "180"' in entities
             if mode == 'sofhush':
                 entities = entities.rstrip(b'\0') + b'{\n"classname" "item_weapon_sniper_rifle"\n"origin" "-64 0 -40"\n}\n\0'
+        if mode == 'sofdown':
+            # (...and the player has the larger pistol)
+            entities = entities.rstrip(b'\0') + b'{\n"classname" "item_weapon_pistol2"\n"origin" "-64 0 -40"\n}\n\0'
         if mode == 'sofdark':
             # (...and the player has what dazzles)
             entities = entities.rstrip(b'\0') + b'{\n"classname" "item_equip_flashpack"\n"origin" "-64 0 -40"\n}\n\0'
@@ -1504,7 +1507,7 @@ def main():
                                b'alias q3 "load quick1;w100;sv savesleft;set skill 0;map box;w100;sv savesleft"\n' if mode in SOF_MODES else b'')
                             + b'alias w10 "' + b'wait;' * 9 + b'wait"\n'
                             + b'alias w100 "' + b'w10;' * 9 + b'w10"\n'
-                            + b'alias d1 "' + start + (b';w10;w10;w10;w10;menu objectives' if mode == 'sofpage' else b';w10;w10;w10;w10;god' if mode in ('sofkneel', 'sofroll', 'sofhand', 'sofleg', 'sofdark', 'sofblind') else b'') + b'"\n'
+                            + b'alias d1 "' + start + (b';w10;w10;w10;w10;menu objectives' if mode == 'sofpage' else b';w10;w10;w10;w10;god;use .44 pistol' if mode == 'sofdown' else b';w10;w10;w10;w10;god' if mode in ('sofkneel', 'sofroll', 'sofhand', 'sofleg', 'sofdark', 'sofblind', 'sofdown', 'sofwrithe', 'sofaside') else b'') + b'"\n'
                             # (the room has nothing behind its water and
                             # sky: without a clear OpenGL keeps there what
                             # the frames before left, and the others black)
@@ -1663,7 +1666,7 @@ def main():
             if mode == 'sofdark':
                 files['ghoul/items/projectiles/flashpak.ghb'] = ghb('BOX', 4.0)
                 files['ghoul/items/projectiles/box.tga'] = tga(32, 32, lambda x, y: (90, 90, 90))
-            if mode in ('sofhead', 'sofarm', 'sofsleeve', 'sofmask', 'sofneck', 'sofgroin'):
+            if mode in ('sofhead', 'sofarm', 'sofsleeve', 'sofmask', 'sofneck', 'sofgroin', 'sofdown'):
                 files['ghoul/weapon/inview/pistol2/pistol2.ghb'] = files[gun + '.ghb']
                 files['ghoul/weapon/inview/pistol2/pistol1.tga'] = tga(32, 32, lambda x, y: (200, 200, 60))
                 files['ghoul/enemy/bolt/w_pistol2.ghb'] = ghb('B', 4.0)
@@ -1750,7 +1753,7 @@ def main():
                 bolts += [('GBOLT_CAP_CHEST_' + limb, (0.0, 0.0, 10.0)), ('GBOLT_CAP_%s_CHEST' % limb, (0.0, 0.0, 10.0))]
                 for name, colour in (('limb', (230, 200, 40)), ('limb2', (0, 255, 255)), ('stump', (255, 0, 0)), ('end', (0, 0, 255))):
                     files[man + name + '.tga'] = tga(32, 32, lambda x, y: colour)
-            if mode in ('sofhand', 'sofleg'):
+            if mode in ('sofhand', 'sofleg', 'sofwrithe'):
                 # (all there is of him is one limb)
                 parts = [('_RFOREARM_T_T' if mode == 'sofhand' else '_LCALF_T_B', 'B', (0, 0, 0), (1, 1, 1))]
             if mode in ('sofneck', 'sofgroin'):
@@ -1775,7 +1778,7 @@ def main():
                 files['maps/box.nvb'] = struct.pack('<ii', 40, len(spots)) + b''.join(
                     struct.pack('<ii3fi', n, 0, *spot, len(links[n])) + b''.join(struct.pack('<ifi', to, 60, 0) for to in links[n])
                     + bytes(3 * len(spots) + 28) for n, spot in enumerate(spots))
-            files[man + 'meso.ghb'] = ghb('B', 48.0, bolts, goes=('STD_W', 'STD_R_') if mode in ('soflean', 'soffirm', 'sofblind') else ('STD_W',), parts=parts, shine=(1, 0.1, 1) if mode == 'sofshine' else (0, 0, 0), sequences=(
+            files[man + 'meso.ghb'] = ghb('B', 48.0, bolts, goes=('STD_W', 'STD_RBACK', 'STD_RAIMSTRAF') if mode == 'sofaside' else ('STD_W', 'STD_R_') if mode in ('soflean', 'soffirm', 'sofblind') else ('STD_W',), parts=parts, shine=(1, 0.1, 1) if mode == 'sofshine' else (0, 0, 0), sequences=(
                 ('STD_ISTAND_N_MRS_2', ()), ('STD_R_N_MRS_2', ()), ('STD_A_FWD_MS_2', ()),
                 ('STD_F_FWD_M_2', ((0.0, 'fire', ''),) + (((50.0, 'sound', '/weapons/after'),) if mode == 'sofblind' else ())),
                 ('STD_L_N_MS_2', ()), ('STD_SUNHURT_BK_MRS_2', ()), ('STD_STOKNEES_2BK_N_N', ()), ('STD_WNORMAL_N_PK_A', ()), ('STD_WFAST_N_A_N', ()), ('STD_IWAVE_N_A_A', ()))
@@ -1783,11 +1786,15 @@ def main():
                 # (as is that he lets go of his weapon, hops about, sees nothing)
                 + ({'sofhand': (('STD_SGUNFROMHAND_N_N_N', ((50.0, 'sound', '/weapons/after'),)),),
                     'sofleg': (('STD_PHOP_RT_N_N', ((50.0, 'sound', '/weapons/after'),)),),
+                    'sofdown': (('STD_SBLOWN_2BK_N_N', ()), ('LB_XGETUP_N_A_N', ((50.0, 'sound', '/weapons/after'),))),
+                    'sofwrithe': (('STD_SLEGLT_2BK_N_N', ()), ('LB_PHOLDLEGTO_LT_N_N', ()), ('LB_PHOLDLEG_LT_N_N', ((50.0, 'sound', '/weapons/after'),)),
+                                  ('LB_PHOLDLEGDIE_LT_N_N', ())),
+                    'sofaside': (('STD_RBACKAIM_N_MRS_2', ()),) + tuple(('STD_RAIMSTRAF_%s_MRS_2' % side, ((50.0, 'sound', '/weapons/after'),)) for side in ('LT', 'RT')),
                     'sofdark': (('STD_PBLINDED_TO_A_N', ()), ('STD_PBLINDED_LOOP_A_N', ((50.0, 'sound', '/weapons/after'),)), ('STD_PBLINDED_FRM_A_N', ()))}.get(mode, ()))
                 # (what he does on his knee is heard; and that he rolls)
                 + ((('CCH_A_FWD_MS_2', ()), ('STD_XCROUCH_DWN_MRS_2', ()), ('CCH_F_FWD_M_2', ((0.0, 'fire', ''), (50.0, 'sound', '/weapons/after')))) if mode == 'sofkneel' else ())
                 + (tuple((name, ((50.0, 'sound', '/weapons/after'),)) for name in ('STD_XROLL_LT_A_A', 'STD_XROLL_RT_A_A')) if mode == 'sofroll' else ()))
-            if mode in ('sofkneel', 'sofroll', 'sofhand', 'sofleg', 'sofdark', 'sofblind'):
+            if mode in ('sofkneel', 'sofroll', 'sofhand', 'sofleg', 'sofdark', 'sofblind', 'sofdown', 'sofwrithe', 'sofaside'):
                 files['sound/weapons/after.wav'] = wav(22050, 0.4, 230)
             files[man + 'b.tga'] = tga(32, 32, lambda x, y: (120, 160, 90))
             if mode == 'sofalarm':

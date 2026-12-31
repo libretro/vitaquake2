@@ -829,6 +829,8 @@ aside depend on what he fights with (`arm_fights`),
 and how often he hits the player on where he is from as well (`place_aims`).
 Whom he does not see any more he shoots at where he last did (`SF_Guess`). A limb
 that was hit hurts for a while (`moves_limb`), and an arm may lose its weapon.
+How somebody dies is `SF_Dying`: by what it was, then by where he was hit; what
+he does as he lies there is `SF_DiesOn`.
 None of them reloads or shoots while he runs: only the player's models have that.
 
 Its levels are run by scripts (`ds/*.os`, `sf_script.c`), which are looked

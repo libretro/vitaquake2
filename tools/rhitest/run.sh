@@ -560,7 +560,7 @@ states() { # the frontend's save states (qcommon/savestate.c)
    done
    # (Heretic II's and Soldier of Fortune's: spells, scripts, people who look for
    # the player, effects)
-   for mode in h2spell h2scene h2lead sofalarm sofscene sofdekker sofeffect sofscope soflean sofkneel sofleg; do
+   for mode in h2spell h2scene h2lead sofalarm sofscene sofdekker sofeffect sofscope soflean sofkneel sofleg sofwrithe sofaside; do
       lean=; [ $mode != soflean ] || lean=RHITEST_LEAN=1
       MAKE_PAK_QUIET=1 python3 $T/make_pak.py "$WORK/fight.$mode" $mode || { fails=$((fails + 1)); continue; }
       in_mode() { env RHITEST_SAVES="$WORK/state.dir" ${dump:-} $lean "$WORK/host_state" "$CORE" "$(ls "$WORK/fight.$mode"/base/*.pak)" "$@"; }
@@ -1127,6 +1127,19 @@ linux() {
    check "core's sound: ...and not when it was not" not_heard sofleg 1:7:1
    check "core's sound: ...one is dazzled" sof_heard sofdark 120:7:4
    check "core's sound: ...and not without a flash" not_heard sofdark 1:7:1
+   # (what he does once in a while, he does when he is shot then, or then)
+   for m in sofdown sofwrithe sofaside; do python3 $T/make_pak.py "$WORK/$m" $m || fails=$((fails + 1)); done
+   sometimes() { # sometimes MODE HELD: it is heard, with the trigger held so long
+      for t in 120 130 140 150 160 170 180 190 200 210; do
+         rm -rf "$WORK/$1/base/save"
+         env RHITEST_AUDIO=1500 RHITEST_TONES=230:300 RHITEST_PAD=$t:13:$2 "$WORK/host_soft" "$CORE" "$WORK/$1/base/pak0.pak" 500 320x240 320 240 && return 0
+      done
+      return 1
+   }
+   check "core's sound: ...one is thrown on his back, and gets up" sometimes sofdown 400
+   check "core's sound: ...and not when nobody shoots" not_heard sofdown 1:7:1
+   check "core's sound: ...one writhes before he is dead" sometimes sofwrithe 30
+   check "core's sound: ...one goes aside where there is a wall behind him" sof_heard sofaside 1:7:1
    check "core's sound: ...one shoots at where he saw the player" env RHITEST_KEYS=60:122:200 RHITEST_AUDIO=1500 RHITEST_TONES=230:500 "$WORK/host_soft" "$CORE" "$WORK/sofblind/base/pak0.pak" 500 320x240 320 240
    check "core's sound: ...and at nobody he has not seen" not_heard sofblind 1:7:1
    # (seen for a while: he comes around the panel by the level's places to

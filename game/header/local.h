@@ -1260,6 +1260,7 @@ void SF_EquipStats(edict_t *ent);
 void SF_GogglesFrame(edict_t *ent);
 qboolean SF_AddFuel(gclient_t *client, int count);
 void SF_StunNear(vec3_t point, float radius);
+void SF_Daze(edict_t *who, float dark);
 void SF_FadeFrom(const vec3_t color, float much, float seconds);
 void SF_EffectTo(int effect, vec3_t origin, vec3_t to);
 void SF_EffectOn(int effect, edict_t *who);
