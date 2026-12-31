@@ -13,6 +13,12 @@
 #include "sf_models.h"
 #include "sf_script.h"
 
+/* qcommon/files.c, server/sv_init.c */
+int FS_LoadFile(char *path, void **buffer);
+int SV_FindIndex(char *name, int start, int max, qboolean create);
+
+#define VOICES_MOST 8 /* of a kind that somebody has */
+
 /* qcommon/ghoulkit.c */
 int GhoulKit_Sequence(const char *name, const char *sequence, int *first,
 		int *count, float *ms);
@@ -265,7 +271,8 @@ static const char *moves_up[ARMS_KINDS] = {
 
 enum { SIDE_OURS, SIDE_THEIRS, SIDE_GANG = 3, SIDE_BEAST };
 
-/* (armor: 1 the chest's, 2 all over, 4 half as much health again, 8 twice) */
+/* (armor: 1 the chest's, 2 all over, 16 light, but for the head; 4 half as
+ * much health again, 8 twice) */
 typedef struct
 {
 	const char *classname;
@@ -277,25 +284,25 @@ typedef struct
 
 static const sf_person_t sf_people[] = {
 	{ "m_nyc_eskinhead3", 'e', "skinleader", W_PISTOL1, SIDE_GANG, 0, "sk" },
-	{ "m_nyc_estockbroker", 'e', "stockbroke", W_NONE, SIDE_OURS, 0, NULL },
-	{ "m_nyc_etourist", 'e', "tourist", W_NONE, SIDE_OURS, 0, NULL },
-	{ "m_nyc_ebum", 'e', "bum", W_NONE, SIDE_OURS, 0, NULL },
-	{ "m_irq_eman1", 'e', "irqcitizen", W_NONE, SIDE_THEIRS, 0, NULL },
+	{ "m_nyc_estockbroker", 'e', "stockbroke", W_NONE, SIDE_OURS, 0, "npc" },
+	{ "m_nyc_etourist", 'e', "tourist", W_NONE, SIDE_OURS, 0, "npc" },
+	{ "m_nyc_ebum", 'e', "bum", W_NONE, SIDE_OURS, 0, "npc" },
+	{ "m_irq_eman1", 'e', "irqcitizen", W_NONE, SIDE_THEIRS, 0, "npc" },
 	{ "m_afr_ecommander", 'e', "commander", W_PISTOL2, SIDE_THEIRS, 0, "so" },
 	{ "m_kos_eofficer", 'e', "serbofficer", W_PISTOL2, SIDE_THEIRS, 0, "so" },
-	{ "m_kos_erefugee", 'e', "kosrefugee", W_PISTOL2, SIDE_OURS, 0, NULL },
+	{ "m_kos_erefugee", 'e', "kosrefugee", W_PISTOL2, SIDE_OURS, 0, "npc" },
 	{ "m_irq_eofficer", 'e', "iraqofficer", W_PISTOL2, SIDE_THEIRS, 0, "so" },
 	{ "m_afr_eworker", 'e', "factory", W_PISTOL2, SIDE_THEIRS, 0, "so" },
 	{ "m_sib_eofficer", 'e', "sibsuit1", W_PISTOL1, SIDE_THEIRS, 0, "so" },
-	{ "m_sib_escientist1", 'e', "sibscience1", W_NONE, SIDE_THEIRS, 0, NULL },
+	{ "m_sib_escientist1", 'e', "sibscience1", W_NONE, SIDE_THEIRS, 0, "so" },
 	{ "m_nyc_epunk", 'e', "zitpunk", W_PISTOL1, SIDE_GANG, 0, "sk" },
 	{ "m_x_mcharacter", 'm', "john", W_PISTOL1, SIDE_OURS, 0, NULL },
 	{ "m_x_mcharacter_snow", 'm', "johnsnow", W_PISTOL1, SIDE_OURS, 0, NULL },
 	{ "m_x_mcharacter_desert", 'm', "johndesert", W_PISTOL1, SIDE_OURS, 0, NULL },
-	{ "m_x_mmerc", 'm', "hawk", W_MPISTOL, SIDE_OURS, 0, NULL },
-	{ "m_x_mhurtmerc", 'm', "hawk", W_NONE, SIDE_OURS, 0, NULL },
-	{ "m_x_msam", 'm', "sam", W_NONE, SIDE_OURS, 0, NULL },
-	{ "m_irq_moilworker", 'm', "irqworker", W_NONE, SIDE_THEIRS, 0, NULL },
+	{ "m_x_mmerc", 'm', "hawk", W_MPISTOL, SIDE_OURS, 0, "hawk" },
+	{ "m_x_mhurtmerc", 'm', "hawk", W_NONE, SIDE_OURS, 0, "hawk" },
+	{ "m_x_msam", 'm', "sam", W_NONE, SIDE_OURS, 0, "sam" },
+	{ "m_irq_moilworker", 'm', "irqworker", W_NONE, SIDE_THEIRS, 0, "npc" },
 	{ "m_nyc_mpunk", 'm', "nypunk", W_SHOTGUN, SIDE_GANG, 0, "sk" },
 	{ "m_x_miraqboss", 'm', "amu", W_NONE, SIDE_THEIRS, 0, NULL },
 	{ "m_x_mraiderboss1", 'm', "dekker1", W_PISTOL2, SIDE_THEIRS, 2, NULL },
@@ -312,7 +319,7 @@ static const sf_person_t sf_people[] = {
 	{ "m_irq_mbodyguard", 'm', "irqbguard", W_SNIPER, SIDE_THEIRS, 1, "so" },
 	{ "m_irq_mrocket", 'm', "irqrocket", W_ROCKET, SIDE_THEIRS, 10, "so" },
 	{ "m_irq_msaddam", 'm', "saddam", W_NONE, SIDE_THEIRS, 0, NULL },
-	{ "m_irq_mman2", 'm', "irqman2", W_NONE, SIDE_THEIRS, 0, NULL },
+	{ "m_irq_mman2", 'm', "irqman2", W_NONE, SIDE_THEIRS, 0, "npc" },
 	{ "m_afr_msniper", 'm', "ugsniper", W_SNIPER, SIDE_THEIRS, 0, "so" },
 	{ "m_x_romulan", 'm', "ugsniper", W_SNIPER, SIDE_THEIRS, 0, "so" },
 	{ "m_afr_msoldier1a", 'm', "ugsoldier1", W_PISTOL1, SIDE_THEIRS, 0, "so" },
@@ -321,11 +328,11 @@ static const sf_person_t sf_people[] = {
 	{ "m_afr_msoldier3", 'm', "ugsoldier3", W_FLAME, SIDE_THEIRS, 1, "so" },
 	{ "m_afr_mbrute", 'm', "butch", W_PISTOL2, SIDE_THEIRS, 8, "so" },
 	{ "m_afr_mrocket", 'm', "ugrocket", W_ROCKET, SIDE_THEIRS, 10, "so" },
-	{ "m_nyc_mswat", 'm', "nyswatguy", W_PISTOL1, SIDE_OURS, 1, NULL },
-	{ "m_nyc_mswatleader", 'm', "nyswatlead", W_PISTOL1, SIDE_OURS, 1, NULL },
+	{ "m_nyc_mswat", 'm', "nyswatguy", W_PISTOL1, SIDE_OURS, 1, "sw" },
+	{ "m_nyc_mswatleader", 'm', "nyswatlead", W_PISTOL1, SIDE_OURS, 1, "sw" },
 	{ "m_cas_mraider1", 'm', "dcraider1", W_MGUN, SIDE_THEIRS, 0, "ra" },
-	{ "m_cas_mraider2a", 'm', "dcraider2", W_MPISTOL, SIDE_THEIRS, 1, "ra" },
-	{ "m_cas_mraider2b", 'm', "dcraider2b", W_SLUGGER, SIDE_THEIRS, 1, "ra" },
+	{ "m_cas_mraider2a", 'm', "dcraider2", W_MPISTOL, SIDE_THEIRS, 16, "ra" },
+	{ "m_cas_mraider2b", 'm', "dcraider2b", W_SLUGGER, SIDE_THEIRS, 16, "ra" },
 	{ "m_cas_mbrute", 'm', "dcraiderbrute", W_MPG, SIDE_THEIRS, 8, "ra" },
 	{ "m_cas_mrocket", 'm', "dcraiderrocket", W_ROCKET, SIDE_THEIRS, 10, "ra" },
 	{ "m_sib_mtrooper1a", 'm', "sibtroop1a", W_ASSAULT, SIDE_THEIRS, 0, "so" },
@@ -335,7 +342,7 @@ static const sf_person_t sf_people[] = {
 	{ "m_sib_mguard3", 'm', "sibguard3", W_MPISTOL, SIDE_THEIRS, 0, "so" },
 	{ "m_sib_mguard4", 'm', "sibguard4", W_ASSAULT, SIDE_THEIRS, 0, "so" },
 	{ "m_sib_mcleansuit", 'm', "sibclean", W_PISTOL1, SIDE_THEIRS, 0, "cln" },
-	{ "m_sib_mmechanic", 'm', "sibmech", W_NONE, SIDE_THEIRS, 0, NULL },
+	{ "m_sib_mmechanic", 'm', "sibmech", W_NONE, SIDE_THEIRS, 0, "npc" },
 	{ "m_kos_mgrunt1", 'm', "serbgrunt", W_SHOTGUN, SIDE_THEIRS, 0, "so" },
 	{ "m_kos_mgrunt2", 'm', "serbgrunt2", W_ASSAULT, SIDE_THEIRS, 0, "so" },
 	{ "m_kos_mgrunt3", 'm', "serbgrunt3", W_ASSAULT, SIDE_THEIRS, 0, "so" },
@@ -344,29 +351,29 @@ static const sf_person_t sf_people[] = {
 	{ "m_kos_mcomtroop", 'm', "serbcomtroop", W_PISTOL2, SIDE_THEIRS, 0, "so" },
 	{ "m_kos_mbrute1a", 'm', "serbbrute", W_ASSAULT, SIDE_THEIRS, 8, "so" },
 	{ "m_kos_mbrute1b", 'm', "serbbrute", W_ASSAULT, SIDE_THEIRS, 8, "so" },
-	{ "m_kos_mmechanic", 'm', "serbmechanic", W_NONE, SIDE_THEIRS, 0, NULL },
-	{ "m_kos_mrebel", 'm', "kosrebel", W_ASSAULT, SIDE_OURS, 0, NULL },
+	{ "m_kos_mmechanic", 'm', "serbmechanic", W_NONE, SIDE_THEIRS, 0, "npc" },
+	{ "m_kos_mrebel", 'm', "kosrebel", W_ASSAULT, SIDE_OURS, 0, "npc" },
 	{ "m_kos_mklaleader", 'm', "kosklaguy", W_ASSAULT, SIDE_OURS, 0, NULL },
 	{ "m_nyc_mskinhead1", 'm', "skinhead1", W_SHOTGUN, SIDE_GANG, 0, "sk" },
 	{ "m_nyc_mskinhead2a", 'm', "skinhead2", W_PISTOL1, SIDE_GANG, 0, "sk" },
 	{ "m_nyc_mskinhead2b", 'm', "skinhead2b", W_ASSAULT, SIDE_GANG, 0, "sk" },
 	{ "m_x_mskinboss", 'm', "skinboss", W_PISTOL2, SIDE_GANG, 0, "sk" },
-	{ "m_nyc_mpolitician", 'm', "politician", W_NONE, SIDE_OURS, 0, NULL },
-	{ "m_tok_mman1", 'm', "japansuit", W_NONE, SIDE_OURS, 0, NULL },
-	{ "m_tok_mman2", 'm', "tokhostage", W_NONE, SIDE_OURS, 0, NULL },
+	{ "m_nyc_mpolitician", 'm', "politician", W_NONE, SIDE_OURS, 0, "npc" },
+	{ "m_tok_mman1", 'm', "japansuit", W_NONE, SIDE_OURS, 0, "npc" },
+	{ "m_tok_mman2", 'm', "tokhostage", W_NONE, SIDE_OURS, 0, "npc" },
 	{ "m_tok_mhench1", 'm', "tokhench1", W_PISTOL1, SIDE_THEIRS, 0, "ya" },
 	{ "m_tok_mhench2", 'm', "tokhench2", W_ASSAULT, SIDE_THEIRS, 0, "ya" },
 	{ "m_tok_mkiller", 'm', "tokkiller", W_MPG, SIDE_THEIRS, 1, "ya" },
 	{ "m_tok_mninja", 'm', "tokninja", W_MPISTOL, SIDE_THEIRS, 0, "ni" },
 	{ "m_tok_mbrute", 'm', "tokbrute", W_ASSAULT, SIDE_THEIRS, 8, "ya" },
 	{ "m_nyc_fskinchick", 'f', "skinchick", W_PISTOL1, SIDE_GANG, 0, "skf" },
-	{ "m_nyc_fwoman", 'f', "nywoman", W_NONE, SIDE_OURS, 0, NULL },
+	{ "m_nyc_fwoman", 'f', "nywoman", W_NONE, SIDE_OURS, 0, "npcf" },
 	{ "m_sib_fguard2", 'f', "sibguard", W_MPISTOL, SIDE_THEIRS, 1, NULL },
 	{ "m_sib_fscientist2", 'f', "sibscience", W_NONE, SIDE_THEIRS, 0, NULL },
-	{ "m_irq_fwoman1", 'f', "irqwoman1", W_NONE, SIDE_THEIRS, 0, NULL },
-	{ "m_irq_fwoman2", 'f', "irqwoman2", W_NONE, SIDE_THEIRS, 0, NULL },
-	{ "m_tok_fwoman1", 'f', "tokwoman1", W_NONE, SIDE_OURS, 0, NULL },
-	{ "m_tok_fwoman2", 'f', "tokwoman2", W_NONE, SIDE_OURS, 0, NULL },
+	{ "m_irq_fwoman1", 'f', "irqwoman1", W_NONE, SIDE_THEIRS, 0, "npcf" },
+	{ "m_irq_fwoman2", 'f', "irqwoman2", W_NONE, SIDE_THEIRS, 0, "npcf" },
+	{ "m_tok_fwoman1", 'f', "tokwoman1", W_NONE, SIDE_OURS, 0, "npcf" },
+	{ "m_tok_fwoman2", 'f', "tokwoman2", W_NONE, SIDE_OURS, 0, "npcf" },
 	{ "m_tok_fassassin", 'f', "tokassassin", W_PISTOL1, SIDE_THEIRS, 0, NULL },
 	{ "m_cas_ffemale", 'f', "raider", W_FLAME, SIDE_THEIRS, 2, "raf" },
 	{ "m_x_ftaylor", 'f', "taylor", W_ASSAULT, SIDE_OURS, 2, NULL },
@@ -477,6 +484,9 @@ enum { DIES, DIES_AT_ONCE, DIES_ROLLS_OVER, DIES_WRITHES, DIES_SHAKEN, DIES_COOK
 #define P_NOISE(ent) ((ent)->move_angles[0])	/* when he last heard his enemy: he is at last_sighting */
 #define P_BACK(ent) ((ent)->move_angles[1])	/* how far to the side he backs off, in degrees */
 #define P_POOL(ent) ((ent)->move_angles[2])	/* he lies in his blood already */
+#define P_MUTE(ent) ((ent)->movedir[0])		/* he says nothing any more */
+#define P_GREETS(ent) ((ent)->movedir[1])	/* not before that again */
+#define P_GREETING(ent) ((ent)->movedir[2])	/* which, from 1 */
 #define P_LEG(ent) ((ent)->volume)			/* 0: on his way to a corner; else what he does there */
 #define P_SITS(ent) ((ent)->count)			/* (a dog: it does) */
 #define P_SPOKE(ent) ((ent)->fly_sound_debounce_time)
@@ -493,6 +503,12 @@ static const char *moves_limb[4][2] = {
 	{ "STD_SARM_RT_N_N STD_SARMUNHURT_RT_A_N", "STD_PARM_RT_N_N" },
 	{ "STD_SARM_LT_N_N STD_SARMUNHURT_LT_A_N", "STD_PARM_LT_N_N" }
 };
+
+/* (the level's: when somebody last called out that he sees the player, which
+ * of his cries that was, and how the last one greeted; from 1) */
+#define L_CALLED (g_edicts->pos1[0])
+#define L_CALL (g_edicts->pos1[1])
+#define L_GREETING (g_edicts->pos1[2])
 
 /* (0 to 3: the two toughest are as quick, and bite as hard) */
 static int
@@ -658,6 +674,12 @@ SF_Speak(edict_t *self, const char *what, int of)
 	const sf_place_t *place = SF_Place();
 	const sf_person_t *who = SF_Person(self);
 
+	/* (what is wrong with his throat is heard) */
+	if (P_MUTE(self) && (!what || strcmp(what, "choke")))
+	{
+		return;
+	}
+
 	if (level.time < P_SPOKE(self))
 	{
 		return;
@@ -681,26 +703,105 @@ SF_Speak(edict_t *self, const char *what, int of)
 				(who->body == 'f') ? "fem" : place->dying, what, 1 + randk() % of)), 1, ATTN_NORM, 0);
 }
 
-/* (he has seen somebody) */
+/* a cry or a greeting of his: its sound; numbers are from 1 */
+static char *
+SF_VoiceName(const edict_t *self, const char *what, int number)
+{
+	return va("enemy/%s1/%s/%s%d.%s", SF_Person(self)->voice, SF_Place()->map, what, number, (*what == 'g') ? "adp" : "wav");
+}
+
+/* how many of them he has: of those that were loaded with the level */
+static int
+SF_Voices(const edict_t *self, const char *what)
+{
+	int n = 0;
+
+	if (!SF_Person(self)->voice || !SF_Place())
+	{
+		return 0;
+	}
+
+	while ((n < VOICES_MOST) && SV_FindIndex(SF_VoiceName(self, what, n + 1), CS_SOUNDS, MAX_SOUNDS, false))
+	{
+		n++;
+	}
+
+	return n;
+}
+
+/* (any but the last one that anybody said, if there is another) */
+static int
+SF_VoiceAfter(int last, int of)
+{
+	int n = 1 + randk() % of;
+
+	return ((n == last) && (of > 1)) ? n % of + 1 : n;
+}
+
+/* He has seen the player, and says so: one at a time. */
 static void
 SF_Call(edict_t *self)
 {
-	const sf_person_t *who = SF_Person(self);
+	int of;
 
-	if (who->body == 'd')
+	if (SF_Person(self)->body == 'd')
 	{
 		SF_Bark(self);
 		return;
 	}
 
-	if (!who->voice || !SF_Place() || (level.time < P_SPOKE(self)) || (random() < 0.3))
+	if (P_MUTE(self) || (level.time < P_SPOKE(self)) || (L_CALLED && (level.time < L_CALLED + 2)) || SF_InScene() ||
+		!(of = SF_Voices(self, "wake")))
 	{
 		return;
 	}
 
+	L_CALLED = level.time;
+	L_CALL = (float)SF_VoiceAfter((int)L_CALL, of);
 	P_SPOKE(self) = level.time + 2;
-	gi.sound(self, CHAN_VOICE, gi.soundindex(va("enemy/%s1/%s/wake%d.wav",
-				who->voice, SF_Place()->map, 1 + randk() % 3)), 1, ATTN_NORM, 0);
+	gi.sound(self, CHAN_VOICE, gi.soundindex(SF_VoiceName(self, "wake", (int)L_CALL)), 1, ATTN_NORM, 0);
+}
+
+/* does he, if the player talks to him: who is on his side, or has nothing to
+ * fight with and is not afraid */
+qboolean
+SF_MayGreet(const edict_t *self)
+{
+	return SF_Person(self) && SF_Person(self)->voice && (self->health > 0) && !self->enemy && !P_MUTE(self) &&
+		((SF_Person(self)->side == SIDE_OURS) || (SF_Arm(self)->kind == ARMS_NONE)) &&
+		(P_DOES(self) != DO_FLEE) && (P_DOES(self) != DO_COWER) && (P_DOES(self) != DO_ACT) && !SF_InScene();
+}
+
+void
+SF_Greet(edict_t *self)
+{
+	int of;
+
+	if ((level.time < P_GREETS(self)) || (level.time < P_SPOKE(self)) || !SF_MayGreet(self) || !(of = SF_Voices(self, "greet")))
+	{
+		return;
+	}
+
+	/* (he says the same again) */
+	if (!P_GREETING(self) || (P_GREETING(self) > of))
+	{
+		P_GREETING(self) = (float)SF_VoiceAfter((int)L_GREETING, of);
+	}
+
+	L_GREETING = P_GREETING(self);
+	P_GREETS(self) = level.time + 10;
+	P_SPOKE(self) = level.time + 2;
+	gi.sound(self, CHAN_VOICE, gi.soundindex(SF_VoiceName(self, "greet", (int)P_GREETING(self))), 0.9f, 1.6f, 0);
+}
+
+/* (and who is run into, but not where one is taught) */
+void
+SF_PersonTouch(edict_t *self, edict_t *other, cplane_t *plane, csurface_t *surf)
+{
+	if (other->client && SF_Place() && SF_Place()->dying)
+	{
+		SF_Greet(self);
+	}
 }
 
 void SF_PersonAttack(edict_t *self);
@@ -1962,7 +2063,8 @@ SF_ShotPerson(edict_t *self, edict_t *who, const char *part, int damage,
 	}
 
 	/* (what he wears takes it for a while) */
-	if ((P_ARMOR(who) > 0) && ((is->armor & 2) || (P_HITIN(who) == PART_BODY) || (P_HITIN(who) == PART_GROIN)))
+	if ((P_ARMOR(who) > 0) && ((is->armor & 2) || (P_HITIN(who) == PART_BODY) || (P_HITIN(who) == PART_GROIN) ||
+			((is->armor & 16) && ((P_HITIN(who) == PART_ARM) || (P_HITIN(who) == PART_LEG)))))
 	{
 		if (damage <= P_ARMOR(who))
 		{
@@ -2001,6 +2103,11 @@ SF_ShotPerson(edict_t *self, edict_t *who, const char *part, int damage,
 	{
 		P_LIMB(who) = (float)SF_WhichLimb(part, P_HITIN(who) == PART_ARM);
 		P_HURTS(who) = level.time + (5 + random() * 2) * (4 - SF_Tough()) * 0.25f;
+	}
+
+	if ((P_HITIN(who) == PART_HEAD) || (P_HITIN(who) == PART_THROAT))
+	{
+		P_MUTE(who) = 1;
 	}
 
 	T_Damage(who, self, self, dir, point, normal, damage, kick, DAMAGE_BULLET, mod);
@@ -3466,6 +3573,31 @@ SF_GetsAway(edict_t *self)
 	return true;
 }
 
+/* what is left of his armor is beside him */
+static void
+SF_LeaveArmor(edict_t *self)
+{
+	edict_t *drop;
+	int left = P_ARMOR(self);
+
+	P_ARMOR(self) = 0;
+
+	if ((left <= 0) || SF_IsBeast(SF_Person(self)) || strstr(self->classname, "mraiderboss"))
+	{
+		return;
+	}
+
+	left = (SF_Person(self)->armor & 16) ? 0 : left * 100 / 300;
+	drop = G_Spawn();
+	drop->classname = "item_equip_armor";
+	VectorCopy(self->s.origin, drop->s.origin);
+	drop->s.origin[2] -= 8;
+	drop->s.angles[YAW] = random() * 360;
+	drop->spawnflags = DROPPED_ITEM;
+	drop->count = (left < 50) ? 50 : left;
+	SF_SpawnItem(drop);
+}
+
 /* What somebody does after he fell: he may roll over, writhe for some seconds
  * and be dead then. false: he is */
 static const char *moves_writhe[3][3] = {
@@ -3896,6 +4028,8 @@ SF_PersonThink(edict_t *self)
 					P_POOL(self) = 1;
 					SF_Effect(SF_EffectIndex("gore/bloodpool"), self->s.origin, down, NULL);
 				}
+
+				SF_LeaveArmor(self);
 			}
 
 			break;
@@ -4625,9 +4759,30 @@ SF_PrecacheMove(const char *model, const char *list)
 	}
 }
 
+/* (as many as there are) */
+static void
+SF_PrecacheVoices(const char *name, const char *kind)
+{
+	char voice[MAX_QPATH];
+	int i;
+
+	Q_strlcpy(voice, name, sizeof(voice));
+
+	/* (somebody else's are the same) */
+	if (SV_FindIndex(va("%s1.%s", voice, kind), CS_SOUNDS, MAX_SOUNDS, false))
+	{
+		return;
+	}
+
+	for (i = 1; (i <= VOICES_MOST) && (FS_LoadFile(va("sound/%s%d.%s", voice, i, kind), NULL) > 0); i++)
+	{
+		gi.soundindex(va("%s%d.%s", voice, i, kind));
+	}
+}
+
 /* everything he is heard and seen with, before the level begins */
 static void
-SF_PrecachePerson(const sf_person_t *who, const char *model)
+SF_PrecachePerson(const sf_person_t *who, const char *model, qboolean unarmed)
 {
 	const sf_place_t *place = SF_Place();
 	const sf_arm_t *arm = &sf_arms[who->weapon];
@@ -4687,9 +4842,12 @@ SF_PrecachePerson(const sf_person_t *who, const char *model)
 		SF_EffectIndex("environ/dekarmor1");
 	}
 
-	if (who->armor & 3)
+	if (who->armor & (1 | 2 | 16))
 	{
 		gi.soundindex("impact/armor/hit.wav");
+		item = FindItemByClassname("item_equip_armor");
+		SV_GhoulIndex(item->world_model);
+		gi.soundindex(item->pickup_sound);
 	}
 
 	if (!place)
@@ -4697,9 +4855,15 @@ SF_PrecachePerson(const sf_person_t *who, const char *model)
 		return;
 	}
 
-	for (i = 1; who->voice && (i <= 3); i++)
+	if (who->voice)
 	{
-		gi.soundindex(va("enemy/%s1/%s/wake%d.wav", who->voice, place->map, i));
+		SF_PrecacheVoices(va("enemy/%s1/%s/wake", who->voice, place->map), "wav");
+	}
+
+	/* (who may have nothing to fight with) */
+	if (who->voice && ((who->side == SIDE_OURS) || (who->weapon == W_NONE) || unarmed))
+	{
+		SF_PrecacheVoices(va("enemy/%s1/%s/greet", who->voice, place->map), "adp");
 	}
 
 	for (i = 1; place->dying && (i <= 8); i++)
@@ -4780,7 +4944,7 @@ SF_SpawnPerson(edict_t *ent)
 
 	ent->model = G_CopyString(name);
 	SF_SetModel(ent, name);
-	SF_PrecachePerson(who, ent->model);
+	SF_PrecachePerson(who, ent->model, (ent->spawnflags & FLAG_UNARMED) != 0);
 	P_WHO(ent) = i + 1;
 	P_FACED(ent) = 0;
 	P_FLAGS(ent) = ent->spawnflags & ~FLAGS_OURS;
@@ -4816,7 +4980,10 @@ SF_SpawnPerson(edict_t *ent)
 	ent->health = ent->health ? ent->health : 100;
 	ent->health = (who->armor & 8) ? ent->health * 2 : (who->armor & 4) ? ent->health * 3 / 2 : ent->health;
 	ent->max_health = ent->health;
-	P_ARMOR(ent) = (who->armor & 3) ? 300 : 0;
+	P_ARMOR(ent) = (who->armor & 16) ? 90 : (who->armor & 3) ? 300 : 0;
+	P_MUTE(ent) = 0;
+	P_GREETS(ent) = 0;
+	P_GREETING(ent) = 0;
 	P_CLIP(ent) = sf_arms[who->weapon].clip;
 	P_STUCK(ent) = 0;
 	P_HITIN(ent) = PART_NONE;
@@ -4851,6 +5018,7 @@ SF_SpawnPerson(edict_t *ent)
 	ent->movetype = MOVETYPE_STEP;
 	monster_start(ent);
 	ent->use = SF_PersonUse;
+	ent->touch = SF_IsBeast(who) ? NULL : SF_PersonTouch;
 	ent->think = SF_PersonStart;
 	ent->nextthink = level.time + FRAMETIME;
 	SF_PersonStand(ent);

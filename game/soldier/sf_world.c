@@ -318,6 +318,12 @@ SF_PressUse(edict_t *ent)
 		}
 	}
 
+	/* (there is nothing to use, but somebody to talk to) */
+	if (!best && tr.ent && SF_MayGreet(tr.ent))
+	{
+		SF_Greet(tr.ent);
+	}
+
 	if (best)
 	{
 		best->use(best, ent, ent);

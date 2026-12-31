@@ -26,7 +26,7 @@ import struct
 import sys
 
 # (Soldier of Fortune's layout)
-SOF_MODES = ('sof', 'sofkneel', 'sofroll', 'sofhand', 'sofleg', 'sofdark', 'sofblind', 'sofdown', 'sofwrithe', 'sofaside', 'soffirm', 'sofhear', 'sofhush', 'soflean', 'sofscope', 'sofbare', 'sofman', 'sofpast', 'soffoe', 'sofscene', 'sofsound', 'sofeffect', 'sofequip', 'sofmission', 'sofdog', 'sofmenu', 'sofpage', 'sofhead', 'sofarm', 'sofsleeve', 'sofmask', 'sofblown', 'sofgren', 'sofbreak', 'soflamp', 'sofgun', 'sofdekker', 'sofuse', 'sofgone',
+SOF_MODES = ('sof', 'sofkneel', 'sofroll', 'sofhand', 'sofleg', 'sofdark', 'sofblind', 'sofdown', 'sofwrithe', 'sofaside', 'sofarmor', 'sofgreet', 'soffirm', 'sofhear', 'sofhush', 'soflean', 'sofscope', 'sofbare', 'sofman', 'sofpast', 'soffoe', 'sofscene', 'sofsound', 'sofeffect', 'sofequip', 'sofmission', 'sofdog', 'sofmenu', 'sofpage', 'sofhead', 'sofarm', 'sofsleeve', 'sofmask', 'sofblown', 'sofgren', 'sofbreak', 'soflamp', 'sofgun', 'sofdekker', 'sofuse', 'sofgone',
              'soforder', 'sofkill', 'sofhostage', 'sofhostages', 'sofmonitor', 'sofbang', 'sofsides', 'sofbody', 'sofshine', 'sofaim', 'sofaims', 'sofglass', 'sofhalf', 'soffog', 'sofedge', 'sofneck', 'sofgroin', 'sofsaves', 'sofcarry', 'sofalarm', 'sofself')
 
 
@@ -743,7 +743,7 @@ def box_map(mode=''):
         entities = entities.replace(b'"origin" "-64 -100 -30"', b'"origin" "-120 -100 40"')
         entities = entities.replace(b'"classname" "misc_teleporter_dest"', b'"classname" "item_ammo_sp_pistol"')
         entities = entities.replace(b'"angle" "20"', b'"angle" "0"')
-        if mode in ('sofman', 'sofpast', 'soffoe', 'sofkneel', 'sofroll', 'sofhand', 'sofleg', 'sofdark', 'sofblind', 'sofdown', 'sofwrithe', 'sofaside', 'soflean', 'soffirm', 'sofhear', 'sofhush', 'sofhead', 'sofarm', 'sofsleeve', 'sofmask', 'sofneck', 'sofgroin', 'sofgren', 'sofshine'):
+        if mode in ('sofman', 'sofpast', 'soffoe', 'sofkneel', 'sofroll', 'sofhand', 'sofleg', 'sofdark', 'sofblind', 'sofdown', 'sofwrithe', 'sofaside', 'sofarmor', 'sofgreet', 'soflean', 'soffirm', 'sofhear', 'sofhush', 'sofhead', 'sofarm', 'sofsleeve', 'sofmask', 'sofneck', 'sofgroin', 'sofgren', 'sofshine'):
             # (somebody before the player, whose death is told of: with his
             # back to him, or - soffoe - facing him, and he has seen him)
             entities = entities.replace(b'"classname" "misc_iraq_pottery"\n"origin" "40 30 -40"',
@@ -759,6 +759,13 @@ def box_map(mode=''):
             assert b'"spawnflags" "2"' in entities and b'"angle" "180"' in entities
             if mode == 'sofhush':
                 entities = entities.rstrip(b'\0') + b'{\n"classname" "item_weapon_sniper_rifle"\n"origin" "-64 0 -40"\n}\n\0'
+        if mode == 'sofarmor':
+            # (...one who wears armor)
+            entities = entities.replace(b'm_irq_msoldier2b', b'm_irq_mbodyguard')
+        if mode == 'sofgreet':
+            # (...one who has no quarrel with the player, near by)
+            entities = entities.replace(b'"m_irq_msoldier2b"\n"origin" "40 0 -30"', b'"m_irq_moilworker"\n"origin" "-6 0 -30"')
+            assert b'm_irq_moilworker' in entities
         if mode == 'sofdown':
             # (...and the player has the larger pistol)
             entities = entities.rstrip(b'\0') + b'{\n"classname" "item_weapon_pistol2"\n"origin" "-64 0 -40"\n}\n\0'
@@ -1491,6 +1498,8 @@ def main():
         start = b'map box;w100;w100;save scene;w10;load scene'
     if mode == 'sofcarry':
         start = b'set skill 3;map box'
+    if mode == 'sofgreet':
+        start = b'map irq1a'
     if mode == 'sofalarm':
         start = b'set skill 4;map box;w10;ai_spawnfrequency 10'
     if mode == 'sofsaves':
@@ -1756,6 +1765,17 @@ def main():
             if mode in ('sofhand', 'sofleg', 'sofwrithe'):
                 # (all there is of him is one limb)
                 parts = [('_RFOREARM_T_T' if mode == 'sofhand' else '_LCALF_T_B', 'B', (0, 0, 0), (1, 1, 1))]
+            if mode == 'sofarmor':
+                parts = [('_HEADCREW', 'B', (0, 0, 0), (1, 1, 1))]
+                files[man + 'irqbguard_poff.gsq'] = b'#everyone_poff\r\n'
+                files['ghoul/items/pick-ups/armor/armor.ghb'] = ghb('BOX', 8.0)
+                files['ghoul/items/pick-ups/armor/box.tga'] = tga(32, 32, lambda x, y: (90, 90, 90))
+                files['pics/interface2/armor.m32'] = m32('armor', 256, 32, bytes((0, 250, 120, 255)) * 8192)
+            if mode == 'sofgreet':
+                # (it is a level of the game's that has greetings)
+                files[man + 'irqworker_poff.gsq'] = b'#everyone_poff\r\n'
+                files['maps/irq1a.bsp'] = files['maps/box.bsp']
+                files['sound/enemy/npc1/irq1a/greet1.adp'] = adp(22050, 0.8, 230)
             if mode in ('sofneck', 'sofgroin'):
                 # (all there is of him is what is counted by itself)
                 parts = [('_NECK' if mode == 'sofneck' else '_TIGHTHIPS', 'B', (0, 0, 0), (1, 1, 1))]
@@ -1794,6 +1814,8 @@ def main():
                 # (what he does on his knee is heard; and that he rolls)
                 + ((('CCH_A_FWD_MS_2', ()), ('STD_XCROUCH_DWN_MRS_2', ()), ('CCH_F_FWD_M_2', ((0.0, 'fire', ''), (50.0, 'sound', '/weapons/after')))) if mode == 'sofkneel' else ())
                 + (tuple((name, ((50.0, 'sound', '/weapons/after'),)) for name in ('STD_XROLL_LT_A_A', 'STD_XROLL_RT_A_A')) if mode == 'sofroll' else ()))
+            if mode == 'sofgreet':
+                files[man + 'meso_irq1a.ghb'] = files[man + 'meso.ghb']
             if mode in ('sofkneel', 'sofroll', 'sofhand', 'sofleg', 'sofdark', 'sofblind', 'sofdown', 'sofwrithe', 'sofaside'):
                 files['sound/weapons/after.wav'] = wav(22050, 0.4, 230)
             files[man + 'b.tga'] = tga(32, 32, lambda x, y: (120, 160, 90))

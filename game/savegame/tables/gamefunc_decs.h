@@ -1217,6 +1217,7 @@ extern void SF_PersonWalk ( edict_t * self ) ;
 extern void SF_PersonRun ( edict_t * self ) ;
 extern void SF_PersonAttack ( edict_t * self ) ;
 extern qboolean SF_PersonCheck ( edict_t * self ) ;
+extern void SF_PersonTouch ( edict_t * self , edict_t * other , cplane_t * plane , csurface_t * surf ) ;
 extern void SF_PersonUse ( edict_t * self , edict_t * other , edict_t * activator ) ;
 extern void SF_PersonPain ( edict_t * self , edict_t * other , float kick , int damage ) ;
 extern void SF_PersonDie ( edict_t * self , edict_t * inflictor , edict_t * attacker , int damage , vec3_t point ) ;

@@ -1127,6 +1127,14 @@ linux() {
    check "core's sound: ...and not when it was not" not_heard sofleg 1:7:1
    check "core's sound: ...one is dazzled" sof_heard sofdark 120:7:4
    check "core's sound: ...and not without a flash" not_heard sofdark 1:7:1
+   # (who is no foe says something when he is talked to; and who wore armor
+   # leaves it, for the player to put on)
+   for m in sofgreet sofarmor; do python3 $T/make_pak.py "$WORK/$m" $m || fails=$((fails + 1)); done
+   greeted() { ( RHITEST_KEYS=120:101:4; export RHITEST_KEYS; sof_heard sofgreet 1:7:1 ); }
+   check "core's sound: ...one greets who talks to him" greeted
+   check "core's sound: ...and not without that" not_heard sofgreet 1:7:1
+   check "core in software: ...one leaves his armor" env RHITEST_STICK=250:120 RHITEST_PAD=120:13:4 RHITEST_PICTURE="$WORK/seen.rgba" "$WORK/host_soft" "$CORE" "$WORK/sofarmor/base/pak0.pak" 420 960x544 960 544
+   check "core in software: ...and the player wears it" colour "$WORK/seen.rgba" 960 544 0 255 134 3000 6000
    # (what he does once in a while, he does when he is shot then, or then)
    for m in sofdown sofwrithe sofaside; do python3 $T/make_pak.py "$WORK/$m" $m || fails=$((fails + 1)); done
    sometimes() { # sometimes MODE HELD: it is heard, with the trigger held so long

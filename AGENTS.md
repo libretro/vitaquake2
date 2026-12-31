@@ -831,6 +831,8 @@ Whom he does not see any more he shoots at where he last did (`SF_Guess`). A lim
 that was hit hurts for a while (`moves_limb`), and an arm may lose its weapon.
 How somebody dies is `SF_Dying`: by what it was, then by where he was hit; what
 he does as he lies there is `SF_DiesOn`.
+What voices somebody has is what files his level has (`SF_Voices`); there are none
+in the game for calling others or throwing something.
 None of them reloads or shoots while he runs: only the player's models have that.
 
 Its levels are run by scripts (`ds/*.os`, `sf_script.c`), which are looked

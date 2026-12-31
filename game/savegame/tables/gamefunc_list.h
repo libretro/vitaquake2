@@ -1215,6 +1215,7 @@
 {"SF_PersonRun", (byte *)SF_PersonRun},
 {"SF_PersonAttack", (byte *)SF_PersonAttack},
 {"SF_PersonCheck", (byte *)SF_PersonCheck},
+{"SF_PersonTouch", (byte *)SF_PersonTouch},
 {"SF_PersonUse", (byte *)SF_PersonUse},
 {"SF_PersonPain", (byte *)SF_PersonPain},
 {"SF_PersonDie", (byte *)SF_PersonDie},
