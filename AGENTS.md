@@ -827,6 +827,9 @@ then he goes to where that was (`SF_Hunt`, by the places in `maps/*.nvb`:
 How near he wants him to be, whether he kneels to shoot and how readily he rolls
 aside depend on what he fights with (`arm_fights`),
 and how often he hits the player on where he is from as well (`place_aims`).
+Whom he does not see any more he shoots at where he last did (`SF_Guess`). A limb
+that was hit hurts for a while (`moves_limb`), and an arm may lose its weapon.
+None of them reloads or shoots while he runs: only the player's models have that.
 
 Its levels are run by scripts (`ds/*.os`, `sf_script.c`), which are looked
 at once a frame after everything has moved. All that a script is in the

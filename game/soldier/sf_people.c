@@ -428,7 +428,8 @@ static const sf_place_t sf_places[] = {
 enum
 {
 	DO_STAND, DO_WALK, DO_RUN, DO_AIM, DO_FIRE, DO_RELOAD, DO_SIDE, DO_PAIN,
-	DO_FLEE, DO_COWER, DO_ACT, DO_PATH, DO_DIE, DO_LIE, DO_THROW
+	DO_FLEE, DO_COWER, DO_ACT, DO_PATH, DO_DIE, DO_LIE, DO_THROW,
+	DO_GUESS, DO_HURT, DO_DARK
 };
 
 /* (of an entity's fields, those they have no other use for) */
@@ -453,12 +454,27 @@ enum
 #define P_WAS(ent) ((ent)->move_origin)		/* (where he was as he chose that) */
 #define P_ROSE(ent) ((ent)->last_move_time)	/* when he last got up from his knee */
 #define P_DODGED(ent) ((ent)->monsterinfo.attack_finished)	/* when he last rolled out of the way */
+#define P_SEEN(ent) ((ent)->pos2)		/* where he last saw his enemy (11 below what he saw of him) */
+#define P_HURTS(ent) ((ent)->pos1[0])		/* till then a limb of his does: P_LIMB */
+#define P_LIMB(ent) ((ent)->pos1[1])
+#define P_DARK(ent) ((ent)->pos1[2])		/* he sees well again then: he was dazzled */
+#define P_NOISE(ent) ((ent)->move_angles[0])	/* when he last heard his enemy: he is at last_sighting */
 #define P_LEG(ent) ((ent)->volume)			/* 0: on his way to a corner; else what he does there */
 #define P_SITS(ent) ((ent)->count)			/* (a dog: it does) */
 #define P_SPOKE(ent) ((ent)->fly_sound_debounce_time)
 #define P_THREW(ent) ((ent)->touch_debounce_time)	/* not before that again */
 #define P_PHASE(ent) ((ent)->monsterinfo.power_armor_power)	/* (Dekker's, DEKKER_...) */
 #define P_THERE(ent) ((ent)->monsterinfo.trail_time)	/* he is where he goes by then */
+
+/* (of P_LIMB; what a shot into it has him do, and what he does as it hurts) */
+enum { LIMB_RIGHT_LEG, LIMB_LEFT_LEG, LIMB_RIGHT_ARM, LIMB_LEFT_ARM };
+
+static const char *moves_limb[4][2] = {
+	{ "STD_SLEG_RT_N_N STD_SLEGUNHURT_RT_A_N", "STD_PHOP_LT_N_N" },
+	{ "STD_SLEG_LT_N_N STD_SLEGUNHURT_LT_A_N", "STD_PHOP_RT_N_N" },
+	{ "STD_SARM_RT_N_N STD_SARMUNHURT_RT_A_N", "STD_PARM_RT_N_N" },
+	{ "STD_SARM_LT_N_N STD_SARMUNHURT_LT_A_N", "STD_PARM_LT_N_N" }
+};
 
 /* (0 to 3: the two toughest are as quick, and bite as hard) */
 static int
@@ -591,7 +607,7 @@ static void
 SF_Do(edict_t *self, int what, const char *list, float seconds)
 {
 	/* (only this does he do on his knee) */
-	if ((P_FLAGS(self) & FLAG_KNEELS) && (what != DO_AIM) && (what != DO_FIRE))
+	if ((P_FLAGS(self) & FLAG_KNEELS) && (what != DO_AIM) && (what != DO_FIRE) && (what != DO_GUESS))
 	{
 		P_FLAGS(self) &= ~FLAG_KNEELS;
 		P_ROSE(self) = level.time;
@@ -670,6 +686,8 @@ SF_Call(edict_t *self)
 }
 
 void SF_PersonAttack(edict_t *self);
+static void SF_Decide(edict_t *self);
+static void SF_PersonFire(edict_t *self);
 
 void
 SF_PersonStand(edict_t *self)
@@ -750,6 +768,27 @@ SF_ShotAt(edict_t *self, vec3_t from, vec3_t at)
 
 	tr = gi.trace(from, NULL, NULL, at, self, MASK_SHOT);
 	return SF_Whose(tr.ent) == who;
+}
+
+/* does he see somebody: who was dazzled does so only from near, and a little
+ * farther all the time */
+static qboolean
+SF_Sees(edict_t *self, edict_t *other)
+{
+	vec3_t v;
+	float dark = P_DARK(self) - level.time;
+
+	if (dark > 0)
+	{
+		VectorSubtract(other->s.origin, self->s.origin, v);
+
+		if (VectorLength(v) * (1 + dark) > 1500)
+		{
+			return false;
+		}
+	}
+
+	return visible(self, other);
 }
 
 /* he is about, and looks and listens */
@@ -1359,13 +1398,123 @@ SF_Dodges(edict_t *self, edict_t *who, vec3_t start, vec3_t dir)
 	self->monsterinfo.lefty = left ? ROLLS_LEFT : ROLLS_RIGHT;
 }
 
+/* Whom he does not see any more he shoots at for a while where he last saw
+ * him, or heard him: where is that, and can he? */
+static qboolean
+SF_Guess(edict_t *self, vec3_t at)
+{
+	const sf_arm_t *arm = SF_Arm(self);
+	vec3_t from, v;
+	trace_t tr;
+
+	if ((arm->kind == ARMS_NONE) || (arm->kind == ARMS_JAWS) || (arm->kind == ARMS_HORNS) || (SF_Person(self)->weapon == W_PULSE) ||
+		(self->monsterinfo.aiflags & AI_COMBAT_POINT) || !SF_IsFoe(self, self->enemy))
+	{
+		return false;
+	}
+
+	if (P_NOISE(self) && (level.time < P_NOISE(self) + 8))
+	{
+		VectorCopy(self->monsterinfo.last_sighting, at);
+	}
+	else if (P_FACED(self) && (level.time < P_KNEW(self) + 4))
+	{
+		VectorCopy(P_SEEN(self), at);
+	}
+	else
+	{
+		return false;
+	}
+
+	VectorCopy(self->s.origin, from);
+	from[2] += self->viewheight - 8;
+	at[2] += 11;
+	VectorSubtract(at, from, v);
+
+	/* (nor does he shoot at his own feet) */
+	if ((VectorLength(v) > arm->range) || (VectorLength(v) < ((arm->kind == ARMS_LAUNCHER) ? 200 : 64)))
+	{
+		return false;
+	}
+
+	tr = gi.trace(from, NULL, NULL, at, self, MASK_SHOT);
+	return (tr.fraction == 1) || SF_IsFoe(self, SF_Whose(tr.ent));
+}
+
+static qboolean
+SF_ShootsBlind(edict_t *self)
+{
+	const sf_arm_t *arm = SF_Arm(self);
+	vec3_t at;
+
+	if ((P_CLIP(self) <= 0) || !SF_Guess(self, at))
+	{
+		return false;
+	}
+
+	SF_Do(self, DO_GUESS, ((P_FLAGS(self) & FLAG_KNEELS) ? moves_low : moves_aim)[arm->kind], arm->delay * (0.6f + random() * 0.6f));
+	P_BURST(self) = 0;
+	return true;
+}
+
+/* (he aims, and then he shoots) */
+static void
+SF_Guesses(edict_t *self, qboolean over, qboolean sees)
+{
+	const sf_arm_t *arm = SF_Arm(self);
+	vec3_t at, v;
+	float turn;
+
+	if (sees || !SF_Guess(self, at))
+	{
+		SF_Decide(self);
+		return;
+	}
+
+	VectorSubtract(at, self->s.origin, v);
+	self->ideal_yaw = vectoyaw(v);
+	M_ChangeYaw(self);
+	turn = anglemod(self->ideal_yaw - self->s.angles[YAW]);
+
+	if (P_BURST(self) <= 0)
+	{
+		if ((level.time >= P_UNTIL(self)) && ((turn < 15) || (turn > 345)))
+		{
+			SF_Do(self, DO_GUESS, ((P_FLAGS(self) & FLAG_KNEELS) ? moves_lowfire : moves_fire)[arm->kind], 1.2f);
+			P_BURST(self) = 1 + randk() % arm->burst;
+			P_STUCK(self) = 0;
+		}
+
+		return;
+	}
+
+	if (!P_STUCK(self) && ((arm->kind == ARMS_AUTO) || (P_ELAPSED(self) <= FRAMETIME * 1000)))
+	{
+		SF_PersonFire(self);
+	}
+
+	if ((P_CLIP(self) <= 0) || (level.time > P_UNTIL(self)) || (over && (--P_BURST(self) <= 0)))
+	{
+		SF_Decide(self);
+	}
+}
+
 /* what is next when something is done */
 static void
 SF_Decide(edict_t *self)
 {
 	vec3_t start, velocity;
 	const sf_arm_t *arm = SF_Arm(self);
+	qboolean sees;
 	int where;
+
+	/* (he hops about on the other leg, or holds his arm) */
+	if ((level.time < P_HURTS(self)) && !(P_FLAGS(self) & FLAG_KNEELS) && SF_Move(self, moves_limb[(int)P_LIMB(self) & 3][1]))
+	{
+		SF_Do(self, DO_HURT, "", 0);
+		SF_Speak(self, "writhe", 7);
+		return;
+	}
 
 	if (!SF_IsFoe(self, self->enemy) || (arm->kind == ARMS_HORNS))
 	{
@@ -1410,9 +1559,16 @@ SF_Decide(edict_t *self)
 		return;
 	}
 
-	if (!visible(self, self->enemy) || !SF_ClearShot(self))
+	sees = SF_Sees(self, self->enemy);
+
+	if (!sees && SF_ShootsBlind(self))
 	{
-		if ((self->monsterinfo.aiflags & AI_STAND_GROUND) || (SF_IsWhereHeWas(self) && !visible(self, self->enemy)))
+		return;
+	}
+
+	if (!sees || !SF_ClearShot(self))
+	{
+		if ((self->monsterinfo.aiflags & AI_STAND_GROUND) || (SF_IsWhereHeWas(self) && !sees))
 		{
 			SF_Await(self);
 		}
@@ -1656,6 +1812,18 @@ SF_NameHas(const char *name, const char *words)
 	return false;
 }
 
+/* which of his limbs that is, by its name: _LFOREARM_B_T, _COATHIPS_RFTHIGH */
+static int
+SF_WhichLimb(const char *part, qboolean arm)
+{
+	part += (part[0] && !Q_strncasecmp((char *)part, "GZ", 2)) ? 2 : 0;
+	part += (*part == '_') ? 1 : 0;
+	part += !Q_strncasecmp((char *)part, "COATHIPS_", 9) ? 9 : 0;
+	part += !Q_strncasecmp((char *)part, "DRESSHIPS_", 10) ? 10 : 0;
+
+	return (arm ? LIMB_RIGHT_ARM : LIMB_RIGHT_LEG) + (((*part == 'L') || (*part == 'l')) ? 1 : 0);
+}
+
 /* it is where it hurts most (a node of his says where that is) */
 static qboolean
 SF_InTheGroin(edict_t *who, vec3_t point)
@@ -1702,13 +1870,14 @@ SF_ShotPerson(edict_t *self, edict_t *who, const char *part, int damage,
 	{
 		P_HITIN(who) = PART_THROAT;
 	}
-	else if (SF_NameHas(part, "HEAD FACE EAR HAIR BANG PONYTAIL MOHAWK"))
-	{
-		P_HITIN(who) = PART_HEAD;
-	}
+	/* (before the head: there is an ear in a forearm) */
 	else if (SF_NameHas(part, "BICEP FOREARM OPEN CLOSED HAND"))
 	{
 		P_HITIN(who) = PART_ARM;
+	}
+	else if (SF_NameHas(part, "HEAD FACE EAR HAIR BANG PONYTAIL MOHAWK"))
+	{
+		P_HITIN(who) = PART_HEAD;
 	}
 	else if (SF_NameHas(part, "THIGH CALF FOOT HEELS"))
 	{
@@ -1753,6 +1922,12 @@ SF_ShotPerson(edict_t *self, edict_t *who, const char *part, int damage,
 	{
 		/* (who has not noticed is hurt twice as much: T_Damage) */
 		SF_Wound(who, part, (self->client && !who->enemy && (who->health > 0)) ? damage * 2 : damage, dir, point, heavy);
+	}
+
+	if ((P_HITIN(who) == PART_ARM) || (P_HITIN(who) == PART_LEG))
+	{
+		P_LIMB(who) = (float)SF_WhichLimb(part, P_HITIN(who) == PART_ARM);
+		P_HURTS(who) = level.time + (5 + random() * 2) * (4 - SF_Tough()) * 0.25f;
 	}
 
 	T_Damage(who, self, self, dir, point, normal, damage, kick, DAMAGE_BULLET, mod);
@@ -1943,6 +2118,7 @@ static void
 SF_PersonFire(edict_t *self)
 {
 	const sf_arm_t *arm = SF_Arm(self);
+	const qboolean guesses = P_DOES(self) == DO_GUESS;
 	vec3_t forward, right, start, to, dir;
 
 	if ((arm->kind == ARMS_NONE) || (P_CLIP(self) <= 0) || !SF_IsFoe(self, self->enemy))
@@ -1960,13 +2136,20 @@ SF_PersonFire(edict_t *self)
 	VectorMA(self->s.origin, 20, forward, start);
 	start[2] += 16;
 
-	if (!SF_ShotAt(self, start, to))
+	if (!guesses && !SF_ShotAt(self, start, to))
 	{
 		VectorCopy(self->enemy->s.origin, to);
 		to[2] += self->enemy->viewheight * 0.5f;
 	}
 
-	if (self->enemy->client)
+	if (guesses)
+	{
+		if (!SF_Guess(self, to))
+		{
+			return;
+		}
+	}
+	else if (self->enemy->client)
 	{
 		SF_AimsAt(self, start, to);
 	}
@@ -1981,7 +2164,7 @@ SF_PersonFire(edict_t *self)
 	}
 
 	P_CLIP(self)--;
-	SF_ShootAt(self, start, dir, self->enemy->client != NULL);
+	SF_ShootAt(self, start, dir, !guesses && self->enemy->client);
 	P_FLAGS(self) &= ~FLAG_MISSES;
 }
 
@@ -2204,7 +2387,9 @@ SF_Look(edict_t *self)
 	const sf_person_t *who = SF_Person(self);
 	vec3_t v;
 	float dist, near_by;
-	int flags = P_FLAGS(self), i;
+	int flags = P_FLAGS(self), i, first, count;
+	qboolean idles;
+	float ms;
 
 	if ((SF_Arm(self)->kind == ARMS_HORNS) || !SF_Awake(self))
 	{
@@ -2240,7 +2425,7 @@ SF_Look(edict_t *self)
 
 		/* (in a safe place he is not seen but from very near) */
 		if ((dist <= near_by) || (!(flags & FLAG_BLIND) && (dist < 1500) &&
-			 ((dist < 80) || ((other->timestamp < level.time) && SF_Faces(self, other))) && visible(self, other)))
+			 ((dist < 80) || ((other->timestamp < level.time) && SF_Faces(self, other))) && SF_Sees(self, other)))
 		{
 			seen = other;
 		}
@@ -2267,7 +2452,7 @@ SF_Look(edict_t *self)
 
 			VectorSubtract(other->s.origin, self->s.origin, v);
 
-			if ((VectorLength(v) < 1000) && visible(self, other))
+			if ((VectorLength(v) < 1000) && SF_Sees(self, other))
 			{
 				seen = other;
 			}
@@ -2279,6 +2464,9 @@ SF_Look(edict_t *self)
 		return false;
 	}
 
+	/* (does he look about, or stretch) */
+	idles = (P_DOES(self) == DO_STAND) && !SF_IsBeast(who) &&
+		(P_SEQUENCE(self) != SF_FindMove(self->model, moves_stand[SF_Arm(self)->kind], &first, &count, &ms));
 	self->enemy = seen;
 	SF_Alert(self);
 
@@ -2289,6 +2477,14 @@ SF_Look(edict_t *self)
 
 	SF_CallHelp(self, seen);
 	FoundTarget(self);
+
+	/* (it gives him a start; and he may think he has yet to load) */
+	if (idles && SF_Move(self, "STD_XSTARTLED_N_A_A"))
+	{
+		P_DOES(self) = DO_RELOAD;
+		P_CLIP(self) = (randk() & 1) ? 0 : P_CLIP(self);
+	}
+
 	return true;
 }
 
@@ -2298,7 +2494,7 @@ SF_Stays(const edict_t *self)
 {
 	const sf_order_t *order = (P_DOES(self) == DO_ACT) ? SF_Orders(self) : NULL;
 
-	return (P_DOES(self) >= DO_DIE) || ((P_DOES(self) == DO_ACT) &&
+	return (P_DOES(self) == DO_DIE) || (P_DOES(self) == DO_LIE) || ((P_DOES(self) == DO_ACT) &&
 			(order ? (sf_acts[order->act].kind == ACT_DROP) : P_STUCK(self)));
 }
 
@@ -2400,7 +2596,7 @@ SF_Advance(edict_t *self, float *step)
 		{
 			SF_EventSound(self, what);
 		}
-		else if (!Q_stricmp(type, "fire") && (P_DOES(self) == DO_FIRE))
+		else if (!Q_stricmp(type, "fire") && ((P_DOES(self) == DO_FIRE) || (P_DOES(self) == DO_GUESS)))
 		{
 			P_STUCK(self) = 1; /* (the sequence knows when) */
 			SF_PersonFire(self);
@@ -2471,7 +2667,7 @@ SF_Fear(vec3_t point)
 		if (!SF_Person(who) || (who->health <= 0) || !who->enemy || SF_IsBeast(SF_Person(who)) ||
 			(SF_Person(who)->weapon == W_PULSE) || (SF_Arm(who)->kind == ARMS_NONE) ||
 			(who->monsterinfo.aiflags & (AI_STAND_GROUND | AI_COMBAT_POINT)) ||
-			!((P_DOES(who) <= DO_SIDE) || (P_DOES(who) == DO_FLEE)))
+			!((P_DOES(who) <= DO_SIDE) || (P_DOES(who) == DO_FLEE) || (P_DOES(who) == DO_GUESS)))
 		{
 			continue;
 		}
@@ -2495,12 +2691,11 @@ SF_StunNear(vec3_t point, float radius)
 	edict_t *who = NULL;
 	vec3_t v, forward, eye;
 	trace_t tr;
+	float d, dark;
 
-	radius = (radius > 600) ? 600 : radius;
-
-	while ((who = findradius(who, point, radius)) != NULL)
+	while ((who = findradius(who, point, (radius > 1500) ? 1500 : radius)) != NULL)
 	{
-		if (!SF_Person(who) || (who->health <= 0) || (P_DOES(who) == DO_ACT) || (P_DOES(who) == DO_PATH))
+		if (!SF_Person(who) || SF_IsBeast(SF_Person(who)) || (who->health <= 0) || (P_DOES(who) == DO_ACT) || (who->svflags & SVF_NOCLIENT))
 		{
 			continue;
 		}
@@ -2511,12 +2706,36 @@ SF_StunNear(vec3_t point, float radius)
 		AngleVectors(who->s.angles, forward, NULL, NULL);
 		tr = gi.trace(point, NULL, NULL, eye, who, MASK_OPAQUE);
 
-		if ((tr.fraction < 1.0) || ((VectorNormalize(v) > 100) && (DotProduct(v, forward) < 0)))
+		if (tr.fraction < 1.0)
 		{
 			continue;
 		}
 
-		SF_Do(who, DO_COWER, "STD_XAFRAIDSHAKE_N_N_N CCH_XCCHCOWER_MID_A_A STD_ISTAND_N_A_N", 2 + random() * 2);
+		/* (it goes by in as many seconds) */
+		d = VectorNormalize(v);
+		dark = (DotProduct(v, forward) + 1.25f) * radius * 0.5f / (d + 1);
+		dark = (dark > 25) ? 25 : dark;
+
+		if (level.time + dark > P_DARK(who))
+		{
+			P_DARK(who) = level.time + dark;
+		}
+
+		if (dark < 20)
+		{
+			continue;
+		}
+
+		P_BURST(who) = 0;
+
+		if (SF_Move(who, "STD_PBLINDED_TO_A_N"))
+		{
+			SF_Do(who, DO_DARK, "", 0);
+		}
+		else
+		{
+			SF_Do(who, DO_COWER, "STD_XAFRAIDSHAKE_N_N_N CCH_XCCHCOWER_MID_A_A STD_ISTAND_N_A_N", 2 + random() * 2);
+		}
 	}
 }
 
@@ -2729,7 +2948,7 @@ SF_Acts(edict_t *self)
 	float step[2];
 	qboolean over;
 
-	if ((self->health <= 0) || (P_DOES(self) >= DO_DIE))
+	if ((self->health <= 0) || (P_DOES(self) == DO_DIE) || (P_DOES(self) == DO_LIE))
 	{
 		return false;
 	}
@@ -2889,7 +3108,7 @@ SF_Dekker(edict_t *self)
 	vec3_t v, up = { 0, 0, 1 };
 	int i;
 
-	if ((P_DOES(self) >= DO_DIE) || (SF_Arm(self)->kind == ARMS_NONE) || !SF_IsFoe(self, player) || SF_Held(player))
+	if ((P_DOES(self) == DO_DIE) || (P_DOES(self) == DO_LIE) || (SF_Arm(self)->kind == ARMS_NONE) || !SF_IsFoe(self, player) || SF_Held(player))
 	{
 		return;
 	}
@@ -3067,12 +3286,12 @@ SF_Remembers(edict_t *self)
 {
 	qboolean sees;
 
-	if (!SF_IsFoe(self, self->enemy) || (SF_Arm(self)->kind == ARMS_NONE) || (P_DOES(self) >= DO_DIE))
+	if (!SF_IsFoe(self, self->enemy) || (SF_Arm(self)->kind == ARMS_NONE) || (P_DOES(self) == DO_DIE) || (P_DOES(self) == DO_LIE))
 	{
 		return false;
 	}
 
-	sees = visible(self, self->enemy);
+	sees = SF_Sees(self, self->enemy);
 
 	if (sees)
 	{
@@ -3081,15 +3300,24 @@ SF_Remembers(edict_t *self)
 			P_FACED(self) = level.time;
 		}
 
+		if (SF_Leans(self->enemy, P_SEEN(self)))
+		{
+			P_SEEN(self)[2] -= 11;
+		}
+		else
+		{
+			VectorCopy(self->enemy->s.origin, P_SEEN(self));
+		}
 		SF_Knows(self, 0);
 	}
 	else if (level.time - P_KNEW(self) <= 0.25f)
 	{
 		SF_Knows(self, level.time - P_KNEW(self));
 	}
-	else if ((P_HEARS(self) == self->enemy) && (P_KNEW(self) < level.time - 5))
+	else if (P_HEARS(self) == self->enemy)
 	{
-		SF_Knows(self, 5);
+		P_NOISE(self) = level.time;
+		SF_Knows(self, (P_KNEW(self) < level.time - 5) ? 5 : level.time - P_KNEW(self));
 	}
 	else if (level.time > P_KNEW(self) + ((SF_Arm(self)->kind == ARMS_JAWS) ? 45 : 90))
 	{
@@ -3099,6 +3327,58 @@ SF_Remembers(edict_t *self)
 
 	P_HEARS(self) = NULL;
 	return sees;
+}
+
+/* where a movement takes him, whichever way that is */
+static void
+SF_StepsAside(edict_t *self, const float *step)
+{
+	if (step[0] || step[1])
+	{
+		M_walkmove(self, self->s.angles[YAW] + (float)(atan2(step[1], step[0]) * 180 / M_PI),
+				(float)sqrt(step[0] * step[0] + step[1] * step[1]));
+	}
+}
+
+/* some have to do that after each shot */
+static qboolean
+SF_Cocks(edict_t *self)
+{
+	const int with = SF_Person(self)->weapon;
+	const qboolean low = (P_FLAGS(self) & FLAG_KNEELS) != 0;
+
+	if ((P_CLIP(self) <= 0) || ((with != W_SHOTGUN) && ((with != W_SNIPER) || low)) ||
+		!SF_Move(self, low ? "CCH_XCOCK_N_S_2" : (with == W_SNIPER) ? "STD_XCOCK_N_R_2" : "STD_XCOCK_N_S_2"))
+	{
+		return false;
+	}
+
+	P_DOES(self) = DO_RELOAD;
+	return true;
+}
+
+/* Somebody runs away, and there is nobody near who could see it: he is gone.
+ * (Not whom something waits for, or is to happen to.) */
+static qboolean
+SF_GetsAway(edict_t *self)
+{
+	edict_t *player = level.sight_client;
+	vec3_t v;
+
+	if (!player || (SF_Arm(self)->kind != ARMS_NONE) || self->targetname || self->target || self->killtarget)
+	{
+		return false;
+	}
+
+	VectorSubtract(player->s.origin, self->s.origin, v);
+
+	if ((VectorLength(v) < 1000) || gi.inPVS(player->s.origin, self->s.origin))
+	{
+		return false;
+	}
+
+	G_FreeEdict(self);
+	return true;
 }
 
 void
@@ -3248,7 +3528,7 @@ SF_PersonThink(edict_t *self)
 			{
 				ai_run(self, ahead);
 			}
-			else
+			else if (!SF_ShootsBlind(self))
 			{
 				SF_Hunt(self, ahead);
 			}
@@ -3313,7 +3593,48 @@ SF_PersonThink(edict_t *self)
 
 			if ((P_CLIP(self) <= 0) || (level.time > P_UNTIL(self)) || (over && (--P_BURST(self) <= 0)))
 			{
+				if (!SF_Cocks(self))
+				{
+					SF_Decide(self);
+				}
+			}
+
+			break;
+
+		case DO_GUESS:
+			SF_Guesses(self, over, sees);
+			break;
+
+		case DO_HURT:
+
+			SF_StepsAside(self, step);
+
+			if (over && (level.time >= P_HURTS(self)))
+			{
 				SF_Decide(self);
+			}
+
+			break;
+
+		case DO_DARK:
+
+			SF_StepsAside(self, step);
+
+			/* (P_BURST: he has had enough of it) */
+			if (over)
+			{
+				if (!P_BURST(self) && (level.time < P_DARK(self) - 20))
+				{
+					SF_Move(self, "STD_PBLINDED_LOOP_A_N");
+				}
+				else if (P_BURST(self) || !SF_Move(self, "STD_PBLINDED_FRM_A_N"))
+				{
+					SF_Decide(self);
+				}
+				else
+				{
+					P_BURST(self) = 1;
+				}
 			}
 
 			break;
@@ -3339,10 +3660,21 @@ SF_PersonThink(edict_t *self)
 			break;
 
 		case DO_FLEE:
+
+			if (SF_GetsAway(self))
+			{
+				return;
+			}
+
 			SF_Flee(self, ahead);
 			break;
 
 		case DO_COWER:
+
+			if (SF_GetsAway(self))
+			{
+				return;
+			}
 
 			if (level.time > P_UNTIL(self))
 			{
@@ -3448,14 +3780,27 @@ SF_PersonPain(edict_t *self, edict_t *other, float kick, int damage)
 
 	self->pain_debounce_time = level.time + 1.5f;
 
-	if (P_HITIN(self) == PART_ARM)
+	/* (it is shot out of his hand: he has nothing there to stop it, or is weak) */
+	if ((P_HITIN(self) == PART_ARM) && (SF_Arm(self)->kind != ARMS_NONE) && (SF_Person(self)->weapon != W_PULSE) &&
+		!(P_FLAGS(self) & FLAG_KNEELS) && ((P_ARMOR(self) <= 0) || (self->health <= self->max_health / 2)) &&
+		SF_Move(self, "STD_SGUNFROMHAND_N_N_N"))
 	{
-		list = "STD_SARMUNHURT_RT_A_N STD_SARM_RT_N_N STD_SUNHURT_BK_MRS_2 STD_SUNHURT_BK_PK_N";
+		SF_Do(self, DO_PAIN, "", 0);
+		SF_LoseWeapon(self);
+		SF_Speak(self, "disarm", 1);
+
+		if (other)
+		{
+			VectorCopy(other->s.origin, self->monsterinfo.last_sighting);
+			self->enemy = other;
+		}
+
+		return;
 	}
-	else if (P_HITIN(self) == PART_LEG)
+
+	if ((P_HITIN(self) == PART_ARM) || (P_HITIN(self) == PART_LEG))
 	{
-		list = (randk() & 1) ? "STD_SLEGUNHURT_RT_A_N STD_SLEG_RT_N_N STD_SUNHURT_BK_PK_N" :
-			"STD_SLEGUNHURT_LT_A_N STD_SLEG_LT_N_N STD_SUNHURT_BK_PK_N";
+		list = moves_limb[(int)P_LIMB(self) & 3][0];
 	}
 	else if (other && SF_Behind(self, other))
 	{
@@ -3473,7 +3818,7 @@ SF_PersonPain(edict_t *self, edict_t *other, float kick, int damage)
 
 	SF_Speak(self, (damage > 30) ? "scream" : "hit", (damage > 30) ? 8 : 3);
 
-	if (SF_Move(self, list))
+	if (SF_Move(self, list) || SF_Move(self, "STD_SUNHURT_BK_MRS_2 STD_SUNHURT_BK_PK_N"))
 	{
 		SF_Do(self, DO_PAIN, "", 0);
 	}
@@ -3994,6 +4339,16 @@ SF_PrecachePerson(const sf_person_t *who, const char *model)
 	for (i = 1; place->dying && (i <= 8); i++)
 	{
 		gi.soundindex(va("enemy/dth/%s/scream%d.wav", (who->body == 'f') ? "fem" : place->dying, i));
+
+		if (i <= 7)
+		{
+			gi.soundindex(va("enemy/dth/%s/writhe%d.wav", (who->body == 'f') ? "fem" : place->dying, i));
+		}
+
+		if (i == 1)
+		{
+			gi.soundindex(va("enemy/dth/%s/disarm%d.wav", (who->body == 'f') ? "fem" : place->dying, i));
+		}
 
 		if (i <= 3)
 		{

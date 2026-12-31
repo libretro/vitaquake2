@@ -149,7 +149,7 @@ SF_Dazzle(vec3_t point, float radius, float most, float seconds)
 		}
 	}
 
-	SF_StunNear(point, radius * 0.1f);
+	SF_StunNear(point, radius);
 }
 
 static void

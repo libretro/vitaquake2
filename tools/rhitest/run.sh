@@ -560,7 +560,7 @@ states() { # the frontend's save states (qcommon/savestate.c)
    done
    # (Heretic II's and Soldier of Fortune's: spells, scripts, people who look for
    # the player, effects)
-   for mode in h2spell h2scene h2lead sofalarm sofscene sofdekker sofeffect sofscope soflean sofkneel; do
+   for mode in h2spell h2scene h2lead sofalarm sofscene sofdekker sofeffect sofscope soflean sofkneel sofleg; do
       lean=; [ $mode != soflean ] || lean=RHITEST_LEAN=1
       MAKE_PAK_QUIET=1 python3 $T/make_pak.py "$WORK/fight.$mode" $mode || { fails=$((fails + 1)); continue; }
       in_mode() { env RHITEST_SAVES="$WORK/state.dir" ${dump:-} $lean "$WORK/host_state" "$CORE" "$(ls "$WORK/fight.$mode"/base/*.pak)" "$@"; }
@@ -1117,6 +1117,18 @@ linux() {
    check "core's sound: ...one shoots on his knee" sof_heard sofkneel 1:7:1
    check "core's sound: ...one rolls out of the way of shots" sof_heard sofroll 200:13:150
    check "core's sound: ...and not when there are none" not_heard sofroll 1:7:1
+   # (his forearm is hit: his gun is on the floor; his leg: he hops on the
+   # other; a flash pack goes off before him: he sees nothing; and he loses
+   # sight of the player, and shoots at where he was)
+   for m in sofhand sofleg sofdark sofblind; do python3 $T/make_pak.py "$WORK/$m" $m || fails=$((fails + 1)); done
+   check "core's sound: ...one has his weapon shot out of his hand" sof_heard sofhand 150:13:4
+   check "core's sound: ...and holds on to it when he is not" not_heard sofhand 1:7:1
+   check "core's sound: ...one hops on one leg when the other was hit" sof_heard sofleg 150:13:4
+   check "core's sound: ...and not when it was not" not_heard sofleg 1:7:1
+   check "core's sound: ...one is dazzled" sof_heard sofdark 120:7:4
+   check "core's sound: ...and not without a flash" not_heard sofdark 1:7:1
+   check "core's sound: ...one shoots at where he saw the player" env RHITEST_KEYS=60:122:200 RHITEST_AUDIO=1500 RHITEST_TONES=230:500 "$WORK/host_soft" "$CORE" "$WORK/sofblind/base/pak0.pak" 500 320x240 320 240
+   check "core's sound: ...and at nobody he has not seen" not_heard sofblind 1:7:1
    # (seen for a while: he comes around the panel by the level's places to
    # where he last saw the player, and one who is to stay where he is does not)
    python3 $T/make_pak.py "$WORK/soffirm" soffirm || fails=$((fails + 1))
