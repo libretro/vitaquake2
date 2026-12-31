@@ -1286,7 +1286,7 @@ void SCR_ExecuteLayoutString (char *s)
 		if (!strcmp(token, "cstring2"))
 		{
 			token = COM_Parse (&s);
-			DrawHUDString (token, x, y, 320,0x80);
+			DrawHUDString (token, x, y, 320, Con_Bright ());
 			continue;
 		}
 

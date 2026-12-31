@@ -54,7 +54,7 @@ void Inv_DrawString (int x, int y, char *string)
 void SetStringHighBit (char *s)
 {
 	while (*s)
-		*s++ |= 128;
+		*s++ |= Con_Bright ();
 }
 
 /*

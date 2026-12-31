@@ -824,6 +824,9 @@ head of who leans later the darker it is there. `PlayerNoise` is not theirs.
 Whom he is after he knows about only while he sees or hears him (`SF_Remembers`):
 then he goes to where that was (`SF_Hunt`, by the places in `maps/*.nvb`:
 `SF_NextPlace`), waits, looks about after 45 seconds and forgets after 90.
+How near he wants him to be, whether he kneels to shoot and how readily he rolls
+aside depend on what he fights with (`arm_fights`),
+and how often he hits the player on where he is from as well (`place_aims`).
 
 Its levels are run by scripts (`ds/*.os`, `sf_script.c`), which are looked
 at once a frame after everything has moved. All that a script is in the

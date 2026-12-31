@@ -76,6 +76,39 @@ static const sf_arm_t sf_arms[] = {
 		"weapons/othermz/gb_dekmz", "ghoul/enemy/bolt/w_mpg.ghb" }
 };
 
+/* How somebody fights with each: he backs off from who is nearer than the
+ * first, and goes nearer to who is farther than the second. How readily he
+ * gets out of the way of shots, and how he stands; how well he shoots with
+ * it, and how long he takes till he does, next to others of the place. */
+#define FIGHTS_STANDING 1	/* he does not crouch */
+#define FIGHTS_AFAR 2		/* he never goes nearer */
+#define FIGHTS_LATER 4		/* he does not shoot while he backs off */
+
+static const struct { float close, away, dodges; int how; float aims, waits, settles; } arm_fights[] = {
+	{ 0, 0, 0, 0, 0, 0, 0 },
+	{ 384, 768, 1, 0, 1, 1, 0.5f },
+	{ 384, 768, 1, 0, 0.9f, 1, 0.5f },
+	{ 128, 256, 1, 0, 0.35f, 0, 2 },
+	{ 192, 448, 1, FIGHTS_STANDING, 0.35f, 0, 2 },
+	{ 512, 1024, 0, FIGHTS_AFAR | FIGHTS_LATER, 3, 1, 1 },
+	{ 256, 512, 1, 0, 1, 1, 1 },
+	{ 96, 192, 0, 0, 0.3f, 1, 1 },
+	{ 256, 512, 1, 0, 0.35f, 1, 1.5f },
+	{ 256, 768, 0, FIGHTS_STANDING, 1, 1, 1 },
+	{ 256, 512, 1, 0, 0.4f, 1, 1 },
+	{ 64, 160, 0, FIGHTS_STANDING, 5, 0, 0 },
+	{ 0, 0, 0, 0, 0, 0, 0 },
+	{ 0, 0, 0, 0, 0, 0, 0 },
+	{ 256, 512, 1, FIGHTS_STANDING, 1, 1, 1 }
+};
+
+/* (how often who is of a place hits, and in seconds how long he takes to
+ * begin to aim, and then to aim as well as he can: the last is all others) */
+static const struct { const char *place; float aims, waits, settles; } place_aims[] = {
+	{ "m_kos_", 0.2f, 1, 6 }, { "m_sib_", 0.25f, 1, 5 }, { "m_irq_", 0.4f, 1, 3 }, { "m_nyc_", 0.35f, 1, 4 },
+	{ "m_afr_", 0.35f, 1, 4 }, { "m_tok_", 0.4f, 0.5f, 3.5f }, { "", 0.4f, 0.5f, 3 }
+};
+
 /* (how much each raises the alarm) */
 static const float arm_heard[] = {
 	0, 0.03f, 0.08f, 0, 0.03f, 0, 0.04f, 0.2f, 0.04f, 0.2f, 0, 0, 0, 0, 0.02f
@@ -159,17 +192,63 @@ static const char *moves_reload[ARMS_KINDS] = {
 	NULL,
 	NULL
 };
-/* (a step to the right, one to the left) */
-static const char *moves_side[ARMS_KINDS][2] = {
-	{ NULL, NULL },
-	{ "STD_WAIMSTRAF_RT_P_2 STD_RAIMSTRAF_RT_P_CBN", "STD_WAIMSTRAF_LT_P_2 STD_RAIMSTRAF_LT_P_CBN" },
-	{ "STD_WAIMSTRAF_RT_P_2 STD_RAIMSTRAF_RT_P_CBN", "STD_WAIMSTRAF_LT_P_2 STD_RAIMSTRAF_LT_P_CBN" },
-	{ "STD_RAIMSTRAF_RT_MRS_2 STD_WAIMSTRAF_RT_MS_2", "STD_RAIMSTRAF_LT_MRS_2 STD_WAIMSTRAF_LT_MS_2" },
-	{ "STD_RAIMSTRAF_RT_MRS_2 STD_WAIMSTRAF_RT_R_2", "STD_RAIMSTRAF_LT_MRS_2 STD_WAIMSTRAF_LT_R_2" },
-	{ "STD_RAIMSTRAF_RT_MRS_2 STD_WAIMSTRAF_RT_MS_2", "STD_RAIMSTRAF_LT_MRS_2 STD_WAIMSTRAF_LT_MS_2" },
-	{ "STD_WAIMSTRAF_RT_L_2", "STD_WAIMSTRAF_LT_L_2" },
-	{ NULL, NULL },
-	{ NULL, NULL }
+
+/* (a step back) */
+static const char *moves_back[ARMS_KINDS] = {
+	NULL,
+	"STD_RBACKAIM_N_P_2 STD_WBACKAIM_N_P_2",
+	"STD_RBACKAIM_N_P_2 STD_WBACKAIM_N_P_2",
+	"STD_RBACKAIM_N_MRS_2 STD_WBACKAIM_N_MS_2",
+	"STD_RBACKAIM_N_MRS_2 STD_WBACKAIM_N_R_2",
+	"STD_RBACKAIM_N_MRS_2 STD_WBACKAIM_N_MS_2",
+	"STD_RBACKAIM_N_L_2 STD_WBACKAIM_N_L_2",
+	NULL,
+	NULL
+};
+/* (down on a knee, there, shooting, and up again) */
+static const char *moves_down[ARMS_KINDS] = {
+	NULL,
+	"STD_XCROUCH_DWN_PK_A STD_XCROUCH_DWN_P_A",
+	"STD_XCROUCH_DWN_PK_A STD_XCROUCH_DWN_P_A",
+	"STD_XCROUCH_DWN_MRS_2",
+	"STD_XCROUCH_DWN_MRS_2",
+	"STD_XCROUCH_DWN_MRS_2",
+	"STD_XCROUCH_DWN_L_2",
+	NULL,
+	NULL
+};
+static const char *moves_low[ARMS_KINDS] = {
+	NULL,
+	"CCH_A_FWD_P_2 CCH_F_FWD_P_2",
+	"CCH_A_FWD_P_2 CCH_F_FWD_P_2",
+	"CCH_A_FWD_MS_2",
+	"CCH_A_FWD_R_2 CCH_A_FWD_MS_2",
+	"CCH_A_FWD_MS_2",
+	"CCH_A_FWD_L_2 CCH_F_FWD_L_2",
+	NULL,
+	NULL
+};
+static const char *moves_lowfire[ARMS_KINDS] = {
+	NULL,
+	"CCH_F_FWD_P_2 CCH_A_FWD_P_2",
+	"CCH_A_FWD_P_2 CCH_F_FWD_P_2",
+	"CCH_F_FWD_M_2 CCH_A_FWD_MS_2",
+	"CCH_F_FWD_R_2 CCH_A_FWD_R_2",
+	"CCH_F_FWD_S_2 CCH_A_FWD_MS_2",
+	"CCH_F_FWD_L_2 CCH_A_FWD_L_2",
+	NULL,
+	NULL
+};
+static const char *moves_up[ARMS_KINDS] = {
+	"CCH_XCCHCOWER_UP_A_A",
+	"CCH_XCROUCH_UP_PK_A",
+	"CCH_XCROUCH_UP_PK_A",
+	"CCH_XCROUCH_UP_MRS_2",
+	"CCH_XCROUCH_UP_MRS_2",
+	"CCH_XCROUCH_UP_MRS_2",
+	"CCH_XCROUCH_UP_L_2",
+	NULL,
+	NULL
 };
 
 enum { SIDE_OURS, SIDE_THEIRS, SIDE_GANG = 3, SIDE_BEAST };
@@ -337,6 +416,11 @@ static const sf_place_t sf_places[] = {
 #define FLAG_FIRM 128
 #define FLAG_ALONE 8192		/* calls nobody (any more) */
 #define FLAG_AWAKE 0x40000000	/* (none of the level's) */
+#define FLAG_KNEELS 0x20000000	/* (nor is this: he is down on a knee) */
+#define FLAG_TOOCLOSE 0x10000000	/* (and these: till it is better) */
+#define FLAG_TOOFAR 0x08000000
+#define FLAG_MISSES 0x04000000	/* (and this: his shot goes past the player) */
+#define FLAGS_OURS (FLAG_AWAKE | FLAG_KNEELS | FLAG_TOOCLOSE | FLAG_TOOFAR | FLAG_MISSES)
 #define FLAG_LIES 65536
 #define FLAG_UNARMED 131072
 #define FLAG_THROWS 524288
@@ -364,8 +448,11 @@ enum
 #define P_SPOTTED(ent) ((ent)->last_sound_time)	/* when he made out whoever leans around a corner */
 #define P_ALERTRADIUS(ent) ((ent)->random)	/* who is as near is noticed behind his back */
 #define P_KNEW(ent) ((ent)->monsterinfo.idle_time)	/* when he last knew where his enemy was: at last_sighting */
+#define P_FACED(ent) ((ent)->wait)	/* since when he is after who he sees */
 #define P_WAY(ent) ((ent)->monsterinfo.saved_goal)	/* where he goes to get there; or what he runs from */
 #define P_WAS(ent) ((ent)->move_origin)		/* (where he was as he chose that) */
+#define P_ROSE(ent) ((ent)->last_move_time)	/* when he last got up from his knee */
+#define P_DODGED(ent) ((ent)->monsterinfo.attack_finished)	/* when he last rolled out of the way */
 #define P_LEG(ent) ((ent)->volume)			/* 0: on his way to a corner; else what he does there */
 #define P_SITS(ent) ((ent)->count)			/* (a dog: it does) */
 #define P_SPOKE(ent) ((ent)->fly_sound_debounce_time)
@@ -503,6 +590,13 @@ SF_Move(edict_t *self, const char *list)
 static void
 SF_Do(edict_t *self, int what, const char *list, float seconds)
 {
+	/* (only this does he do on his knee) */
+	if ((P_FLAGS(self) & FLAG_KNEELS) && (what != DO_AIM) && (what != DO_FIRE))
+	{
+		P_FLAGS(self) &= ~FLAG_KNEELS;
+		P_ROSE(self) = level.time;
+	}
+
 	P_DOES(self) = what;
 	P_UNTIL(self) = level.time + seconds;
 	SF_Move(self, list);
@@ -1035,7 +1129,7 @@ SF_Await(edict_t *self)
 		self->ideal_yaw = anglemod(self->s.angles[YAW] + 60 + randk() % 240);
 	}
 
-	SF_Do(self, DO_AIM, moves_aim[SF_Arm(self)->kind], 1.5f + random() * 1.5f);
+	SF_Do(self, DO_AIM, ((P_FLAGS(self) & FLAG_KNEELS) ? moves_low : moves_aim)[SF_Arm(self)->kind], 1.5f + random() * 1.5f);
 }
 
 /* Whom he was after is out of his sight: he goes to where that was, by the
@@ -1088,13 +1182,190 @@ SF_Hunt(edict_t *self, float dist)
 	ai_go(self, P_WAY(self), dist);
 }
 
+enum { IS_RIGHT, IS_CLOSE, IS_FAR };
+
+/* Is his enemy as far off as he would have him, for what he fights with? What
+ * was wrong is so until it is well better. */
+static int
+SF_Distance(edict_t *self)
+{
+	const int with = SF_Person(self)->weapon;
+	vec3_t v;
+	float d;
+
+	if ((self->monsterinfo.aiflags & AI_STAND_GROUND) || !arm_fights[with].away)
+	{
+		return IS_RIGHT;
+	}
+
+	VectorSubtract(self->enemy->s.origin, self->s.origin, v);
+	d = VectorLength(v);
+
+	if (d <= arm_fights[with].close * ((P_FLAGS(self) & FLAG_TOOCLOSE) ? 1.2f : 0.75f))
+	{
+		P_FLAGS(self) |= FLAG_TOOCLOSE;
+		return IS_CLOSE;
+	}
+
+	P_FLAGS(self) &= ~FLAG_TOOCLOSE;
+
+	if (!(arm_fights[with].how & FIGHTS_AFAR) &&
+		(d >= arm_fights[with].away * ((P_FLAGS(self) & FLAG_TOOFAR) ? 0.75f : 1.2f)))
+	{
+		P_FLAGS(self) |= FLAG_TOOFAR;
+		return IS_FAR;
+	}
+
+	P_FLAGS(self) &= ~FLAG_TOOFAR;
+	return IS_RIGHT;
+}
+
+/* he gets up, if he is down */
+static qboolean
+SF_Rises(edict_t *self)
+{
+	if (!(P_FLAGS(self) & FLAG_KNEELS))
+	{
+		return false;
+	}
+
+	SF_Do(self, DO_RELOAD, "", 0);
+	return SF_Move(self, moves_up[SF_Arm(self)->kind]);
+}
+
+/* He aims at who is before him: on his knee, if he could shoot from there and
+ * did not just get up. */
+static void
+SF_Aims(edict_t *self, float seconds)
+{
+	const int with = SF_Person(self)->weapon, kind = SF_Arm(self)->kind;
+	vec3_t from, to, v, forward;
+	qboolean low;
+
+	VectorCopy(self->s.origin, from);
+	AngleVectors(self->s.angles, forward, NULL, NULL);
+	VectorSubtract(self->enemy->s.origin, from, v);
+	v[2] = 0;
+	VectorNormalize(v);
+	low = !(arm_fights[with].how & FIGHTS_STANDING) && moves_low[kind] && (!P_ROSE(self) || (level.time > P_ROSE(self) + 3)) && (DotProduct(v, forward) > 0.98f) && SF_ShotAt(self, from, to);
+
+	if (!low)
+	{
+		if (!SF_Rises(self))
+		{
+			SF_Do(self, DO_AIM, moves_aim[kind], seconds);
+		}
+
+		return;
+	}
+
+	if (P_FLAGS(self) & FLAG_KNEELS)
+	{
+		SF_Do(self, DO_AIM, moves_low[kind], seconds);
+	}
+	else if (SF_Move(self, moves_low[kind]))
+	{
+		P_FLAGS(self) |= FLAG_KNEELS;
+		SF_Do(self, DO_AIM, moves_down[kind], (seconds < 0.5f) ? 0.5f : seconds);
+	}
+	else
+	{
+		SF_Do(self, DO_AIM, moves_aim[kind], seconds);
+	}
+}
+
+enum { GOES_BACK, ROLLS_RIGHT, ROLLS_LEFT }; /* (lefty) */
+
+/* he goes backwards, if he can */
+static qboolean
+SF_BacksOff(edict_t *self)
+{
+	const int kind = SF_Arm(self)->kind;
+	vec3_t v, to;
+	trace_t tr;
+
+	if (!moves_back[kind])
+	{
+		return false;
+	}
+
+	VectorSubtract(self->s.origin, self->enemy->s.origin, v);
+	v[2] = 0;
+	VectorNormalize(v);
+	VectorMA(self->s.origin, 40, v, to);
+	tr = gi.trace(self->s.origin, self->mins, self->maxs, to, self, MASK_MONSTERSOLID);
+
+	if (tr.fraction < 1)
+	{
+		return false;
+	}
+
+	if (SF_Rises(self))
+	{
+		return true;
+	}
+
+	if (!SF_Move(self, moves_back[kind]))
+	{
+		return false;
+	}
+
+	P_DOES(self) = DO_SIDE;
+	P_UNTIL(self) = level.time + 1;
+	self->monsterinfo.lefty = GOES_BACK;
+	return true;
+}
+
+/* A shot goes past him: now and then he rolls out of its way, the more often
+ * the harder the game is. */
+static void
+SF_Dodges(edict_t *self, edict_t *who, vec3_t start, vec3_t dir)
+{
+	static const float often[5] = { 0.3f, 0.5f, 1, 3, 99 };
+	vec3_t v, forward, right, to;
+	trace_t tr;
+	int left;
+
+	if ((self->enemy != who) || (P_DOES(self) > DO_SIDE) || (self->monsterinfo.aiflags & (AI_STAND_GROUND | AI_COMBAT_POINT)) ||
+		(P_DODGED(self) && (level.time < P_DODGED(self) + 3)) || (level.time > P_KNEW(self) + 0.2f) || (SF_Arm(self)->kind == ARMS_NONE) ||
+		(random() > often[SF_Tough()] * arm_fights[SF_Person(self)->weapon].dodges))
+	{
+		return;
+	}
+
+	AngleVectors(self->s.angles, forward, right, NULL);
+	VectorSubtract(self->s.origin, start, v);
+	VectorNormalize(v);
+
+	if (DotProduct(forward, v) > -0.707f)
+	{
+		return;
+	}
+
+	/* (away from the shot, on the side of it that he is on) */
+	VectorSubtract(self->s.origin, start, v);
+	VectorMA(v, -DotProduct(v, dir), dir, v);
+	left = DotProduct(v, right) < 0;
+	VectorMA(self->s.origin, left ? -64 : 64, right, to);
+	tr = gi.trace(self->s.origin, self->mins, self->maxs, to, self, MASK_MONSTERSOLID);
+
+	if ((tr.fraction < 1) || !SF_Move(self, left ? "STD_XROLL_LT_A_A" : "STD_XROLL_RT_A_A"))
+	{
+		return;
+	}
+
+	SF_Do(self, DO_SIDE, "", 4);
+	P_DODGED(self) = level.time;
+	self->monsterinfo.lefty = left ? ROLLS_LEFT : ROLLS_RIGHT;
+}
+
 /* what is next when something is done */
 static void
 SF_Decide(edict_t *self)
 {
 	vec3_t start, velocity;
 	const sf_arm_t *arm = SF_Arm(self);
-	int side;
+	int where;
 
 	if (!SF_IsFoe(self, self->enemy) || (arm->kind == ARMS_HORNS))
 	{
@@ -1119,6 +1390,11 @@ SF_Decide(edict_t *self)
 
 	if (P_CLIP(self) <= 0)
 	{
+		if (SF_Rises(self))
+		{
+			return;
+		}
+
 		P_CLIP(self) = arm->clip;
 
 		if (SF_Move(self, moves_reload[arm->kind]))
@@ -1155,6 +1431,19 @@ SF_Decide(edict_t *self)
 		return;
 	}
 
+	where = SF_Distance(self);
+
+	if (where == IS_FAR)
+	{
+		if (!SF_Rises(self))
+		{
+			self->monsterinfo.attack_state = AS_STRAIGHT;
+			SF_PersonRun(self);
+		}
+
+		return;
+	}
+
 	if ((SF_Throws(self) >= 0) && (level.time > P_THREW(self)) && !(randk() % 5) && !SF_OneFlies())
 	{
 		VectorCopy(self->s.origin, start);
@@ -1168,19 +1457,12 @@ SF_Decide(edict_t *self)
 		}
 	}
 
-	/* (nobody who can help it stays where he is) */
-	side = randk() & 1;
-
-	if (!(self->monsterinfo.aiflags & AI_STAND_GROUND) && (random() < 0.4) &&
-		SF_Move(self, moves_side[arm->kind][side]))
+	if ((where == IS_CLOSE) && SF_BacksOff(self))
 	{
-		P_DOES(self) = DO_SIDE;
-		P_UNTIL(self) = level.time + 0.6f + random() * 0.8f;
-		self->monsterinfo.lefty = side;
 		return;
 	}
 
-	SF_Do(self, DO_AIM, moves_aim[arm->kind], arm->delay * (0.6f + random() * 0.6f));
+	SF_Aims(self, arm->delay * (0.6f + random() * 0.6f));
 }
 
 void
@@ -1201,13 +1483,13 @@ SF_PersonAttack(edict_t *self)
 	}
 
 	/* (he is seen a moment before he shoots) */
-	SF_Do(self, DO_AIM, moves_aim[SF_Arm(self)->kind], 0.3f + (3 - SF_Hard()) * 0.15f);
+	SF_Aims(self, 0.3f + (3 - SF_Hard()) * 0.15f);
 }
 
 qboolean
 SF_PersonCheck(edict_t *self)
 {
-	if (!SF_ClearShot(self))
+	if (!SF_ClearShot(self) || ((SF_Arm(self)->kind != ARMS_JAWS) && (SF_Distance(self) == IS_FAR)))
 	{
 		return false;
 	}
@@ -1228,6 +1510,7 @@ SF_ToPlayer(int damage)
 }
 
 static void SF_ShotPast(edict_t *who, vec3_t start, vec3_t dir);
+static void SF_Dodges(edict_t *self, edict_t *who, vec3_t start, vec3_t dir);
 
 /*
  * A shot that finds what of somebody it goes into: past his ear is past him.
@@ -1274,6 +1557,13 @@ SF_Bullet(edict_t *self, vec3_t start, vec3_t aim, int damage, int kick,
 		if ((tr.fraction == 1.0) || (tr.surface && (tr.surface->flags & SURF_SKY)))
 		{
 			return;
+		}
+
+		if (tr.ent->client && SF_Person(self) && (P_FLAGS(self) & FLAG_MISSES))
+		{
+			skip = tr.ent;
+			VectorCopy(tr.endpos, from);
+			continue;
 		}
 
 		if (!SF_Person(tr.ent) || ((tr.ent->health <= 0) && SF_IsBeast(SF_Person(tr.ent))))
@@ -1503,7 +1793,7 @@ SF_Flash(edict_t *self, vec3_t start, vec3_t dir)
 
 /* one shot of his, towards somewhere */
 static void
-SF_ShootAt(edict_t *self, vec3_t start, vec3_t dir)
+SF_ShootAt(edict_t *self, vec3_t start, vec3_t dir, qboolean aimed)
 {
 	const sf_person_t *who = SF_Person(self);
 	const sf_arm_t *arm = SF_Arm(self);
@@ -1537,7 +1827,7 @@ SF_ShootAt(edict_t *self, vec3_t start, vec3_t dir)
 	}
 	else
 	{
-		SF_Bullet(self, start, dir, arm->damage, 2, arm->spread, arm->range * 1.5f, MOD_MACHINEGUN);
+		SF_Bullet(self, start, dir, arm->damage, 2, aimed ? 0 : arm->spread, arm->range * 1.5f, MOD_MACHINEGUN);
 	}
 
 	gi.WriteByte(svc_muzzleflash);
@@ -1568,6 +1858,87 @@ SF_Bite(edict_t *self)
 			self->enemy->client ? 5 + 5 * SF_Hard() : SF_Arm(self)->damage, 10, 0, MOD_HIT);
 }
 
+/* Does somebody hit the player, at whom he aims? The better the nearer, and
+ * the longer he sees him; worse who runs across, or jumps. Who does not hits
+ * what is next to him, and he hears it. */
+static void
+SF_AimsAt(edict_t *self, vec3_t start, vec3_t at)
+{
+	static const float well[5] = { 0.25f, 0.4f, 1, 1.5f, 2 }, slow[5] = { 4, 2, 1, 0.5f, 0.3f };
+	const edict_t *who = self->enemy;
+	const int with = SF_Person(self)->weapon, tough = SF_Tough();
+	vec3_t v, to, forward, right, up;
+	float d, p, t, across, speed;
+	int i;
+
+	for (i = 0; strncmp(SF_Person(self)->classname, place_aims[i].place, strlen(place_aims[i].place)); i++)
+	{
+	}
+
+	VectorSubtract(at, start, to);
+	VectorNormalize(to);
+	VectorSubtract(who->s.origin, self->s.origin, v);
+	d = VectorLength(v);
+	AngleVectors(self->s.angles, forward, NULL, NULL);
+	vectoangles(to, v);
+	AngleVectors(v, NULL, right, up);
+	VectorCopy(who->velocity, v);
+	speed = VectorNormalize(v);
+	across = (1 - (float)fabs(DotProduct(forward, v))) * speed / 225;
+	p = 1;
+
+	if (d >= 64)
+	{
+		p = DotProduct(forward, to) * place_aims[i].aims * arm_fights[with].aims * well[tough] * (1 - 0.6f * across);
+
+		if (d > arm_fights[with].away)
+		{
+			p *= (arm_fights[with].away / d) * (arm_fights[with].away / d);
+		}
+
+		if (!who->groundentity)
+		{
+			p *= 0.6f;
+		}
+
+		t = level.time - P_FACED(self) - slow[tough] * place_aims[i].waits * arm_fights[with].waits;
+		d = (d - 64) / 64;
+
+		if (t < slow[tough] * place_aims[i].settles * arm_fights[with].settles)
+		{
+			p *= (t > 0) ? t / (slow[tough] * place_aims[i].settles * arm_fights[with].settles) : 0;
+		}
+
+		if (d < 1)
+		{
+			p = 1 - d + d * p;
+		}
+	}
+
+	if (random() <= p)
+	{
+		P_FLAGS(self) &= ~FLAG_MISSES;
+		VectorMA(at, crandom() * 14, right, at);
+		at[2] += crandom() * 16;
+		return;
+	}
+
+	P_FLAGS(self) |= FLAG_MISSES;
+
+	if (!who->groundentity)
+	{
+		VectorMA(at, crandom() * 8, right, at);
+		VectorMA(at, -16 - random() * 16, up, at);
+		return;
+	}
+
+	/* (behind who runs; else to either side) */
+	d = 16 + random() * 16;
+	t = DotProduct(who->velocity, right);
+	VectorMA(at, ((across > 0.1f) ? (t > 0) : (randk() & 1)) ? -d : d, right, at);
+	VectorMA(at, crandom() * 8, up, at);
+}
+
 static void
 SF_PersonFire(edict_t *self)
 {
@@ -1595,6 +1966,11 @@ SF_PersonFire(edict_t *self)
 		to[2] += self->enemy->viewheight * 0.5f;
 	}
 
+	if (self->enemy->client)
+	{
+		SF_AimsAt(self, start, to);
+	}
+
 	VectorSubtract(to, start, dir);
 	VectorNormalize(dir);
 
@@ -1605,7 +1981,8 @@ SF_PersonFire(edict_t *self)
 	}
 
 	P_CLIP(self)--;
-	SF_ShootAt(self, start, dir);
+	SF_ShootAt(self, start, dir, self->enemy->client != NULL);
+	P_FLAGS(self) &= ~FLAG_MISSES;
 }
 
 /* Nobody notices anything before the player has come near, or one of them
@@ -1798,6 +2175,7 @@ SF_ShotPast(edict_t *who, vec3_t start, vec3_t dir)
 		if ((dist < 800) && (dot > 0.9397f) && SF_Heeds(ent, who))
 		{
 			P_HEARS(ent) = who;
+			SF_Dodges(ent, who, start, dir);
 		}
 	}
 }
@@ -1948,7 +2326,7 @@ SF_ActFire(edict_t *self)
 	if (target && (order->absolute & ORDER_KILLS) && target->inuse && !target->client && (target->health > 0) && visible(self, target))
 	{
 		target->health = 1;
-		SF_ShootAt(self, start, dir);
+		SF_ShootAt(self, start, dir, false);
 
 		if (target->inuse && (target->health > 0))
 		{
@@ -1958,7 +2336,7 @@ SF_ActFire(edict_t *self)
 		return;
 	}
 
-	SF_ShootAt(self, start, dir);
+	SF_ShootAt(self, start, dir, false);
 }
 
 /* A sequence goes on by a frame of the game's: what happened in it does, and
@@ -2613,6 +2991,75 @@ SF_SplitUse(edict_t *self, edict_t *other, edict_t *activator)
 	}
 }
 
+/* He goes nearer to somebody whom he sees: does he not get any further? Then
+ * he shoots from where he is. */
+static qboolean
+SF_NoNearer(edict_t *self)
+{
+	vec3_t v;
+
+	if (level.time < P_UNTIL(self))
+	{
+		return false;
+	}
+
+	VectorSubtract(P_WAS(self), self->s.origin, v);
+	P_STUCK(self) = (DotProduct(v, v) < 16 * 16) ? P_STUCK(self) + 1 : 0;
+	VectorCopy(self->s.origin, P_WAS(self));
+	P_UNTIL(self) = level.time + 0.5f;
+
+	if ((P_STUCK(self) < 3) || (SF_Arm(self)->kind == ARMS_JAWS) || !SF_ClearShot(self))
+	{
+		return false;
+	}
+
+	P_STUCK(self) = 0;
+	return true;
+}
+
+/* he goes backwards, or rolls */
+static void
+SF_Sidles(edict_t *self, float dist, qboolean over, qboolean sees)
+{
+	const int which = self->monsterinfo.lefty, with = SF_Person(self)->weapon;
+	const sf_arm_t *arm = SF_Arm(self);
+	int every = (int)(arm->delay * 10) + 2;
+
+	if (which != GOES_BACK)
+	{
+		M_walkmove(self, self->s.angles[YAW] + ((which == ROLLS_LEFT) ? 90 : -90), dist);
+
+		if (over || (level.time > P_UNTIL(self)))
+		{
+			SF_Decide(self);
+		}
+
+		return;
+	}
+
+	if (!SF_IsFoe(self, self->enemy) || !sees || (P_CLIP(self) <= 0) || (level.time > P_UNTIL(self)))
+	{
+		SF_Decide(self);
+		return;
+	}
+
+	ai_charge(self, 0);
+
+	if (!M_walkmove(self, self->s.angles[YAW] + 180, dist))
+	{
+		SF_Aims(self, 0.2f);
+		return;
+	}
+
+	/* (a gun that goes on does so for a third of the time) */
+	if (!(arm_fights[with].how & FIGHTS_LATER) && SF_ClearShot(self) &&
+		(((arm->kind == ARMS_RIFLE) || (arm->kind == ARMS_AUTO)) ? ((level.framenum + self->s.number) % 15 < 5) :
+		 !((level.framenum + self->s.number) % every)))
+	{
+		SF_PersonFire(self);
+	}
+}
+
 /* What he knows of his enemy: does he see him now. Noise says where he was,
  * to who has not seen him for a while; and after a time he is forgotten. */
 static qboolean
@@ -2629,6 +3076,11 @@ SF_Remembers(edict_t *self)
 
 	if (sees)
 	{
+		if (!P_FACED(self) || (level.time > P_KNEW(self) + 10))
+		{
+			P_FACED(self) = level.time;
+		}
+
 		SF_Knows(self, 0);
 	}
 	else if (level.time - P_KNEW(self) <= 0.25f)
@@ -2642,6 +3094,7 @@ SF_Remembers(edict_t *self)
 	else if (level.time > P_KNEW(self) + ((SF_Arm(self)->kind == ARMS_JAWS) ? 45 : 90))
 	{
 		self->enemy = NULL;
+		P_FACED(self) = 0;
 	}
 
 	P_HEARS(self) = NULL;
@@ -2787,7 +3240,11 @@ SF_PersonThink(edict_t *self)
 				SF_Bark(self);
 			}
 
-			if (sees || (self->monsterinfo.aiflags & AI_COMBAT_POINT))
+			if (sees && !(self->monsterinfo.aiflags & AI_COMBAT_POINT) && SF_NoNearer(self))
+			{
+				SF_PersonAttack(self);
+			}
+			else if (sees || (self->monsterinfo.aiflags & AI_COMBAT_POINT))
 			{
 				ai_run(self, ahead);
 			}
@@ -2820,6 +3277,12 @@ SF_PersonThink(edict_t *self)
 
 			ai_charge(self, 0);
 
+			/* (he is down) */
+			if (over && (P_FLAGS(self) & FLAG_KNEELS))
+			{
+				SF_Move(self, moves_low[arm->kind]);
+			}
+
 			if (level.time >= P_UNTIL(self))
 			{
 				if (!SF_ClearShot(self))
@@ -2830,7 +3293,7 @@ SF_PersonThink(edict_t *self)
 
 				P_BURST(self) = 1 + randk() % arm->burst;
 				P_STUCK(self) = 0;
-				SF_Do(self, DO_FIRE, moves_fire[arm->kind], 1.2f);
+				SF_Do(self, DO_FIRE, ((P_FLAGS(self) & FLAG_KNEELS) ? moves_lowfire : moves_fire)[arm->kind], 1.2f);
 			}
 
 			break;
@@ -2856,21 +3319,7 @@ SF_PersonThink(edict_t *self)
 			break;
 
 		case DO_SIDE:
-
-			if (!SF_IsFoe(self, self->enemy) || (level.time > P_UNTIL(self)))
-			{
-				SF_Do(self, DO_AIM, moves_aim[arm->kind], 0.2f);
-				break;
-			}
-
-			ai_charge(self, 0);
-
-			if (!M_walkmove(self, self->s.angles[YAW] + (self->monsterinfo.lefty ? 90 : -90),
-						(float)sqrt(step[0] * step[0] + step[1] * step[1])))
-			{
-				P_UNTIL(self) = level.time;
-			}
-
+			SF_Sidles(self, (float)sqrt(step[0] * step[0] + step[1] * step[1]), over, sees);
 			break;
 
 		case DO_RELOAD:
@@ -3026,7 +3475,7 @@ SF_PersonPain(edict_t *self, edict_t *other, float kick, int damage)
 
 	if (SF_Move(self, list))
 	{
-		P_DOES(self) = DO_PAIN;
+		SF_Do(self, DO_PAIN, "", 0);
 	}
 
 	/* (who only stood there has somebody to run from now) */
@@ -3197,7 +3646,7 @@ SF_PersonDie(edict_t *self, edict_t *inflictor, edict_t *attacker, int damage,
 		vec3_t point)
 {
 	const char *list;
-	qboolean behind;
+	qboolean behind, low;
 
 	/* (a body can still be blown to pieces) */
 	if (self->deadflag == DEAD_DEAD)
@@ -3321,7 +3770,15 @@ SF_PersonDie(edict_t *self, edict_t *inflictor, edict_t *attacker, int damage,
 		}
 	}
 
+	/* (who is on his knee falls over from there) */
+	low = (P_FLAGS(self) & FLAG_KNEELS) != 0;
 	SF_Do(self, DO_DIE, list, 0);
+
+	if (low)
+	{
+		SF_Move(self, "CCH_SDEAD_2BK_N_N");
+	}
+
 	self->think = SF_PersonThink;
 	self->nextthink = level.time + FRAMETIME;
 	gi.linkentity(self);
@@ -3596,7 +4053,8 @@ SF_SpawnPerson(edict_t *ent)
 	SF_SetModel(ent, name);
 	SF_PrecachePerson(who, ent->model);
 	P_WHO(ent) = i + 1;
-	P_FLAGS(ent) = ent->spawnflags & ~FLAG_AWAKE;
+	P_FACED(ent) = 0;
+	P_FLAGS(ent) = ent->spawnflags & ~FLAGS_OURS;
 
 	/* (who has a place to fight from calls nobody to it) */
 	if (ent->combattarget)

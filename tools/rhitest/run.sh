@@ -560,7 +560,7 @@ states() { # the frontend's save states (qcommon/savestate.c)
    done
    # (Heretic II's and Soldier of Fortune's: spells, scripts, people who look for
    # the player, effects)
-   for mode in h2spell h2scene h2lead sofalarm sofscene sofdekker sofeffect sofscope soflean; do
+   for mode in h2spell h2scene h2lead sofalarm sofscene sofdekker sofeffect sofscope soflean sofkneel; do
       lean=; [ $mode != soflean ] || lean=RHITEST_LEAN=1
       MAKE_PAK_QUIET=1 python3 $T/make_pak.py "$WORK/fight.$mode" $mode || { fails=$((fails + 1)); continue; }
       in_mode() { env RHITEST_SAVES="$WORK/state.dir" ${dump:-} $lean "$WORK/host_state" "$CORE" "$(ls "$WORK/fight.$mode"/base/*.pak)" "$@"; }
@@ -1109,6 +1109,14 @@ linux() {
       done
       leans lives 1500 A=1 && leans lives 1500 RHITEST_KEYS=60:120:1400 && leans dies 1500 RHITEST_KEYS=60:122:1400
    }
+   # (he goes down on his knee to shoot, if he has the movement; and rolls
+   # aside when he is shot at and missed, not without)
+   python3 $T/make_pak.py "$WORK/sofkneel" sofkneel && python3 $T/make_pak.py "$WORK/sofroll" sofroll || fails=$((fails + 1))
+   sof_heard() { rm -rf "$WORK/$1/base/save"; env RHITEST_AUDIO=1500 RHITEST_TONES=230:500 RHITEST_PAD=$2 "$WORK/host_soft" "$CORE" "$WORK/$1/base/pak0.pak" 400 320x240 320 240; }
+   not_heard() { ! sof_heard "$@"; }
+   check "core's sound: ...one shoots on his knee" sof_heard sofkneel 1:7:1
+   check "core's sound: ...one rolls out of the way of shots" sof_heard sofroll 200:13:150
+   check "core's sound: ...and not when there are none" not_heard sofroll 1:7:1
    # (seen for a while: he comes around the panel by the level's places to
    # where he last saw the player, and one who is to stay where he is does not)
    python3 $T/make_pak.py "$WORK/soffirm" soffirm || fails=$((fails + 1))
@@ -1446,6 +1454,10 @@ sys.exit(not (well > 190 and hurt < well - 10))" "$WORK/alarm.rgba" "$WORK/calm.
    check "core's sound: ...and not before" dekker_waits
    python3 $T/make_pak.py "$WORK/sofmission" sofmission || fails=$((fails + 1))
    check "core in software: Soldier of Fortune's missions: a helicopter, a tank and a countdown" sof_says sofmission 1:7:1 400 "It is up there" "The tank is gone" "Time is up"
+   # ("Countdown", in letters without accents: those are red here)
+   counted() { sof_seen sofmission 1:7:1 140 206 203 206 "$@"; }
+   check "core in software: ...what is said of them is in plain letters" counted 700
+   check "core in software: ...the countdown among them" colour "$WORK/seen.rgba" 960 544 206 203 206 300 400 415 30 82 20
    # (a hull in a box that is half holes, a gun that looks up from it, its
    # origin in a wall, and a crate that leans to one side)
    python3 $T/make_pak.py "$WORK/sofglass" sofglass || fails=$((fails + 1))

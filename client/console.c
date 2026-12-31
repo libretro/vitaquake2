@@ -46,12 +46,19 @@ void DrawString (int x, int y, char *s)
 	}
 }
 
+/* What makes a character one of the bright ones: Soldier of Fortune has
+ * letters with accents there. */
+int Con_Bright (void)
+{
+	return cl.sof ? 0 : 0x80;
+}
+
 void DrawAltString (int x, int y, char *s)
 {
 	float scale = SCR_GetMenuScale();
 	while (*s)
 	{
-		re.DrawChar (x, y, *s ^ 0x80, scale);
+		re.DrawChar (x, y, *s ^ Con_Bright (), scale);
 		x+=8*scale;
 		s++;
 	}
@@ -370,7 +377,7 @@ void Con_Print (char *txt)
 
 	if (txt[0] == 1 || txt[0] == 2)
 	{
-		mask = 128;		// go to colored text
+		mask = Con_Bright ();	// go to colored text
 		txt++;
 	}
 	else
@@ -604,7 +611,7 @@ void Con_DrawConsole (float frac)
 	int verLen = strlen(version);
 	
 	for (x=0 ; x<verLen ; x++)
-		re.DrawChar (viddef.width-((verLen*8+5) * scale) + x * 8 * scale, lines - 35 * scale, 128 + version[x], scale);
+		re.DrawChar (viddef.width-((verLen*8+5) * scale) + x * 8 * scale, lines - 35 * scale, Con_Bright () + version[x], scale);
 
 // draw the text
 	con.vislines = lines;

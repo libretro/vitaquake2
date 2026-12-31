@@ -26,7 +26,7 @@ import struct
 import sys
 
 # (Soldier of Fortune's layout)
-SOF_MODES = ('sof', 'soffirm', 'sofhear', 'sofhush', 'soflean', 'sofscope', 'sofbare', 'sofman', 'sofpast', 'soffoe', 'sofscene', 'sofsound', 'sofeffect', 'sofequip', 'sofmission', 'sofdog', 'sofmenu', 'sofpage', 'sofhead', 'sofarm', 'sofsleeve', 'sofmask', 'sofblown', 'sofgren', 'sofbreak', 'soflamp', 'sofgun', 'sofdekker', 'sofuse', 'sofgone',
+SOF_MODES = ('sof', 'sofkneel', 'sofroll', 'soffirm', 'sofhear', 'sofhush', 'soflean', 'sofscope', 'sofbare', 'sofman', 'sofpast', 'soffoe', 'sofscene', 'sofsound', 'sofeffect', 'sofequip', 'sofmission', 'sofdog', 'sofmenu', 'sofpage', 'sofhead', 'sofarm', 'sofsleeve', 'sofmask', 'sofblown', 'sofgren', 'sofbreak', 'soflamp', 'sofgun', 'sofdekker', 'sofuse', 'sofgone',
              'soforder', 'sofkill', 'sofhostage', 'sofhostages', 'sofmonitor', 'sofbang', 'sofsides', 'sofbody', 'sofshine', 'sofaim', 'sofaims', 'sofglass', 'sofhalf', 'soffog', 'sofedge', 'sofneck', 'sofgroin', 'sofsaves', 'sofcarry', 'sofalarm', 'sofself')
 
 
@@ -743,12 +743,12 @@ def box_map(mode=''):
         entities = entities.replace(b'"origin" "-64 -100 -30"', b'"origin" "-120 -100 40"')
         entities = entities.replace(b'"classname" "misc_teleporter_dest"', b'"classname" "item_ammo_sp_pistol"')
         entities = entities.replace(b'"angle" "20"', b'"angle" "0"')
-        if mode in ('sofman', 'sofpast', 'soffoe', 'soflean', 'soffirm', 'sofhear', 'sofhush', 'sofhead', 'sofarm', 'sofsleeve', 'sofmask', 'sofneck', 'sofgroin', 'sofgren', 'sofshine'):
+        if mode in ('sofman', 'sofpast', 'soffoe', 'sofkneel', 'sofroll', 'soflean', 'soffirm', 'sofhear', 'sofhush', 'sofhead', 'sofarm', 'sofsleeve', 'sofmask', 'sofneck', 'sofgroin', 'sofgren', 'sofshine'):
             # (somebody before the player, whose death is told of: with his
             # back to him, or - soffoe - facing him, and he has seen him)
             entities = entities.replace(b'"classname" "misc_iraq_pottery"\n"origin" "40 30 -40"',
                                         b'"classname" "m_irq_msoldier2b"\n"origin" "40 0 -30"\n"killtarget" "said"\n' + (
-                                            b'"angle" "180"' if mode in ('soffoe', 'soflean') else b'"angle" "180"\n"spawnflags" "128"' if mode == 'soffirm' else b'"angle" "180"\n"spawnflags" "524288"' if mode == 'sofgren' else b'"angle" "0"\n"spawnflags" "6"')
+                                            b'"angle" "180"' if mode in ('soffoe', 'soflean', 'sofkneel', 'sofroll') else b'"angle" "180"\n"spawnflags" "128"' if mode == 'soffirm' else b'"angle" "180"\n"spawnflags" "524288"' if mode == 'sofgren' else b'"angle" "0"\n"spawnflags" "6"')
                                         + b'\n}\n{\n"classname" "trigger_relay"\n"origin" "0 0 0"\n"targetname" "said"\n"message" "The man is dead."')
             assert b'm_irq_msoldier2b' in entities
         if mode in ('sofhear', 'sofhush'):
@@ -759,6 +759,10 @@ def box_map(mode=''):
             assert b'"spawnflags" "2"' in entities and b'"angle" "180"' in entities
             if mode == 'sofhush':
                 entities = entities.rstrip(b'\0') + b'{\n"classname" "item_weapon_sniper_rifle"\n"origin" "-64 0 -40"\n}\n\0'
+        if mode == 'sofroll':
+            # (...and the player looks past him)
+            entities = entities.replace(b'"origin" "-64 0 -40"\n"angle" "0"', b'"origin" "-64 0 -40"\n"angle" "-14"')
+            assert b'"angle" "-14"' in entities
         if mode in ('soflean', 'soffirm'):
             # (...or would have, but for the panel, which the player can
             # lean past to his left)
@@ -1497,7 +1501,7 @@ def main():
                                b'alias q3 "load quick1;w100;sv savesleft;set skill 0;map box;w100;sv savesleft"\n' if mode in SOF_MODES else b'')
                             + b'alias w10 "' + b'wait;' * 9 + b'wait"\n'
                             + b'alias w100 "' + b'w10;' * 9 + b'w10"\n'
-                            + b'alias d1 "' + start + (b';w10;w10;w10;w10;menu objectives' if mode == 'sofpage' else b'') + b'"\n'
+                            + b'alias d1 "' + start + (b';w10;w10;w10;w10;menu objectives' if mode == 'sofpage' else b';god' if mode in ('sofkneel', 'sofroll') else b'') + b'"\n'
                             # (the room has nothing behind its water and
                             # sky: without a clear OpenGL keeps there what
                             # the frames before left, and the others black)
@@ -1550,7 +1554,8 @@ def main():
         del files['pics/colormap.pcx']
         del files['pics/conchars.pcx']
         files['pics/console/conchars.m32'] = m32('conchars', 128, 128, b''.join(
-            bytes((184, 184, 184, 255)) if c != 255 else bytes(4) for c in chars))
+            bytes(4) if c == 255 else bytes((184, 184, 184, 255)) if n < 128 * 64 else bytes((255, 40, 40, 255))
+            for n, c in enumerate(chars)))
         files['pics/sky/rhitest.txt'] = b'textures/sky/side\r\n' * 5 + b'none\r\n'
         files['textures/sky/side.m32'] = m32('sky/side', 256, 256, bytes((60, 90, 150, 255)) * 65536)
         if mode == 'sofscene':
@@ -1765,7 +1770,12 @@ def main():
                 ('STD_ISTAND_N_MRS_2', ()), ('STD_R_N_MRS_2', ()), ('STD_A_FWD_MS_2', ()),
                 ('STD_F_FWD_M_2', ((0.0, 'fire', ''),)),
                 ('STD_L_N_MS_2', ()), ('STD_SUNHURT_BK_MRS_2', ()), ('STD_STOKNEES_2BK_N_N', ()), ('STD_WNORMAL_N_PK_A', ()), ('STD_WFAST_N_A_N', ()), ('STD_IWAVE_N_A_A', ()))
-                + ((('STD_TGRENADE_N_A_N', ((50.0, 'throw', ''),)),) if mode == 'sofgren' else ()))
+                + ((('STD_TGRENADE_N_A_N', ((50.0, 'throw', ''),)),) if mode == 'sofgren' else ())
+                # (what he does on his knee is heard; and that he rolls)
+                + ((('CCH_A_FWD_MS_2', ()), ('STD_XCROUCH_DWN_MRS_2', ()), ('CCH_F_FWD_M_2', ((0.0, 'fire', ''), (50.0, 'sound', '/weapons/after')))) if mode == 'sofkneel' else ())
+                + (tuple((name, ((50.0, 'sound', '/weapons/after'),)) for name in ('STD_XROLL_LT_A_A', 'STD_XROLL_RT_A_A')) if mode == 'sofroll' else ()))
+            if mode in ('sofkneel', 'sofroll'):
+                files['sound/weapons/after.wav'] = wav(22050, 0.4, 230)
             files[man + 'b.tga'] = tga(32, 32, lambda x, y: (120, 160, 90))
             if mode == 'sofalarm':
                 files['pics/interface2/health.m32'] = m32('health', 128, 16, bytes((250, 0, 0, 255)) * 2048)
