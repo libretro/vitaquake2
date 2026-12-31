@@ -833,6 +833,8 @@ How somebody dies is `SF_Dying`: by what it was, then by where he was hit; what
 he does as he lies there is `SF_DiesOn`.
 What voices somebody has is what files his level has (`SF_Voices`); there are none
 in the game for calling others or throwing something.
+His face is in his skin number (`PERSON_FACE`), next to what he lost: set it with
+`SF_Face`. That he blinks, or how open his mouth is, the client adds by its time.
 None of them reloads or shoots while he runs: only the player's models have that.
 
 Its levels are run by scripts (`ds/*.os`, `sf_script.c`), which are looked

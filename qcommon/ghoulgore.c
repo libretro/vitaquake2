@@ -329,6 +329,43 @@ void GhoulKit_Gore (ghoulkit_t *k, qboolean woman)
 
 /*
 =================
+GhoulKit_SetFace
+=================
+*/
+unsigned GhoulKit_SetFace (unsigned skin, int face)
+{
+	if (PERSON_FACE_MORE (skin))
+		skin &= ~(15u << PERSON_ROOT_SHIFT);
+	skin = (skin & ~6u) | ((unsigned)(face & 3) << 1);
+	/* (a limb by itself has no others) */
+	if (face >= 4)
+		skin = PERSON_ROOT (skin) ? skin & ~6u : skin | ((unsigned)(PERSON_FACE_ROOT - 1 + face/4) << PERSON_ROOT_SHIFT);
+	return skin;
+}
+
+unsigned GhoulKit_FaceAt (unsigned skin, int number, int time)
+{
+	int			face = PERSON_FACE (skin);
+	unsigned	any;
+
+	if (face == FACE_CALM)
+	{
+		if ((unsigned)(time + number*1237) % (3000 + (unsigned)(number*701) % 2000) < 100)
+			face = FACE_BLINKS;
+	}
+	else if (face == FACE_TALKS || face == FACE_FEARS)
+	{
+		/* (ten times a second one of four: shut, or open more or less) */
+		any = ((unsigned)(time / 100)*2654435761u + (unsigned)number*40503u) >> 13 & 3;
+		face = any ? face + (int)any - 1 : face == FACE_TALKS ? FACE_CALM : FACE_AFRAID;
+	}
+	else
+		return skin;
+	return GhoulKit_SetFace (skin, face);
+}
+
+/*
+=================
 GhoulKit_Shown
 
 Is a mesh of a person's to be seen, with that skin number.

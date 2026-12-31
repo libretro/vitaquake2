@@ -560,7 +560,7 @@ states() { # the frontend's save states (qcommon/savestate.c)
    done
    # (Heretic II's and Soldier of Fortune's: spells, scripts, people who look for
    # the player, effects)
-   for mode in h2spell h2scene h2lead sofalarm sofscene sofdekker sofeffect sofscope soflean sofkneel sofleg sofwrithe sofaside; do
+   for mode in h2spell h2scene h2lead sofalarm sofscene sofdekker sofeffect sofscope soflean sofkneel sofleg sofwrithe sofaside sofface; do
       lean=; [ $mode != soflean ] || lean=RHITEST_LEAN=1
       MAKE_PAK_QUIET=1 python3 $T/make_pak.py "$WORK/fight.$mode" $mode || { fails=$((fails + 1)); continue; }
       in_mode() { env RHITEST_SAVES="$WORK/state.dir" ${dump:-} $lean "$WORK/host_state" "$CORE" "$(ls "$WORK/fight.$mode"/base/*.pak)" "$@"; }
@@ -1172,6 +1172,13 @@ linux() {
          shift 5
       done
    }
+   # (his face: angry at the player, and with his mouth open as he talks)
+   python3 $T/make_pak.py "$WORK/sofface" sofface || fails=$((fails + 1))
+   unhurt() { ! colour "$WORK/seen.rgba" 960 544 189 0 220 100 999999; }
+   talking() { ( RHITEST_KEYS=120:101:4; export RHITEST_KEYS; sof_seen sofgreet 1:7:1 142 0 0 218 3000 999999 ); }
+   check "core in software: ...one looks angry" sof_seen sofface 1:7:1 90 189 0 0 20000 999999
+   check "core in software: ...and has no wound for that" unhurt
+   check "core in software: ...one's mouth moves when he talks" talking
    check "core in software: Soldier of Fortune's people: one with his head on" sof_seen sofhead 1:7:1 119 214 162 57 14000 16000 222 0 0 0 0
    # (in the room's light he is as OpenGL has him; without colored light, as
    # the palette has him)

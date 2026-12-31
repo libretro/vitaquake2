@@ -56,22 +56,26 @@ static int R_GhoulList (const char *dir, const char *texture, char (*names)[MAX_
 	return 0;
 }
 
-/* A face that has others for pain and for death. */
-static int R_GhoulFaces (const char *texture, char (*names)[MAX_QPATH], int max)
+/* A face, and those that there are of it for pain, for death and so on. */
+static int R_GhoulFaces (rghoul_t *r, const char *texture)
 {
-	static const char	kinds[] = "ndp";
-	int					i, len = (int)strlen (texture);
+	static const char	*kinds[FACES] = { "n", "d", "p", "b", "m", "f", "nt1", "nt2", "nt3", "ft1", "ft2", "ft3" };
+	int					i, n = 0, len = (int)strlen (texture);
+	char				(*names)[MAX_QPATH] = r->names + r->numimages;
 
-	if (max < 3 || len < 3 || texture[len - 2] != '_' || texture[len - 1] != 'n')
+	if (len < 3 || texture[len - 2] != '_' || texture[len - 1] != 'n')
 		return 0;
-	for (i=0 ; i<3 ; i++)
+	for (i=0 ; i<FACES && r->numimages + n<RGHOUL_IMAGES ; i++)
 	{
-		Com_sprintf (names[i], MAX_QPATH, "ghoul/comskin/%s", texture);
-		Com_sprintf (names[i] + strlen (names[i]) - 1, 6, "%c.tga", kinds[i]);
-		if (ri.FS_LoadFile (names[i], NULL) < 0)
-			return i;
+		Com_sprintf (names[n], MAX_QPATH, "ghoul/comskin/%.*s%s.tga", len - 1, texture, kinds[i]);
+		if (ri.FS_LoadFile (names[n], NULL) >= 0)
+			r->faces[i] = n++;
+		else if (!i)
+			return 0;
+		else
+			r->faces[i] = i >= FACE_FEARS ? r->faces[FACE_AFRAID] : 0;
 	}
-	return 3;
+	return n;
 }
 
 static int R_GhoulWounds (char (*names)[MAX_QPATH], int max)
@@ -126,7 +130,7 @@ qboolean R_GhoulOpen (rghoul_t *r, const char *name)
 			if (r->kit.pieces[i].skin[0])
 				texture = r->kit.pieces[i].skin;
 			if (r->kit.person && !i && !Q_stricmp ((char *)g->mats[j].name, "F"))
-				r->count[m] = R_GhoulFaces (texture, r->names + r->numimages, RGHOUL_IMAGES - r->numimages);
+				r->count[m] = R_GhoulFaces (r, texture);
 			/* (wounds: three of each of three kinds) */
 			if (r->kit.person && !i && !Q_stricmp ((char *)g->mats[j].name, "GZ"))
 				r->count[m] = R_GhoulWounds (r->names + r->numimages, RGHOUL_IMAGES - r->numimages);
@@ -177,7 +181,7 @@ struct image_s *R_GhoulImage (const rghoul_t *r, int piece, int mesh, int materi
 	if (r->kit.person)
 	{
 		i = piece ? 0 : GhoulKit_HowBad (&r->kit, mesh, skin);
-		skin = i ? (i - 1)*3 + mesh % 3 : piece || Q_stricmp ((char *)m->name, "F") ? 0 : (skin >> 1) & 3;
+		skin = i ? (i - 1)*3 + mesh % 3 : piece || Q_stricmp ((char *)m->name, "F") || PERSON_FACE (skin) >= FACES ? 0 : r->faces[PERSON_FACE (skin)];
 	}
 	else
 		skin = Q_stricmp ((char *)m->name, "WINDOWS") ? skin & 255 : 0;

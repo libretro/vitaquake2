@@ -26,7 +26,7 @@ import struct
 import sys
 
 # (Soldier of Fortune's layout)
-SOF_MODES = ('sof', 'sofkneel', 'sofroll', 'sofhand', 'sofleg', 'sofdark', 'sofblind', 'sofdown', 'sofwrithe', 'sofaside', 'sofarmor', 'sofgreet', 'soffirm', 'sofhear', 'sofhush', 'soflean', 'sofscope', 'sofbare', 'sofman', 'sofpast', 'soffoe', 'sofscene', 'sofsound', 'sofeffect', 'sofequip', 'sofmission', 'sofdog', 'sofmenu', 'sofpage', 'sofhead', 'sofarm', 'sofsleeve', 'sofmask', 'sofblown', 'sofgren', 'sofbreak', 'soflamp', 'sofgun', 'sofdekker', 'sofuse', 'sofgone',
+SOF_MODES = ('sof', 'sofkneel', 'sofroll', 'sofhand', 'sofleg', 'sofdark', 'sofblind', 'sofdown', 'sofwrithe', 'sofaside', 'sofarmor', 'sofgreet', 'sofface', 'soffirm', 'sofhear', 'sofhush', 'soflean', 'sofscope', 'sofbare', 'sofman', 'sofpast', 'soffoe', 'sofscene', 'sofsound', 'sofeffect', 'sofequip', 'sofmission', 'sofdog', 'sofmenu', 'sofpage', 'sofhead', 'sofarm', 'sofsleeve', 'sofmask', 'sofblown', 'sofgren', 'sofbreak', 'soflamp', 'sofgun', 'sofdekker', 'sofuse', 'sofgone',
              'soforder', 'sofkill', 'sofhostage', 'sofhostages', 'sofmonitor', 'sofbang', 'sofsides', 'sofbody', 'sofshine', 'sofaim', 'sofaims', 'sofglass', 'sofhalf', 'soffog', 'sofedge', 'sofneck', 'sofgroin', 'sofsaves', 'sofcarry', 'sofalarm', 'sofself')
 
 
@@ -743,12 +743,12 @@ def box_map(mode=''):
         entities = entities.replace(b'"origin" "-64 -100 -30"', b'"origin" "-120 -100 40"')
         entities = entities.replace(b'"classname" "misc_teleporter_dest"', b'"classname" "item_ammo_sp_pistol"')
         entities = entities.replace(b'"angle" "20"', b'"angle" "0"')
-        if mode in ('sofman', 'sofpast', 'soffoe', 'sofkneel', 'sofroll', 'sofhand', 'sofleg', 'sofdark', 'sofblind', 'sofdown', 'sofwrithe', 'sofaside', 'sofarmor', 'sofgreet', 'soflean', 'soffirm', 'sofhear', 'sofhush', 'sofhead', 'sofarm', 'sofsleeve', 'sofmask', 'sofneck', 'sofgroin', 'sofgren', 'sofshine'):
+        if mode in ('sofman', 'sofpast', 'soffoe', 'sofkneel', 'sofroll', 'sofhand', 'sofleg', 'sofdark', 'sofblind', 'sofdown', 'sofwrithe', 'sofaside', 'sofarmor', 'sofgreet', 'sofface', 'soflean', 'soffirm', 'sofhear', 'sofhush', 'sofhead', 'sofarm', 'sofsleeve', 'sofmask', 'sofneck', 'sofgroin', 'sofgren', 'sofshine'):
             # (somebody before the player, whose death is told of: with his
             # back to him, or - soffoe - facing him, and he has seen him)
             entities = entities.replace(b'"classname" "misc_iraq_pottery"\n"origin" "40 30 -40"',
                                         b'"classname" "m_irq_msoldier2b"\n"origin" "40 0 -30"\n"killtarget" "said"\n' + (
-                                            b'"angle" "180"' if mode in ('soffoe', 'soflean', 'sofkneel', 'sofroll', 'sofhand', 'sofaside') else b'"angle" "180"\n"health" "5000"' if mode in ('sofleg', 'sofdark', 'sofdown') else b'"angle" "180"\n"health" "20"' if mode == 'sofwrithe' else b'"angle" "180"\n"spawnflags" "128"' if mode in ('soffirm', 'sofblind') else b'"angle" "180"\n"spawnflags" "524288"' if mode == 'sofgren' else b'"angle" "0"\n"spawnflags" "6"')
+                                            b'"angle" "180"' if mode in ('soffoe', 'soflean', 'sofkneel', 'sofroll', 'sofhand', 'sofaside', 'sofface') else b'"angle" "180"\n"health" "5000"' if mode in ('sofleg', 'sofdark', 'sofdown') else b'"angle" "180"\n"health" "20"' if mode == 'sofwrithe' else b'"angle" "180"\n"spawnflags" "128"' if mode in ('soffirm', 'sofblind') else b'"angle" "180"\n"spawnflags" "524288"' if mode == 'sofgren' else b'"angle" "0"\n"spawnflags" "6"')
                                         + b'\n}\n{\n"classname" "trigger_relay"\n"origin" "0 0 0"\n"targetname" "said"\n"message" "The man is dead."')
             assert b'm_irq_msoldier2b' in entities
         if mode in ('sofhear', 'sofhush'):
@@ -1516,7 +1516,7 @@ def main():
                                b'alias q3 "load quick1;w100;sv savesleft;set skill 0;map box;w100;sv savesleft"\n' if mode in SOF_MODES else b'')
                             + b'alias w10 "' + b'wait;' * 9 + b'wait"\n'
                             + b'alias w100 "' + b'w10;' * 9 + b'w10"\n'
-                            + b'alias d1 "' + start + (b';w10;w10;w10;w10;menu objectives' if mode == 'sofpage' else b';w10;w10;w10;w10;god;use .44 pistol' if mode == 'sofdown' else b';w10;w10;w10;w10;god' if mode in ('sofkneel', 'sofroll', 'sofhand', 'sofleg', 'sofdark', 'sofblind', 'sofdown', 'sofwrithe', 'sofaside') else b'') + b'"\n'
+                            + b'alias d1 "' + start + (b';w10;w10;w10;w10;menu objectives' if mode == 'sofpage' else b';w10;w10;w10;w10;god;use .44 pistol' if mode == 'sofdown' else b';w10;w10;w10;w10;god' if mode in ('sofkneel', 'sofroll', 'sofhand', 'sofleg', 'sofdark', 'sofblind', 'sofdown', 'sofwrithe', 'sofaside', 'sofface') else b'') + b'"\n'
                             # (the room has nothing behind its water and
                             # sky: without a clear OpenGL keeps there what
                             # the frames before left, and the others black)
@@ -1771,6 +1771,15 @@ def main():
                 files['ghoul/items/pick-ups/armor/armor.ghb'] = ghb('BOX', 8.0)
                 files['ghoul/items/pick-ups/armor/box.tga'] = tga(32, 32, lambda x, y: (90, 90, 90))
                 files['pics/interface2/armor.m32'] = m32('armor', 256, 32, bytes((0, 250, 120, 255)) * 8192)
+            if mode in ('sofgreet', 'sofface'):
+                # (his face is green, red when he is angry, and blue when his
+                # mouth is open; over it is what is seen when he is wounded)
+                parts = [('F', 'F', (0, 0, 0), (1, 1, 0.8)), ('_BALDHEAD', 'B', (0.4, 0.4, 0.4), (0.5, 0.5, 0.5)),
+                         ('GZ_BALDHEAD_F', 'WOUND', (0, 0, 0.85), (1, 1, 1))]
+                files[man + 'wound.tga'] = tga(32, 32, lambda x, y: (200, 0, 200))
+                for face in ('f_m_1_', 'f_m_2_', 'f_m_3_', 'f_m_4_'):
+                    for kind, colour in (('n', (0, 200, 0)), ('m', (200, 0, 0)), ('nt1', (0, 0, 200)), ('nt2', (0, 0, 200)), ('nt3', (0, 0, 200))):
+                        files['ghoul/comskin/' + face + kind + '.tga'] = tga(32, 32, lambda x, y: colour)
             if mode == 'sofgreet':
                 # (it is a level of the game's that has greetings)
                 files[man + 'irqworker_poff.gsq'] = b'#everyone_poff\r\n'

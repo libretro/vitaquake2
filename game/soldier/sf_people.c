@@ -33,8 +33,6 @@ const char *GhoulKit_Hit(const char *name, int frame, int skin, const float *sta
 		const float *end, float *at);
 
 #define SKIN_NOWEAPON PERSON_NOWEAPON
-#define SKIN_DEAD PERSON_DEAD
-#define SKIN_PAIN PERSON_PAIN
 
 enum { ARMS_NONE, ARMS_PISTOL, ARMS_AUTO, ARMS_RIFLE, ARMS_SNIPER, ARMS_SHOTGUN, ARMS_LAUNCHER,
 	ARMS_JAWS, ARMS_HORNS, ARMS_KINDS };
@@ -487,6 +485,8 @@ enum { DIES, DIES_AT_ONCE, DIES_ROLLS_OVER, DIES_WRITHES, DIES_SHAKEN, DIES_COOK
 #define P_MUTE(ent) ((ent)->movedir[0])		/* he says nothing any more */
 #define P_GREETS(ent) ((ent)->movedir[1])	/* not before that again */
 #define P_GREETING(ent) ((ent)->movedir[2])	/* which, from 1 */
+#define P_FACED_TILL(ent) ((ent)->moveinfo.wait)	/* how long he makes that face */
+#define P_BREATHES(ent) ((ent)->moveinfo.speed)	/* when his breath is seen again */
 #define P_LEG(ent) ((ent)->volume)			/* 0: on his way to a corner; else what he does there */
 #define P_SITS(ent) ((ent)->count)			/* (a dog: it does) */
 #define P_SPOKE(ent) ((ent)->fly_sound_debounce_time)
@@ -703,6 +703,78 @@ SF_Speak(edict_t *self, const char *what, int of)
 				(who->body == 'f') ? "fem" : place->dying, what, 1 + randk() % of)), 1, ATTN_NORM, 0);
 }
 
+static qboolean SF_IsFoe(edict_t *self, edict_t *other);
+
+/* He makes a face for some seconds. What hurts is not to be hidden; nor is
+ * that he is dead. */
+static void
+SF_Face(edict_t *self, int face, float seconds)
+{
+	int now = PERSON_FACE(self->s.skinnum);
+
+	if (((now == FACE_PAIN) || (now == FACE_DEAD)) && (face != FACE_DEAD) && (level.time < P_FACED_TILL(self)))
+	{
+		return;
+	}
+
+	self->s.skinnum = (int)GhoulKit_SetFace(self->s.skinnum, face);
+	P_FACED_TILL(self) = level.time + seconds;
+}
+
+/* is it so cold there that breath is seen */
+static qboolean
+SF_IsCold(void)
+{
+	const char *map = level.mapname;
+
+	return !strcmp(map, "tsr2") || !strcmp(map, "sib1") || !strcmp(map, "sib2") || !strcmp(map, "sib3");
+}
+
+/* what his face does by itself */
+static void
+SF_FaceThinks(edict_t *self)
+{
+	int face = PERSON_FACE(self->s.skinnum);
+	vec3_t mouth, forward;
+	float m[4][3];
+
+	if (face == FACE_DEAD)
+	{
+		return;
+	}
+
+	if ((P_DOES(self) == DO_FLEE) || (P_DOES(self) == DO_COWER))
+	{
+		SF_Face(self, FACE_AFRAID, 5);
+	}
+	else if (self->enemy && SF_IsFoe(self, self->enemy) && (P_DOES(self) != DO_DIE))
+	{
+		SF_Face(self, (SF_Arm(self)->kind == ARMS_NONE) ? FACE_AFRAID : FACE_ANGRY, 5);
+	}
+	else if (level.time >= P_FACED_TILL(self))
+	{
+		self->s.skinnum = (int)GhoulKit_SetFace(self->s.skinnum, FACE_CALM);
+	}
+
+	if ((level.time < P_BREATHES(self)) || !SF_IsCold())
+	{
+		return;
+	}
+
+	face = PERSON_FACE(self->s.skinnum);
+
+	/* (they do not all begin at once) */
+	if (P_BREATHES(self) && GhoulKit_Bolt(self->model, NULL, "SBOLT_MOUTH", self->s.frame, m))
+	{
+		AngleVectors(self->s.angles, forward, NULL, NULL);
+		SF_OfHim(self, m[3], mouth);
+		SF_Effect(SF_EffectIndex("enemy/breathe"), mouth, forward, NULL);
+	}
+
+	P_BREATHES(self) = level.time + (((face == FACE_PAIN) || (face == FACE_AFRAID)) ? 1 + random() * 0.5f :
+			(face == FACE_ANGRY) ? 1.25f + random() * 0.75f : 2.5f + random() * 2);
+}
+
 /* a cry or a greeting of his: its sound; numbers are from 1 */
 static char *
 SF_VoiceName(const edict_t *self, const char *what, int number)
@@ -789,6 +861,7 @@ SF_Greet(edict_t *self)
 	}
 
 	L_GREETING = P_GREETING(self);
+	SF_Face(self, (PERSON_FACE(self->s.skinnum) == FACE_AFRAID) ? FACE_FEARS : FACE_TALKS, 2);
 	P_GREETS(self) = level.time + 10;
 	P_SPOKE(self) = level.time + 2;
 	gi.sound(self, CHAN_VOICE, gi.soundindex(SF_VoiceName(self, "greet", (int)P_GREETING(self))), 0.9f, 1.6f, 0);
@@ -2941,7 +3014,7 @@ static void
 SF_LieDead(edict_t *self)
 {
 	SF_LoseWeapon(self);
-	self->s.skinnum = SKIN_NOWEAPON | SKIN_DEAD;
+	self->s.skinnum = (int)GhoulKit_SetFace(SKIN_NOWEAPON, FACE_DEAD);
 	self->health = 0;
 	self->deadflag = DEAD_DEAD;
 	self->takedamage = DAMAGE_YES;
@@ -3653,7 +3726,8 @@ SF_DiesOn(edict_t *self)
 			}
 
 			P_BURST(self) = DIES_ROLLS_OVER;
-			self->s.skinnum = (self->s.skinnum & ~SKIN_DEAD) | SKIN_PAIN;
+			self->s.skinnum = (int)GhoulKit_SetFace(self->s.skinnum, FACE_PAIN);
+			P_FACED_TILL(self) = level.time + 99999;
 			P_SPOKE(self) = 0;
 			SF_Speak(self, "writhe", 7);
 			return true;
@@ -3721,10 +3795,7 @@ SF_PersonThink(edict_t *self)
 	over = SF_Advance(self, step);
 	ahead = (step[0] < 0) ? 0 : step[0];
 
-	if ((self->s.skinnum & SKIN_PAIN) && (level.time > self->pain_debounce_time + 3))
-	{
-		self->s.skinnum &= ~SKIN_PAIN;
-	}
+	SF_FaceThinks(self);
 
 	switch (P_DOES(self))
 	{
@@ -4021,7 +4092,7 @@ SF_PersonThink(edict_t *self)
 				vec3_t down = { 0, 0, -1 };
 
 				P_DOES(self) = DO_LIE;
-				self->s.skinnum |= SKIN_DEAD;
+				SF_Face(self, FACE_DEAD, 99999);
 
 				if (!P_POOL(self))
 				{
@@ -4088,7 +4159,7 @@ SF_PersonPain(edict_t *self, edict_t *other, float kick, int damage)
 		P_HEARS(self) = other;
 	}
 
-	self->s.skinnum |= SKIN_PAIN;
+	SF_Face(self, FACE_PAIN, 10);
 
 	/* (who is somewhere on his way goes on when it was but a door) */
 	if ((P_DOES(self) == DO_ACT) || (P_DOES(self) == DO_DOWN) || ((P_DOES(self) == DO_PATH) && other && !other->client && !SF_Person(other)))
@@ -4593,7 +4664,8 @@ SF_PersonDie(edict_t *self, edict_t *inflictor, edict_t *attacker, int damage,
 	}
 
 	SF_LoseWeapon(self);
-	self->s.skinnum = (self->s.skinnum & ~SKIN_PAIN) | SKIN_NOWEAPON | SKIN_DEAD;
+	self->s.skinnum |= SKIN_NOWEAPON;
+	SF_Face(self, FACE_DEAD, 99999);
 
 	if (SF_TearsApart(self))
 	{
@@ -4842,6 +4914,14 @@ SF_PrecachePerson(const sf_person_t *who, const char *model, qboolean unarmed)
 		SF_EffectIndex("environ/dekarmor1");
 	}
 
+	if (SF_IsCold())
+	{
+		float m[4][3];
+
+		SF_EffectIndex("enemy/breathe");
+		GhoulKit_Bolt(model, NULL, "SBOLT_MOUTH", 0, m);
+	}
+
 	if (who->armor & (1 | 2 | 16))
 	{
 		gi.soundindex("impact/armor/hit.wav");
@@ -5044,7 +5124,7 @@ SF_SpawnPerson(edict_t *ent)
 		ent->maxs[2] = -12;
 		ent->movetype = MOVETYPE_TOSS;
 		ent->use = NULL;
-		ent->s.skinnum = SKIN_NOWEAPON | SKIN_DEAD;
+		ent->s.skinnum = (int)GhoulKit_SetFace(SKIN_NOWEAPON, FACE_DEAD);
 		SF_Do(ent, DO_DIE, "LF_SAUTOFIRE_END_N_N LB_SAUTOFIRE_END_N_N STD_SHEAD_2FRNT_N_N", 0);
 		P_ELAPSED(ent) = 100000;
 		ent->think = SF_PersonThink;

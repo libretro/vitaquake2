@@ -16,6 +16,7 @@ typedef struct
 	float			mins[3], maxs[3];
 	qboolean		police;	/* (a car that has a skin's parts) */
 	int				firstmat[GHOUL_PIECES], numimages;
+	signed char		faces[12];		/* a person's pictures of them, FACE_CALM and on */
 	short			first[RGHOUL_MATERIALS], count[RGHOUL_MATERIALS];	/* a material's */
 	short			shine[RGHOUL_MATERIALS];	/* its picture of what shines, or -1 */
 	qboolean		glass[RGHOUL_MATERIALS];	/* what is behind it is seen, whenever that is drawn */

@@ -22,6 +22,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include "client.h"
 #include "../qcommon/savestate.h"
 #include "../game/soldier/sf_models.h"
+#include "../qcommon/ghoulkit.h"
 
 //=============
 //
@@ -269,6 +270,13 @@ void V_TestLights (void)
 
 //===================================================================
 
+/* one of Soldier of Fortune's models, which may be somebody */
+void CL_RegisterGhoul (int i)
+{
+	cl.ghoul_draw[i] = re.RegisterModel (cl.configstrings[CS_GENERAL+i]);
+	cl.ghoul_person[i] = (byte)GhoulKit_IsPerson (cl.configstrings[CS_GENERAL+i]);
+}
+
 /*
 =================
 CL_PrepRefresh
@@ -345,7 +353,7 @@ void CL_PrepRefresh (void)
 	}
 
 	for (i=1 ; cl.sof && i<SF_MODELS && cl.configstrings[CS_GENERAL+i][0] ; i++)
-		cl.ghoul_draw[i] = re.RegisterModel (cl.configstrings[CS_GENERAL+i]);
+		CL_RegisterGhoul (i);
 
 	Com_Printf ("images\r", i); 
 	for (i=1 ; i<MAX_IMAGES && cl.configstrings[CS_IMAGES+i][0] ; i++)

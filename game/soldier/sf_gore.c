@@ -68,7 +68,7 @@ SF_SetWound(edict_t *who, int place, int bad)
 }
 
 /* from his space into the world's */
-static void
+void
 SF_OfHim(const edict_t *who, const float *in, vec3_t out)
 {
 	vec3_t forward, right, up;
@@ -157,7 +157,7 @@ SF_ThrowLimb(edict_t *who, int limb, vec3_t dir)
 	it->s.modelindex = who->s.modelindex;
 	it->s.modelindex2 = who->s.modelindex2;
 	it->s.frame = who->s.frame;
-	it->s.skinnum = (int)(((unsigned)who->s.skinnum & ~((limb <= LIMBS) ? PERSON_LOST(limb) : 0)) |
+	it->s.skinnum = (int)((GhoulKit_SetFace(who->s.skinnum, FACE_DEAD) & ~((limb <= LIMBS) ? PERSON_LOST(limb) : 0)) |
 			((unsigned)limb << PERSON_ROOT_SHIFT) | PERSON_NOWEAPON);
 	VectorCopy(who->s.angles, it->s.angles);
 	SF_OfHim(who, cut, it->s.origin);
@@ -386,7 +386,7 @@ SF_CutInTwo(edict_t *who, vec3_t dir)
 		return false;
 	}
 
-	who->s.skinnum = (int)((unsigned)who->s.skinnum | ((unsigned)HALF_LOWER << PERSON_ROOT_SHIFT) | PERSON_NOWEAPON);
+	who->s.skinnum = (int)(GhoulKit_SetFace(who->s.skinnum, FACE_DEAD) | ((unsigned)HALF_LOWER << PERSON_ROOT_SHIFT) | PERSON_NOWEAPON);
 	SF_Blood("gore/hugeburst2", half->s.origin, up);
 	SF_Chunks(half->s.origin, up, 6, 1, KIND_FLESH, 35, vec3_origin);
 	return true;

@@ -23,6 +23,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include "../qcommon/savestate.h"
 #include "../game/heretic2/h2_fx.h"
 #include "../game/soldier/sf_models.h"
+#include "../qcommon/ghoulkit.h"
 
 extern void vectoangles2 (vec3_t value1, vec3_t angles);
 extern void vectoangles (vec3_t value1, vec3_t angles);
@@ -276,7 +277,12 @@ void CL_ParseDelta (entity_state_t *from, entity_state_t *to, int number, int bi
 	else if (bits & U_SKIN8)
 		to->skinnum = MSG_ReadByte(&net_message);
 	else if (bits & U_SKIN16)
+	{
 		to->skinnum = MSG_ReadShort(&net_message);
+		/* (a person of Soldier of Fortune's has a use for all 16 bits) */
+		if (cl.sof)
+			to->skinnum &= 0xffff;
+	}
 
 	if ( (bits & (U_EFFECTS8|U_EFFECTS16)) == (U_EFFECTS8|U_EFFECTS16) )
 		to->effects = MSG_ReadLong(&net_message);
@@ -1005,7 +1011,11 @@ void CL_AddPacketEntities (frame_t *frame)
 					cl.ghoul_draw[(unsigned)s1->renderfx >> SF_MODEL_SHIFT] : cl.model_draw[s1->modelindex];
 				/* (...and how large it is, in 32nds) */
 				if (cl.sof && ((unsigned)s1->renderfx & SF_MODEL_MASK))
+				{
 					ent.scale = s1->modelindex2 / 32.0f;
+					if (cl.ghoul_person[(unsigned)s1->renderfx >> SF_MODEL_SHIFT])
+						ent.skinnum = (int)GhoulKit_FaceAt (s1->skinnum, s1->number, cl.time);
+				}
 			}
 		}
 

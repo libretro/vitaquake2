@@ -548,7 +548,7 @@ void CL_ParseConfigString (void)
 	else if (cl.sof && i > CS_GENERAL && i < CS_GENERAL+SF_MODELS)
 	{
 		if (cl.refresh_prepped)
-			cl.ghoul_draw[i-CS_GENERAL] = re.RegisterModel (cl.configstrings[i]);
+			CL_RegisterGhoul (i-CS_GENERAL);
 	}
 	else if (i >= CS_MODELS && i < CS_MODELS+MAX_MODELS)
 	{

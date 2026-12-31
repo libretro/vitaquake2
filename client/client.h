@@ -165,6 +165,7 @@ typedef struct
 	struct model_s	*model_draw[MAX_MODELS];
 	qboolean		sof;		/* Soldier of Fortune (game/soldier/sf_models.h) */
 	struct model_s	*ghoul_draw[256];
+	byte			ghoul_person[256];		/* is that one somebody */
 	struct cmodel_s	*model_clip[MAX_MODELS];
 
 	struct sfx_s	*sound_precache[MAX_SOUNDS];
@@ -331,6 +332,7 @@ extern	sizebuf_t	net_message;
 void DrawString (int x, int y, char *s);
 void DrawAltString (int x, int y, char *s);	// toggle high bit
 int Con_Bright (void);
+void CL_RegisterGhoul (int i);
 qboolean	CL_CheckOrDownloadFile (char *filename);
 
 void CL_AddNetgraph (void);

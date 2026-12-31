@@ -59,6 +59,7 @@ extern float	ghoul_xyz[GHOUL_MAX_CORNERS][3];
 extern float	ghoul_normal[GHOUL_MAX_CORNERS][3];
 
 qboolean GhoulKit_IsName (const char *name);
+qboolean GhoulKit_IsPerson (const char *name);
 
 /* false: there is no such kit, or no such model */
 qboolean GhoulKit_Open (ghoulkit_t *k, const char *name);
@@ -75,7 +76,7 @@ const byte *GhoulKit_PersonOff (const char *name);		/* of one opened before, or 
 /* a person's feet are as far below him, and his skin number has these: */
 #define PERSON_FEET		-32
 #define PERSON_NOWEAPON	1
-#define PERSON_DEAD		2		/* the face's */
+#define PERSON_DEAD		2		/* the face's: PERSON_FACE */
 #define PERSON_PAIN		4
 /* then a bit for each limb that is gone; the limb, or half, that is all there
  * is of him; and how bad he is hurt in ten places: 0 to 3, the arms and legs but
@@ -83,12 +84,26 @@ const byte *GhoulKit_PersonOff (const char *name);		/* of one opened before, or 
 #define PERSON_LOST(limb)	(1u << ((limb) + 2))
 #define PERSON_LOSS			0xff8u	/* any */
 #define PERSON_ROOT_SHIFT	12
-#define PERSON_ROOT(skin)	(((unsigned)(skin) >> PERSON_ROOT_SHIFT) & 15)
+#define PERSON_ROOT_BITS(skin)	(((unsigned)(skin) >> PERSON_ROOT_SHIFT) & 15)
+#define PERSON_ROOT(skin)	(PERSON_FACE_MORE (skin) ? 0 : PERSON_ROOT_BITS (skin))
+/* Who is whole has more faces than those of two bits: four times as many as
+ * there are numbers that are no limb's. The first four are any limb's too. */
+#define PERSON_FACE_ROOT	10
+#define PERSON_FACE_MORE(skin)	(PERSON_ROOT_BITS (skin) >= PERSON_FACE_ROOT && PERSON_ROOT_BITS (skin) < HALF_UPPER)
+#define PERSON_FACE(skin)	((((unsigned)(skin) >> 1) & 3) + (PERSON_FACE_MORE (skin) ? (PERSON_ROOT_BITS (skin) - PERSON_FACE_ROOT + 1)*4 : 0))
+enum { FACE_CALM, FACE_DEAD, FACE_PAIN, FACE_BLINKS, FACE_ANGRY, FACE_AFRAID, FACE_TALKS, FACE_TALKS2,
+	FACE_TALKS3, FACE_FEARS, FACE_FEARS2, FACE_FEARS3, FACES };
 enum { WOUND_HEAD_F, WOUND_HEAD_B, WOUND_CHEST_F, WOUND_CHEST_B, WOUND_GUT_F, WOUND_GUT_B,
 	WOUND_ARM_L, WOUND_ARM_R, WOUND_LEG_L, WOUND_LEG_R, WOUNDS };
 #define PERSON_WOUND_SHIFT(w)	(16 + ((w) < WOUND_ARM_L ? (w)*2 : 6 + (w)))
 #define PERSON_WOUND(skin, w)	((w) < WOUND_ARM_L ? ((unsigned)(skin) >> PERSON_WOUND_SHIFT (w)) & 3 : \
 								(((unsigned)(skin) >> PERSON_WOUND_SHIFT (w)) & 1)*2)
+
+/* the skin number with that face instead; and with the one that is seen of
+ * it, at a time in milliseconds, of the person with that number: he blinks,
+ * and his mouth moves when he talks */
+unsigned GhoulKit_SetFace (unsigned skin, int face);
+unsigned GhoulKit_FaceAt (unsigned skin, int number, int time);
 
 void	GhoulKit_Gore (ghoulkit_t *k, qboolean woman);
 qboolean GhoulKit_Shown (const ghoulkit_t *k, int piece, int mesh, unsigned skin);
