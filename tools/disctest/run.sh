@@ -16,14 +16,16 @@ SRC="tools/disctest/disctest.c libretro/disc.c
  $LC/string/rstrtod.c $LC/string/stdstring.c $LC/time/rtime.c $LC/vfs/vfs_implementation.c
  $LC/formats/rar/rrar_archive.c $LC/formats/rar/rrar_ppmd7.c $LC/formats/7z/r7z_archive.c
  $LC/formats/7z/r7z_bcj2.c $LC/formats/7z/r7z_filters.c $LC/formats/7z/r7z_lzma.c
- $LC/formats/7z/r7z_lzma2.c $LC/formats/7z/r7z_lzma_stream.c"
+ $LC/formats/7z/r7z_lzma2.c $LC/formats/7z/r7z_lzma_stream.c
+ $LC/formats/chd/rchd.c $LC/formats/flac/rflac.c $LC/encodings/encoding_huffman.c
+ $LC/encodings/encoding_rzstd.c $LC/encodings/encoding_xxh64.c"
 INC="-I$LC/include -Ilibretro"
-DEF="-D__LIBRETRO__ -DHAVE_RAR -DHAVE_7ZIP"
+DEF="-D__LIBRETRO__ -DHAVE_RAR -DHAVE_7ZIP -DHAVE_CHD -DHAVE_RCHD_DEFLATE -DHAVE_RCHD_LZMA -DHAVE_RCHD_FLAC -DHAVE_RCHD_ZSTD"
 
 python3 tools/disctest/make_discs.py "$T/discs"
 ${CC:-cc} -O1 -g $CFLAGS $DEF $INC $SRC -o "$T/disctest" -lm
 "$T/disctest" "$T/discs"
-for image in cab64.iso cabsplit.iso cabmarked.iso cabsixsplit.iso apart.iso linux.iso plain.iso cab.bin dir.zip dir.rar dir.7z iso.zip split.part1.rar cooked.cue music.cue; do
+for image in cab64.iso cabsplit.iso cabmarked.iso cabsixsplit.iso apart.iso linux.iso plain.iso cab.bin dir.zip dir.rar dir.7z iso.zip split.part1.rar cooked.cue music.cue music.chd flat.chd dvd.chd; do
    "$T/disctest" "$T/discs" "$image" ${DAMAGED:-150}
 done
 

@@ -7,7 +7,8 @@
  *
  * Three layers. A source is a run of bytes that can be read from anywhere
  * in it: a file, the data of a raw image's sectors, what a member of a ZIP
- * unpacks to, the volumes of a split RAR as one, or memory. A file is a part
+ * unpacks to, the frames of a CHD, the volumes of a split RAR as one, or
+ * memory. A file is a part
  * of a source - or, out of InstallShield's cabinet, a row of blocks that are
  * deflated each by itself. And the core's own files are put in front of the
  * frontend's, so that all of the core sees "disc:/base/pak0.pak".
@@ -40,6 +41,9 @@
 #ifdef HAVE_7ZIP
 #include <7z/r7z_archive.h>
 #endif
+#ifdef HAVE_CHD
+#include <formats/rchd.h>
+#endif
 
 #include "disc.h"
 
@@ -47,6 +51,7 @@ typedef struct retro_vfs_file_handle vfile_t;
 
 #define SECTOR		2048
 #define RAW_SECTOR	2352
+#define CHD_FRAME	2448	/* (one and its subchannels) */
 #define RAW_AT_ONCE	32
 #define MAX_FILES	32768
 #define MAX_SOURCES	8192
@@ -64,7 +69,7 @@ typedef struct retro_vfs_file_handle vfile_t;
 
 /* ------------------------------------------------------------- sources */
 
-typedef enum { FROM_FILE, FROM_MEMORY, FROM_SECTORS, FROM_DEFLATE, FROM_PARTS } from_t;
+typedef enum { FROM_FILE, FROM_MEMORY, FROM_SECTORS, FROM_DEFLATE, FROM_PARTS, FROM_CHD } from_t;
 
 typedef struct
 {
@@ -84,6 +89,9 @@ typedef struct
 	int parent;
 	int64_t begin, stored;		/* in the parent */
 	int sector, skip;		/* bytes of one, and what is before its data */
+	int data;			/* and of that, where it is not SECTOR */
+	bool swapped;			/* its samples have the high byte first */
+	void *chd;
 	part_t *parts;
 	int numparts;
 	bool scrambled;			/* InstallShield's cipher, by the place alone */
@@ -229,27 +237,28 @@ static int Source_Memory(uint8_t *memory, int64_t size)
 
 static int64_t Sectors_Read(const source_t *s, uint8_t *out, int64_t at, int64_t size)
 {
+	const int data = s->data ? s->data : SECTOR;
 	int64_t got = 0, n, bytes;
 	int skip, i;
 
 	while (got < size)
 	{
-		skip = (int)((at + got) % SECTOR);
-		bytes = SECTOR - skip;
+		skip = (int)((at + got) % data);
+		bytes = data - skip;
 		if (bytes > size - got)
 			bytes = size - got;
-		n = (at + got) / SECTOR;
+		n = (at + got) / data;
 		/* (what is in one of them is read as it is) */
-		if (size - got <= SECTOR && bytes == size - got)
+		if (size - got <= data && bytes == size - got)
 			return got + Source_Read(s->parent, out + got, s->begin + n * s->sector + s->skip + skip, bytes);
-		i = (int)((skip + size - got + SECTOR - 1) / SECTOR < RAW_AT_ONCE
-			? (skip + size - got + SECTOR - 1) / SECTOR : RAW_AT_ONCE);
+		i = (int)((skip + size - got + data - 1) / data < RAW_AT_ONCE
+			? (skip + size - got + data - 1) / data : RAW_AT_ONCE);
 		n = Source_Read(s->parent, raw, s->begin + n * s->sector, (int64_t)i * s->sector) / s->sector;
 		if (n <= 0)
 			break;
 		for (i = 0 ; i < n && got < size ; i++, skip = 0)
 		{
-			bytes = SECTOR - skip;
+			bytes = data - skip;
 			if (bytes > size - got)
 				bytes = size - got;
 			memcpy(out + got, raw + i * s->sector + s->skip + skip, (size_t)bytes);
@@ -258,6 +267,98 @@ static int64_t Sectors_Read(const source_t *s, uint8_t *out, int64_t at, int64_t
 	}
 	return got;
 }
+
+/* Samples with the low byte first, as all else here has them */
+static int64_t Swapped_Read(const source_t *s, uint8_t *out, int64_t at, int64_t size)
+{
+	int64_t got = 0, n, i;
+	uint8_t c;
+
+	while (got < size)
+	{
+		n = (at + got) & 1 ? 1 : (size - got) & ~(int64_t)1;
+		if (n > 1)
+		{
+			n = Sectors_Read(s, out + got, at + got, n) & ~(int64_t)1;
+			for (i = got ; i < got + n ; i += 2)
+			{
+				c = out[i];
+				out[i] = out[i + 1];
+				out[i + 1] = c;
+			}
+		}
+		else
+			n = Sectors_Read(s, out + got, (at + got) ^ 1, 1);
+		if (n <= 0)
+			break;
+		got += n;
+	}
+	return got;
+}
+
+#ifdef HAVE_CHD
+/* What it asks for of the file it is in, into where it has it; r: what it
+ * said last */
+static int Chd_Feed(const source_t *s, const rchd_request_t *ask)
+{
+	rchd_t *chd = (rchd_t *)s->chd;
+	size_t room = 0;
+	uint8_t *to;
+	int64_t n;
+
+	if (ask->source != RCHD_SOURCE_SELF || ask->offset > (uint64_t)s->stored)
+		return RCHD_ERROR_NO_PARENT;
+	to = rchd_feed_buffer(chd, &room);
+	if (!to)
+		return RCHD_ERROR_MEM;
+	n = Source_Read(s->parent, to, s->begin + (int64_t)ask->offset, ask->length < room ? ask->length : (int64_t)room);
+	return n > 0 ? rchd_feed(chd, to, (size_t)n) : RCHD_ERROR_DATA;
+}
+
+static int64_t Chd_Read(const source_t *s, uint8_t *out, int64_t at, int64_t size)
+{
+	rchd_t *chd = (rchd_t *)s->chd;
+	rchd_request_t ask;
+	int r = rchd_read_begin(chd, (uint64_t)at, out, (size_t)size);
+
+	if (r != RCHD_OK)
+		return 0;
+	while ((r = rchd_read_step(chd, &ask)) == RCHD_PENDING)
+		if (Chd_Feed(s, &ask) != RCHD_OK)
+			break;
+	return r == RCHD_OK ? size : 0;
+}
+
+/* The one that is a part of a source; -1: it is none that can be read */
+static int Chd_Open(int in, int64_t begin, int64_t size, const char *name)
+{
+	const int n = Source_New(FROM_CHD, in, begin, 0);
+	const rchd_info_t *info;
+	rchd_request_t ask;
+	rchd_t *chd;
+	int r;
+
+	if (n < 0)
+		return -1;
+	sources[n].stored = size;
+	sources[n].chd = chd = rchd_new();
+	if (!chd)
+		return -1;
+	/* (nobody asks for what is not data) */
+	rchd_set_cd_skip(chd, RCHD_CD_NO_PARITY | RCHD_CD_NO_SUBCODE);
+	while ((r = rchd_open_step(chd, &ask)) == RCHD_PENDING)
+		if ((r = Chd_Feed(&sources[n], &ask)) != RCHD_OK)
+			break;
+	info = r == RCHD_OK ? rchd_info(chd) : NULL;
+	if (!info || info->has_parent || info->logical_bytes > INT64_C(0x7fffffffffff))
+	{
+		Disc_Say(info && info->has_parent ? "a CHD that is only what is different from another" : "a damaged CHD", name);
+		return -1;
+	}
+	sources[n].size = (int64_t)info->logical_bytes;
+	return n;
+}
+#endif
 
 static bool Deflate_Begin(source_t *s, int point)
 {
@@ -404,7 +505,11 @@ static int64_t Source_Read(int n, void *out, int64_t at, int64_t size)
 			memmove(out, s->memory + at, (size_t)size);	/* (Memory_Pack's) */
 			return size;
 		case FROM_SECTORS:
-			return Sectors_Read(s, (uint8_t *)out, at, size);
+			return s->swapped ? Swapped_Read(s, (uint8_t *)out, at, size) : Sectors_Read(s, (uint8_t *)out, at, size);
+#ifdef HAVE_CHD
+		case FROM_CHD:
+			return Chd_Read(s, (uint8_t *)out, at, size);
+#endif
 		case FROM_DEFLATE:
 			return Deflate_Read(s, (uint8_t *)out, at, size);
 		case FROM_PARTS:
@@ -813,6 +918,10 @@ static void Cab_List(int header)
 	}
 	if (cdo > h.size)
 		goto done;
+	/* (that is how long what tells of the list is, and not the list) */
+	if (size && h.size - cdo >= 24 && Source_All(h.source, start, h.begin + cdo + 12, 12)
+		&& size < (uint64_t)Le32(start) + Le32(start + 8))
+		size = Le32(start) + Le32(start + 8) < size ? 0 : Le32(start) + Le32(start + 8);
 	if (!size || size > h.size - cdo)
 		size = (uint32_t)(h.size - cdo);
 	if (size < 64 || size > CAB_LIST_MOST || !(cd = (uint8_t *)malloc((size_t)size + 1))
@@ -931,8 +1040,9 @@ static void Iso_Directory(int source, const char *path, uint32_t sector, uint32_
 }
 
 /* The data of a track, whose sectors say themselves what they are like;
+ * frame: how far it is from one to the next, where that is more, or 0.
  * -1: that is no file system. */
-static int Iso_Source(int image, int64_t begin, int sector)
+static int Iso_Source(int image, int64_t begin, int sector, int frame)
 {
 	static const uint8_t sync[12] = { 0, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 0 };
 	uint8_t head[16];
@@ -949,6 +1059,8 @@ static int Iso_Source(int image, int64_t begin, int sector)
 		skip = 8;
 	else
 		sector = SECTOR;
+	if (frame)
+		sector = frame;
 	n = Source_New(FROM_SECTORS, image, begin, (sources[image].size - begin) / sector * SECTOR);
 	if (n < 0)
 		return -1;
@@ -959,9 +1071,9 @@ static int Iso_Source(int image, int64_t begin, int sector)
 	return n;
 }
 
-static bool Iso_List(int image, int64_t begin, int sector)
+static bool Iso_List(int image, int64_t begin, int sector, int frame)
 {
-	const int n = Iso_Source(image, begin, sector);
+	const int n = Iso_Source(image, begin, sector, frame);
 	uint8_t root[34];
 
 	if (n < 0 || !Source_All(n, root, 16 * SECTOR + 156, sizeof(root)))
@@ -1121,7 +1233,7 @@ static bool Cue_List(const char *path, char *text)
 
 	for (i = 0 ; i < count && !ok ; i++)
 		if (!tracks[i].audio && tracks[i].number)
-			ok = Iso_List(tracks[i].image, tracks[i].begin, tracks[i].sector);
+			ok = Iso_List(tracks[i].image, tracks[i].begin, tracks[i].sector, 0);
 	for (i = 0 ; i < count && ok ; i++)
 	{
 		if (!tracks[i].audio || tracks[i].number < 1 || tracks[i].number > 99)
@@ -1137,6 +1249,59 @@ static bool Cue_List(const char *path, char *text)
 	free(tracks);
 	return ok;
 }
+
+#ifdef HAVE_CHD
+/* A CHD's disc: of a CD its frames lie one after the other, each as long as
+ * the longest; of a DVD, or what was made of an .iso, its sectors do */
+static bool Chd_List(int image)
+{
+	rchd_t *chd = (rchd_t *)sources[image].chd;
+	const uint32_t count = rchd_track_count(chd);
+	const int unit = (int)rchd_info(chd)->unit_bytes;
+	const rchd_track_t *t;
+	char name[32];
+	int64_t begin, size;
+	uint32_t i;
+	dfile_t *f;
+	bool ok = false;
+	int n;
+
+	if (!count || unit == SECTOR)
+		return Iso_List(image, 0, SECTOR, 0);
+	if (unit < RAW_SECTOR || unit > CHD_FRAME)
+		return false;
+	for (i = 0 ; i < count && !ok ; i++)
+	{
+		t = rchd_track(chd, i);
+		begin = (int64_t)t->logical_offset + (t->pregap_stored ? (int64_t)t->pregap * unit : 0);
+		if (t->type != RCHD_TRACK_AUDIO && begin < sources[image].size)
+			ok = Iso_List(image, begin, (int)t->data_size, unit);
+	}
+	for (i = 0 ; i < count && ok ; i++)
+	{
+		t = rchd_track(chd, i);
+		begin = (int64_t)t->logical_offset + (t->pregap_stored ? (int64_t)t->pregap * unit : 0);
+		size = (int64_t)t->frames - (t->pregap_stored ? t->pregap : 0);
+		if (t->type != RCHD_TRACK_AUDIO || t->track < 1 || t->track > 99 || size <= 0 || begin >= sources[image].size
+			|| size > (sources[image].size - begin) / unit)
+			continue;
+		n = Source_New(FROM_SECTORS, image, begin, size * RAW_SECTOR);
+		if (n < 0)
+			break;
+		sources[n].sector = unit;
+		sources[n].data = RAW_SECTOR;
+		sources[n].swapped = true;
+		snprintf(name, sizeof(name), "music/track%02d.wav", (int)t->track);
+		f = File_Add(name, n, 0, sources[n].size);
+		if (f)
+		{
+			f->track = true;
+			f->size += WAV_HEAD;
+		}
+	}
+	return ok;
+}
+#endif
 
 /* ------------------------------------------------------- the archives */
 
@@ -2172,7 +2337,7 @@ static int RETRO_CALLCONV Disc_Closedir(struct retro_vfs_dir_handle *stream)
 
 bool Disc_IsImage(const char *path)
 {
-	static const char *ends[] = { "iso", "img", "bin", "cue", "ccd", "zip", "rar", "7z" };
+	static const char *ends[] = { "iso", "img", "bin", "cue", "ccd", "zip", "rar", "7z", "chd" };
 	const char *end = strrchr(path, '#');
 	size_t n;
 	int i;
@@ -2302,6 +2467,10 @@ static void Disc_Free(void)
 			inner.close(sources[i].file);
 		if (sources[i].inflate)
 			rinflate_free(sources[i].inflate);
+#ifdef HAVE_CHD
+		if (sources[i].chd)
+			rchd_free((rchd_t *)sources[i].chd);
+#endif
 		free(sources[i].memory);
 		free(sources[i].parts);
 		free(sources[i].points);
@@ -2451,6 +2620,12 @@ static void Archive_Disc(void)
 			ok = Cue_List(name, text);
 			free(text);
 		}
+#ifdef HAVE_CHD
+	for (i = 0 ; i < last && !ok ; i++)
+		if (Name_Ends(files[i].name, ".chd") && (n = File_Source(&files[i])) >= 0
+			&& (n = Chd_Open(n, 0, files[i].size, files[i].name)) >= 0)
+			ok = Chd_List(n);
+#endif
 	for (i = 0 ; i < last && !ok ; i++)
 		if ((Name_Ends(files[i].name, ".iso") || Name_Ends(files[i].name, ".img") || Name_Ends(files[i].name, ".bin"))
 			&& files[i].size > 64 * SECTOR && (best < 0 || files[i].size > files[best].size))
@@ -2459,7 +2634,7 @@ static void Archive_Disc(void)
 	{
 		n = File_Source(&files[best]);
 		if (n >= 0)
-			Iso_List(n, 0, SECTOR);
+			ok = Iso_List(n, 0, SECTOR, 0);
 	}
 }
 
@@ -2474,7 +2649,7 @@ static bool Disc_List(const char *path)
 	if (Name_Ends(path, ".ccd"))
 	{
 		n = Cue_Namesake(path);
-		return n >= 0 && Iso_List(n, 0, SECTOR);
+		return n >= 0 && Iso_List(n, 0, SECTOR, 0);
 	}
 #ifdef HAVE_RAR
 	if (Name_Ends(path, ".rar"))
@@ -2511,8 +2686,15 @@ static bool Disc_List(const char *path)
 		ok = Seven_List();
 	}
 #endif
+#ifdef HAVE_CHD
+	else if (!memcmp(head, "MComprHD", 8))
+	{
+		n = Chd_Open(n, 0, sources[n].size, path);
+		return n >= 0 && Chd_List(n);
+	}
+#endif
 	else
-		return Iso_List(n, 0, SECTOR);
+		return Iso_List(n, 0, SECTOR, 0);
 	if (ok && !Disc_AnyGame())
 		Archive_Disc();
 	return ok;
@@ -2562,7 +2744,7 @@ bool Disc_Mount(const char *path, const struct retro_vfs_interface_info *fronten
 	Disc_Unmount();
 	disc_log = log;
 	Disc_Inner(frontend);
-	raw = (uint8_t *)malloc(RAW_AT_ONCE * RAW_SECTOR);
+	raw = (uint8_t *)malloc(RAW_AT_ONCE * CHD_FRAME);
 	strlcpy(image, path, sizeof(image));
 	ask[0] = 0;
 	mark = strrchr(image, '#');

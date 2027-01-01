@@ -40,11 +40,12 @@ original `.cin` full-motion cinematics play back with audio.
 The games' CDs can be loaded as they are, and nothing is installed or
 unpacked to the disk:
 
-- **CD images**: `.cue` or `.ccd` with its image, or an `.iso`, `.img` or
-  `.bin`. The game may lie on the disc in the open, as Quake II's does, or be
-  in its setup program's cabinets, as Soldier of Fortune's is (InstallShield 5
-  to 16), or in a `.tar.gz`, as it is on that game's disc for Linux.
-  With a `.cue` the disc's audio tracks are the music.
+- **CD images**: `.cue` or `.ccd` with its image, a `.chd`, or an `.iso`,
+  `.img` or `.bin`. The game may lie on the disc in the open, as Quake II's
+  does, or be in its setup program's cabinets, as Soldier of Fortune's is
+  (InstallShield 5 to 16), or in a `.tar.gz`, as it is on that game's disc
+  for Linux.
+  With a `.cue` or a `.chd` the disc's audio tracks are the music.
 - **Archives**: a `.zip`, `.7z` or `.rar` of the game's directory or of such
   an image. A RAR 5 may be in volumes (`part1.rar` is loaded). What is in a
   7z or a RAR has to fit into memory, and takes a while to unpack; a disc

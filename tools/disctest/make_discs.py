@@ -3,13 +3,14 @@
 a CD is kept, and archives of the directory and of the CD.
 
     make_discs.py <directory>              made-up games, and all of the ways
-    make_discs.py <directory> <game dir> <cue|iso|cab|zip|rar|7z>
+    make_discs.py <directory> <game dir> <cue|iso|cab|chd|zip|rar|7z>
                                            a game's own directory, one way
 
 <directory>/list.txt says what is to be found in each: the image, a tab, the
 directory with the same files, a tab, the pack it is known by ("-": it is to
 be refused).
 """
+import binascii
 import gzip
 import hashlib
 import io
@@ -128,7 +129,8 @@ def cabinet(files, block=10240):
         entries += e.ljust(0x3a, b'\0')
         strings += os.path.basename(name).encode() + b'\0'
     body = struct.pack('<%dI' % count, *table) + entries + strings
-    start = struct.pack('<IIII', 0x28635349, 0x1005201, 0, 512)
+    # (as on the disc: how long what is before the list is, without that)
+    start = struct.pack('<IIIII', 0x28635349, 0x1005201, 0, 512, 256)
     about_it = bytearray(256)
     struct.pack_into('<I', about_it, 12, 256)
     struct.pack_into('<III', about_it, 20, len(body), len(body), len(dirs))
@@ -307,6 +309,123 @@ def cue(name, tracks):
     return ('FILE "%s" BINARY\r\n' % name + ''.join(
         '  TRACK %02d %s\r\n    INDEX 01 %02d:%02d:%02d\r\n' % (n + 1, kind, at // 4500, at // 75 % 60, at % 75)
         for n, (kind, at) in enumerate(tracks))).encode()
+
+
+def crc16(data):
+    return binascii.crc_hqx(data, 0xffff)
+
+
+def flac_frames(data, block=1176):
+    """Samples with the high byte first, as FLAC that is not packed"""
+    out = b''
+    for n, at in enumerate(range(0, len(data), block * 4)):
+        part = data[at:at + block * 4]
+        # (the length is in 16 bits; 44.1 kHz, two channels, 16 bits)
+        head = bytes([0xff, 0xf8, 0x79, 0x18, n]) + struct.pack('>H', len(part) // 4 - 1)
+        crc = 0
+        for c in head:
+            crc ^= c
+            for _ in range(8):
+                crc = (crc << 1 ^ (7 if crc & 128 else 0)) & 255
+        frame = head + bytes([crc])
+        for channel in (0, 2):
+            frame += b'\2' + b''.join(part[i + channel:i + channel + 2] for i in range(0, len(part), 4))
+        crc = 0
+        for c in frame:
+            crc ^= c << 8
+            for _ in range(8):
+                crc = (crc << 1 ^ (0x8005 if crc & 0x8000 else 0)) & 0xffff
+        out += frame + struct.pack('>H', crc)
+    return out
+
+
+def zstd_raw(data):
+    out = b'\x28\xb5\x2f\xfd\xa0' + struct.pack('<I', len(data))
+    for at in range(0, len(data), 65536):
+        part = data[at:at + 65536]
+        out += struct.pack('<I', (at + 65536 >= len(data)) | len(part) << 3)[:3] + part
+    return out
+
+
+def lzma_raw(data, hunk):
+    most = 2048
+    while most < hunk:
+        most *= 2
+    return lzma.compress(data, lzma.FORMAT_RAW, filters=[{'id': lzma.FILTER_LZMA1, 'lc': 3, 'lp': 0, 'pb': 2, 'dict_size': most}])
+
+
+def chd(tracks, codecs, packed=True, parent=False):
+    """MAME's, version 5. tracks: [(type, sectors, pregap, whether that is
+    there)], each sector as long as its type says - or an .iso by itself. A
+    hunk is packed by the next of the codecs (None: not at all)."""
+    cd = not isinstance(tracks, bytes)
+    unit, hunk = (2448, 2448 * 8) if cd else (2048, 4096)
+    image, metas = b'', []
+    for i, (kind, data, pregap, there) in enumerate(tracks if cd else []):
+        size = {'MODE1': 2048, 'MODE2': 2336}.get(kind, 2352)
+        n = len(data) // size
+        if kind == 'AUDIO':
+            data = b''.join(data[k + 1:k + 2] + data[k:k + 1] for k in range(0, len(data), 2))
+        image += b''.join(data[k * size:(k + 1) * size].ljust(unit, b'\0') for k in range(n))
+        image += bytes(unit * (-n % 4))
+        metas.append((b'CHT2', b'TRACK:%d TYPE:%s SUBTYPE:NONE FRAMES:%d PREGAP:%d PGTYPE:%s PGSUB:NONE POSTGAP:0\0'
+                      % (i + 1, kind.encode(), n, pregap, (b'' if there else b'V') + kind.encode())))
+    if not cd:
+        image, metas = tracks, [(b'DVD ', b'\0')]
+    size = len(image)
+    image += bytes(-size % hunk)
+    out, entries = bytearray(124), []
+    if not packed:
+        codecs = [None]
+    used = [c for c in codecs if c]
+    at = 124 + (0 if packed else len(image) // hunk * 4)
+    at += -at % hunk if not packed else 0
+    out += bytes(at - 124)
+    for i in range(0, len(image), hunk):
+        part, codec = image[i:i + hunk], codecs[i // hunk % len(codecs)]
+        if codec and codec.startswith(b'cd'):
+            frames = [part[k:k + unit] for k in range(0, hunk, unit)]
+            base, sub = [f[:2352] for f in frames], b''.join(f[2352:] for f in frames)
+            bits = 0
+            if codec != b'cdfl':        # (its sync is known, and the parity can be made)
+                for k, b in enumerate(base):
+                    if b[:12] == b'\0' + b'\xff' * 10 + b'\0' and b[15] == 1:
+                        bits |= 1 << k
+                        base[k] = bytes(12) + b[12:2076] + bytes(276)
+            base = b''.join(base)
+            if codec == b'cdfl':
+                body = flac_frames(base) + deflated(sub)
+            else:
+                body = {b'cdzl': deflated, b'cdzs': zstd_raw, b'cdlz': lambda d: lzma_raw(d, hunk)}[codec](base)
+                body = bytes([bits]) + struct.pack('>H', len(body)) + body + (zstd_raw if codec == b'cdzs' else deflated)(sub)
+        elif codec:
+            body = {b'zlib': deflated, b'zstd': zstd_raw, b'lzma': lambda d: lzma_raw(d, hunk)}[codec](part)
+        else:
+            body = part
+        entries.append((used.index(codec) if codec else 4, len(body), len(out), crc16(part)))
+        out += body
+    mapat = 124
+    if packed:
+        # the map: a tree whose codes are all of four bits, then each hunk's
+        bits = '0100' * 16 + ''.join(format(e[0], '04b') for e in entries)
+        for kind, length, _, crc in entries:
+            bits += (format(length, '017b') if kind < 4 else '') + format(crc, '016b')
+        bits += '0' * (-len(bits) % 8)
+        body = bytes(int(bits[k:k + 8], 2) for k in range(0, len(bits), 8))
+        whole = b''.join(bytes([e[0]]) + struct.pack('>I', e[1])[1:] + struct.pack('>Q', e[2])[2:] + struct.pack('>H', e[3])
+                         for e in entries)
+        mapat = len(out)
+        out += struct.pack('>I', len(body)) + struct.pack('>Q', 124)[2:] + struct.pack('>HBBBB', crc16(whole), 17, 0, 0, 0) + body
+    else:
+        for k, e in enumerate(entries):
+            struct.pack_into('>I', out, 124 + k * 4, e[2] // hunk)
+    meta = len(out)
+    for k, (tag, text) in enumerate(metas):
+        last = k == len(metas) - 1
+        out += tag + struct.pack('>I', 1 << 24 | len(text)) + struct.pack('>Q', 0 if last else len(out) + 16 + len(text)) + text
+    out[0:124] = (b'MComprHD' + struct.pack('>II', 124, 5) + b''.join((used + [bytes(4)] * 4)[:4]) + struct.pack('>QQQII', size, mapat, meta, hunk, unit)
+                  + hashlib.sha1(image).digest() * 2 + (b'x' * 20 if parent else bytes(20)))
+    return bytes(out)
 
 
 def tone(seconds, step):
@@ -501,6 +620,25 @@ def made_up(out):
             out.put(name % (n + 1), data)
         out.image(name % 1, 'sof', 'base/pak0.pak')
 
+    # A CHD: of a CD with its music, packed in each way there is; of a DVD; not
+    # packed; in an archive; and one that is nothing without another
+    silence = bytes(2352 * 150)
+    music = [('MODE1_RAW', raw(plain, 1), 0, True), ('AUDIO', one, 150, False), ('AUDIO', silence + two, 150, True)]
+    out.put('music.chd', chd(music, [b'cdlz', b'cdzl', b'cdfl', b'cdzs', None]))
+    out.image('music.chd', 'quakemusic', 'baseq2/pak0.pak')
+    out.put('flat.chd', chd(music, [], False))
+    out.image('flat.chd', 'quakemusic', 'baseq2/pak0.pak')
+    out.put('cooked.chd', chd([('MODE1', cab, 0, True)], [b'cdzl']))
+    out.image('cooked.chd', 'sof', 'base/pak0.pak')
+    out.put('mode2.chd', chd([('MODE2_RAW', raw(cab, 2), 0, True)], [b'cdlz', b'cdzs']))
+    out.image('mode2.chd', 'sof', 'base/pak0.pak')
+    out.put('dvd.chd', chd(cab, [b'zlib', b'lzma', b'zstd']))
+    out.image('dvd.chd', 'sof', 'base/pak0.pak')
+    zipped({'x/disc.chd': chd(cab, [b'zlib'])}, os.path.join(out.path, 'chd.zip'))
+    out.image('chd.zip', 'sof', 'base/pak0.pak')
+    out.put('child.chd', chd(cab, [b'zlib'], parent=True))
+    out.image('child.chd', '-', '-')
+
     # What there is no game in, or not all of
     out.put('none.iso', iso({'GAME/PAK0.PAK': b'PACK' * 9}))
     out.image('none.iso', '-', '-')
@@ -534,6 +672,8 @@ def one_way(out, game, how):
         out.put('disc.cue', cue('disc.bin', [('MODE1/2352', 0)]))
     elif how == 'iso':
         out.put('disc.iso', iso(upper))
+    elif how == 'chd':
+        out.put('disc.chd', chd([('MODE1_RAW', raw(iso(upper), 1), 0, True)], [b'cdlz', b'cdzl']))
     elif how == 'zip':
         zipped(files, os.path.join(out.path, 'disc.zip'))
     elif how == 'rar':

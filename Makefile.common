@@ -39,7 +39,8 @@ SYSTEM_COMM = \
       $(LIBRETRO_COMM_DIR)/time/rtime.c \
       $(LIBRETRO_COMM_DIR)/vfs/vfs_implementation.c
 
-# The game out of a RAR or 7z: that takes the memory to have it all in
+# The game out of a RAR or 7z: that takes the memory to have it all in. And
+# a CHD, whose reader takes what those do and FLAC and Zstandard
 ARCHIVE_COMM = \
       $(LIBRETRO_COMM_DIR)/formats/rar/rrar_archive.c \
       $(LIBRETRO_COMM_DIR)/formats/rar/rrar_ppmd7.c \
@@ -48,13 +49,18 @@ ARCHIVE_COMM = \
       $(LIBRETRO_COMM_DIR)/formats/7z/r7z_filters.c \
       $(LIBRETRO_COMM_DIR)/formats/7z/r7z_lzma.c \
       $(LIBRETRO_COMM_DIR)/formats/7z/r7z_lzma2.c \
-      $(LIBRETRO_COMM_DIR)/formats/7z/r7z_lzma_stream.c
+      $(LIBRETRO_COMM_DIR)/formats/7z/r7z_lzma_stream.c \
+      $(LIBRETRO_COMM_DIR)/formats/chd/rchd.c \
+      $(LIBRETRO_COMM_DIR)/formats/flac/rflac.c \
+      $(LIBRETRO_COMM_DIR)/encodings/encoding_huffman.c \
+      $(LIBRETRO_COMM_DIR)/encodings/encoding_rzstd.c \
+      $(LIBRETRO_COMM_DIR)/encodings/encoding_xxh64.c
 
 ifneq ($(STATIC_LINKING), 1)
 	SYSTEM += $(SYSTEM_COMM)
 ifneq ($(platform), gcw0)
 	SYSTEM += $(ARCHIVE_COMM)
-	ARCHIVE_FLAGS := -DHAVE_RAR -DHAVE_7ZIP
+	ARCHIVE_FLAGS := -DHAVE_RAR -DHAVE_7ZIP -DHAVE_CHD -DHAVE_RCHD_DEFLATE -DHAVE_RCHD_LZMA -DHAVE_RCHD_FLAC -DHAVE_RCHD_ZSTD
 endif
 else ifneq ($(filter ctr wiiu,$(platform)),)
 	# CD audio requires the decoder in these static core archives.

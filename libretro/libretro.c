@@ -2769,6 +2769,9 @@ void retro_get_system_info(struct retro_system_info *info)
 #ifdef HAVE_7ZIP
       "|7z"
 #endif
+#ifdef HAVE_CHD
+      "|chd"
+#endif
       ;
    /* (an archive is the game's directory, or its disc: disc.c) */
    info->block_extract    = true;
