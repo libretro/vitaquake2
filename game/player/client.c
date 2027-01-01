@@ -970,10 +970,13 @@ player_die(edict_t *self, edict_t *inflictor, edict_t *attacker,
 				}
 			}
 
-			gi.sound(self, CHAN_VOICE, h2_active ?
-					gi.soundindex((randk() & 1) ? "player/corvusdeth1.wav" : "player/corvusdeth2.wav") :
-					gi.soundindex(va("*death%i.wav",
-							(randk() % 4) + 1)), 1, ATTN_NORM, 0);
+			if (!sof_active) /* (the hit is heard) */
+			{
+				gi.sound(self, CHAN_VOICE, h2_active ?
+						gi.soundindex((randk() & 1) ? "player/corvusdeth1.wav" : "player/corvusdeth2.wav") :
+						gi.soundindex(va("*death%i.wav",
+								(randk() % 4) + 1)), 1, ATTN_NORM, 0);
+			}
 		}
 	}
 
@@ -2372,8 +2375,16 @@ ClientThink(edict_t *ent, usercmd_t *ucmd)
 		if (ent->groundentity && !pm.groundentity && (pm.cmd.upmove >= 10) &&
 			(pm.waterlevel == 0))
 		{
-			gi.sound(ent, CHAN_VOICE, gi.soundindex(
-							"*jump1.wav"), 1, ATTN_NORM, 0);
+			if (sof_active)
+			{
+				SF_PlayerJumps(ent);
+			}
+			else
+			{
+				gi.sound(ent, CHAN_VOICE, gi.soundindex(
+								"*jump1.wav"), 1, ATTN_NORM, 0);
+			}
+
 			PlayerNoise(ent, ent->s.origin, PNOISE_SELF);
 		}
 

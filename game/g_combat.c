@@ -696,6 +696,11 @@ T_Damage(edict_t *targ, edict_t *inflictor, edict_t *attacker,
 	/* treat cheat/powerup savings the same as armor */
 	asave += save;
 
+	if (sof_active && client && (take || asave))
+	{
+		SF_PlayerHit(targ, inflictor, take);
+	}
+
 	/* do the damage */
 	if (take)
 	{

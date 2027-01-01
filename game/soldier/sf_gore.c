@@ -403,6 +403,7 @@ SF_PrecacheGore(void)
 		SF_EffectIndex(va("gore/%s", effects[i]));
 	}
 
+	SF_EffectIndex("environ/gb_exitw");
 	gi.soundindex("impact/gore/limbfall.wav");
 	gi.soundindex("impact/gore/headexp.wav");
 

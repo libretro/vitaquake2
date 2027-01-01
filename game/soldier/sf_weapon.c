@@ -439,6 +439,12 @@ SF_Slash(edict_t *ent, const sf_weapon_t *weapon, vec3_t start, vec3_t forward)
 	}
 }
 
+static qboolean
+SF_Large(const sf_weapon_t *weapon)
+{
+	return !strcmp(weapon->dir, "sniperrifle") || !strcmp(weapon->dir, "machinegun");
+}
+
 static void
 SF_Fire(edict_t *ent, const sf_weapon_t *weapon)
 {
@@ -517,6 +523,24 @@ SF_Fire(edict_t *ent, const sf_weapon_t *weapon)
 	gi.WriteByte(MZ_SILENCED | MZ_BLASTER2);
 	gi.multicast(ent->s.origin, MULTICAST_PVS);
 	SF_Heard(ent, start, weapon->loud, NULL);
+
+	if (weapon->pellets)
+	{
+		SF_Case(ent, NOISE_CASE_SHELL, 75);
+	}
+	else if (weapon->shoots == SHOOTS_BULLET)
+	{
+		/* (a rifle's, and the large machine gun's) */
+		if (SF_Large(weapon))
+		{
+			SF_Case(ent, NOISE_CASE_LARGE, 100);
+		}
+		else
+		{
+			SF_Case(ent, NOISE_CASE, 50);
+		}
+	}
+
 	SF_Alarm(weapon->heard);
 }
 

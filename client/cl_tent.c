@@ -706,7 +706,7 @@ void CL_ParseTEnt (void)
 	int		magnitude;
 
 	type = MSG_ReadByte (&net_message);
-	if (cl.sof && type >= TE_SF_EFFECT && type <= TE_SF_CHUNKS)
+	if (cl.sof && type >= TE_SF_EFFECT && type <= TE_SF_NOISE)
 	{
 		if (type == TE_SF_EFFECT)
 			CL_ParseEffect ();
@@ -716,6 +716,10 @@ void CL_ParseTEnt (void)
 			CL_ParseHeld ();
 		else if (type == TE_SF_CHUNKS)
 			CL_ParseChunks ();
+		else if (type == TE_SF_STEP)
+			CL_ParseStep ();
+		else if (type == TE_SF_NOISE)
+			CL_ParseNoise ();
 		else
 			CL_ParseEffectOn ();
 		return;

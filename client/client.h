@@ -447,6 +447,8 @@ void CL_AddEffects (void);
 /* cl_chunks.c */
 void CL_RegisterChunks (void);
 void CL_ParseChunks (void);
+void CL_ParseStep (void);
+void CL_ParseNoise (void);
 void CL_AddChunks (void);
 void CL_GlassShards (const vec3_t at, const vec3_t normal);
 void CL_ParseEffect (void);

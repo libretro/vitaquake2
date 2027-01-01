@@ -83,6 +83,13 @@ enum { DOES_CHIP, DOES_DUST, DOES_FLESH, DOES_GLASS, DOES_SPARK, DOES_SPLASH, DO
 	DOES_BROWN, DOES_RED, DOES_BLACK, DOES_WATER, DOES_OIL, DOES_CHEMICAL, DOES_COMPUTER, DOES_PANEL,
 	DOES_STEAM, DOES };
 
+/* what else is heard of a shot (NOISE_...), and how many there are of each */
+#define NOISE_SOUNDS	24
+static const struct { const char *name; int count; } fx_noises[NOISES] = {
+	{ "flyby/flyby", 4 }, { "crack/crack", 3 }, { "rics/ric", 6 }, { "tink/gen", 2 }, { "tink/metal", 3 },
+	{ "tink/shot", 3 }, { "tink/hvy", 3 }
+};
+
 typedef struct { float lo, hi; } range_t;
 
 typedef struct
@@ -183,6 +190,10 @@ typedef struct
 	int			does[DOES], dust;	/* effects */
 	struct image_s	*holes[HOLES], *blood[3];
 	struct sfx_s	*hits[HITS];
+	/* who walks on what: four steps, and both feet at once */
+	struct sfx_s	*steps[HITS][5], *fall;
+	struct sfx_s	*noises[NOISE_SOUNDS];
+	struct image_s	*feet[2];			/* left, right */
 	double		quiet[DOES], heard;	/* until then it does not again */
 	int		nextmark;
 	double	now;
@@ -620,8 +631,9 @@ static void FX_RegisterHits (void)
 	static const char	*holes[HOLES] = { "", "bhole2", "bhole_mtl", "bhole_wd", "bhole_glass3" };
 	static const char	*hits[HITS] = { "", "surfs/stone", "surfs/metal1", "surfs/metal2", "surfs/metal3", "surfs/water",
 		"surfs/wood", "surfs/grass", "surfs/gravel", "surfs/sand", "surfs/snow", "glassbreak/gbsmall" };
+	static const char	*steps[HITS] = { NULL, "stone", "metal", NULL, NULL, "water", "wood", "grass", "gravel", "sand", "snow" };
 	char	name[MAX_QPATH];
-	int		i;
+	int		i, j, n;
 
 	for (i=0 ; i<PUFFS ; i++)
 	{
@@ -647,6 +659,28 @@ static void FX_RegisterHits (void)
 		Com_sprintf (name, sizeof(name), "impact/%s.wav", hits[i]);
 		fx->hits[i] = S_RegisterSound (name);
 	}
+	for (i=1 ; i<HITS ; i++)
+	{
+		if (!steps[i])
+			continue;
+		for (j=0 ; j<5 ; j++)
+		{
+			if (j < 4)
+				Com_sprintf (name, sizeof(name), "player/foot/%s/%s%d.wav", steps[i], steps[i], j + 1);
+			else
+				Com_sprintf (name, sizeof(name), "player/land/%s.wav", steps[i]);
+			fx->steps[i][j] = S_RegisterSound (name);
+		}
+	}
+	fx->fall = S_RegisterSound ("impact/gore/fall3.wav");
+	for (i=n=0 ; i<NOISES ; i++)
+		for (j=0 ; j<fx_noises[i].count ; j++)
+		{
+			Com_sprintf (name, sizeof(name), "weapons/fx/%s%d.wav", fx_noises[i].name, j + 1);
+			fx->noises[n++] = S_RegisterSound (name);
+		}
+	fx->feet[0] = FX_Image ("textures/sprites/footstp2", false);
+	fx->feet[1] = FX_Image ("textures/sprites/footstep", false);
 	for (i=0 ; i<DOES ; i++)
 		fx->does[i] = fx_does[i] ? FX_Find (fx_does[i]) : -1;
 	/* (what the puffs of dust are kept in) */
@@ -1846,6 +1880,91 @@ void CL_ParseImpact (void)
 		}
 		FX_Dust (e, true, power <= 2 ? 1 : 2, dir, normal, rgb);
 	}
+}
+
+/* Somebody walks, or comes down, on something: that is heard, the less the
+ * farther off, and on what is soft it is seen where he was. */
+void CL_ParseStep (void)
+{
+	static const byte	powers[] = { 0, 2, 3, 6, 9 };
+	static const float	up[3] = { 0, 0, 1 };
+	int		material = MSG_ReadByte (&net_message), how = MSG_ReadByte (&net_message), hit, i, kind = how >> 1;
+	const fxmaterial_t	*m;
+	float	yaw, loud, dist;
+	qboolean	lands = kind >= STEP_LANDS >> 1;
+	struct sfx_s	*sfx;
+	fxmark_t	*mark;
+	vec3_t	at, v, ahead, side, where;
+	fx_t	*e;
+	byte	rgb[3];
+
+	MSG_ReadPos (&net_message, at);
+	yaw = MSG_ReadAngle (&net_message);
+	if (!fx || material < 0 || material >= IMPACT_MATERIALS || how < 0 || kind >= (int)sizeof(powers))
+		return;
+	m = &fx_materials[material];
+	hit = m->hit == HIT_GLASS ? HIT_METAL : m->hit == HIT_NONE ? HIT_STONE : m->hit;
+	VectorSubtract (at, cl.refdef.vieworg, v);
+	dist = VectorLength (v);
+	loud = (kind == STEP_WALKS || lands) ? 0.7f : 1;
+	loud *= dist > 50 ? 50/dist : 1;
+	sfx = fx->steps[hit][lands ? 4 : FX_Pick (4)];
+	if (cl_footsteps->value && sfx)
+	{
+		S_StartSound (at, 0, 0, sfx, loud, ATTN_NORM, 0);
+		if (kind > STEP_LANDS >> 1 && fx->fall)
+			S_StartSound (at, 0, 0, fx->fall, loud, ATTN_NORM, 0);
+	}
+	if (m->does != DOES_DUST)
+		return;
+	rgb[0] = m->r;
+	rgb[1] = m->g;
+	rgb[2] = m->b;
+	if (powers[kind] && dist < 1000)
+	{
+		e = FX_Start (fx->dust, at, up);
+		if (e)
+		{
+			e->when[0] = -1;
+			FX_Dust (e, false, powers[kind], vec3_origin, up, rgb);
+		}
+	}
+	/* (gravel keeps nothing) */
+	if (hit == HIT_GRAVEL)
+		return;
+	VectorSet (v, 0, yaw, 0);
+	AngleVectors (v, ahead, side, NULL);
+	for (i=0 ; i < (lands ? 2 : 1) ; i++)
+	{
+		VectorMA (at, lands ? (i ? 5 : -5) : 0, side, where);
+		VectorSet (v, 0, 0, 1);
+		mark = FX_Mark (fx->feet[lands ? i : (how & STEP_LEFT) ? 0 : 1], where, v, 8, -1);
+		if (!mark)
+			return;
+		VectorCopy (ahead, mark->up);
+		VectorNegate (side, mark->right);
+		memcpy (mark->rgba, rgb, 3);
+		mark->rgba[3] = (kind == STEP_RUNS >> 1) ? 204 : 76;
+	}
+}
+
+/* a shot goes by, or bounces; or what it came in falls down */
+void CL_ParseNoise (void)
+{
+	int		what = MSG_ReadByte (&net_message), i, first = 0;
+	qboolean	falls = what >= NOISE_CASE;
+	struct sfx_s	*sfx;
+	vec3_t	at;
+
+	MSG_ReadPos (&net_message, at);
+	if (!fx || what < 0 || what >= NOISES)
+		return;
+	for (i=0 ; i<what ; i++)
+		first += fx_noises[i].count;
+	sfx = fx->noises[first + FX_Pick (fx_noises[what].count)];
+	if (sfx)
+		S_StartSound (at, 0, 0, sfx, 1, falls ? ATTN_IDLE : what == NOISE_CRACK ? ATTN_NONE : ATTN_NORM,
+			falls ? 0.4f + 0.3f*frand () : 0);
 }
 
 /* what the weapon in the hand is seen to do: its model has it, "effect NAME

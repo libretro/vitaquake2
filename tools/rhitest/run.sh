@@ -560,7 +560,7 @@ states() { # the frontend's save states (qcommon/savestate.c)
    done
    # (Heretic II's and Soldier of Fortune's: spells, scripts, people who look for
    # the player, effects)
-   for mode in h2spell h2scene h2lead sofalarm sofscene sofdekker sofeffect sofscope soflean sofkneel sofleg sofwrithe sofaside sofface; do
+   for mode in h2spell h2scene h2lead sofalarm sofscene sofdekker sofeffect sofscope soflean sofkneel sofleg sofwrithe sofaside sofface sofheels soffoe; do
       lean=; [ $mode != soflean ] || lean=RHITEST_LEAN=1
       MAKE_PAK_QUIET=1 python3 $T/make_pak.py "$WORK/fight.$mode" $mode || { fails=$((fails + 1)); continue; }
       in_mode() { env RHITEST_SAVES="$WORK/state.dir" ${dump:-} $lean "$WORK/host_state" "$CORE" "$(ls "$WORK/fight.$mode"/base/*.pak)" "$@"; }
@@ -1127,6 +1127,24 @@ linux() {
    check "core's sound: ...and not when it was not" not_heard sofleg 1:7:1
    check "core's sound: ...one is dazzled" sof_heard sofdark 120:7:4
    check "core's sound: ...and not without a flash" not_heard sofdark 1:7:1
+   # (who walks is heard on what he walks on, and leaves prints in the snow;
+   # so is somebody else. The player is hit, or only just not; and what his
+   # round was in falls down)
+   for m in sofsteps sofheels soffoe sofmiss sofcase; do python3 $T/make_pak.py "$WORK/$m" $m || fails=$((fails + 1)); done
+   steps() { # steps MODE STICK
+      rm -rf "$WORK/$1/base/save"
+      env RHITEST_STICK=$2 RHITEST_AUDIO=1500 RHITEST_TONES=230:130 RHITEST_PICTURE="$WORK/seen.rgba" "$WORK/host_soft" "$CORE" "$WORK/$1/base/pak0.pak" 400 960x544 960 544
+   }
+   no_steps() { ! steps "$@"; }
+   check "core's sound: ...the player is heard as he walks" steps sofsteps 150:30:l
+   check "core in software: ...and seen in the snow" colour "$WORK/seen.rgba" 960 544 99 48 66 4000 9000
+   check "core's sound: ...and not when he stands" no_steps sofsteps 9000:1
+   check "core in software: ...nor seen" colour "$WORK/seen.rgba" 960 544 99 48 66 0 0
+   check "core's sound: ...somebody else is heard as he walks" steps sofheels 9000:1
+   check "core's sound: ...a shot that hits the player" sof_heard soffoe 1:7:1
+   check "core's sound: ...one that goes by him" sof_heard sofmiss 1:7:1
+   check "core's sound: ...his weapon's cases fall down" sof_heard sofcase 130:13:100
+   check "core's sound: ...and not when he does not shoot" not_heard sofcase 1:7:1
    # (who is no foe says something when he is talked to; and who wore armor
    # leaves it, for the player to put on)
    for m in sofgreet sofarmor; do python3 $T/make_pak.py "$WORK/$m" $m || fails=$((fails + 1)); done

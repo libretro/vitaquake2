@@ -148,6 +148,18 @@ void SV_BroadcastCommand (char *fmt, ...)
 }
 
 
+/* is that place of a client's in a cluster of the mask? */
+static qboolean SV_Reaches (const byte *mask, int area, vec3_t from)
+{
+	int		leafnum = CM_PointLeafnum (from);
+	int		cluster = CM_LeafCluster (leafnum);
+
+	if (!CM_AreasConnected (area, CM_LeafArea (leafnum)))
+		return false;
+	/* (a client in solid is in no cluster, -1: it is not left out) */
+	return cluster < 0 || (mask[cluster>>3] & (1<<(cluster&7))) != 0;
+}
+
 /*
 =================
 SV_Multicast
@@ -167,7 +179,7 @@ void SV_Multicast (vec3_t origin, multicast_t to)
 	int			leafnum, cluster;
 	int			j;
 	qboolean	reliable;
-	int			area1, area2;
+	int			area1;
 
 	reliable = false;
 
@@ -224,15 +236,18 @@ void SV_Multicast (vec3_t origin, multicast_t to)
 		if (client->state != cs_spawned && !reliable)
 			continue;
 
-		if (mask)
+		if (mask && !SV_Reaches (mask, area1, client->edict->s.origin))
 		{
-			leafnum = CM_PointLeafnum (client->edict->s.origin);
-			cluster = CM_LeafCluster (leafnum);
-			area2 = CM_LeafArea (leafnum);
-			if (!CM_AreasConnected (area1, area2))
+			const player_state_t	*ps = &client->edict->client->ps;
+			vec3_t	eye;
+			int		i;
+
+			/* (a scene is seen from where its camera is) */
+			if (!pm_sof)
 				continue;
-			/* (a client in solid is in no cluster, -1: it is not left out) */
-			if ( mask && cluster >= 0 && (!(mask[cluster>>3] & (1<<(cluster&7)) ) ) )
+			for (i=0 ; i<3 ; i++)
+				eye[i] = ps->pmove.origin[i]*0.125f + ps->viewoffset[i];
+			if (!SV_Reaches (mask, area1, eye))
 				continue;
 		}
 

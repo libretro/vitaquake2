@@ -26,7 +26,7 @@ import struct
 import sys
 
 # (Soldier of Fortune's layout)
-SOF_MODES = ('sof', 'sofkneel', 'sofroll', 'sofhand', 'sofleg', 'sofdark', 'sofblind', 'sofdown', 'sofwrithe', 'sofaside', 'sofarmor', 'sofgreet', 'sofface', 'soffirm', 'sofhear', 'sofhush', 'soflean', 'sofscope', 'sofbare', 'sofman', 'sofpast', 'soffoe', 'sofscene', 'sofsound', 'sofeffect', 'sofequip', 'sofmission', 'sofdog', 'sofmenu', 'sofpage', 'sofhead', 'sofarm', 'sofsleeve', 'sofmask', 'sofblown', 'sofgren', 'sofbreak', 'soflamp', 'sofgun', 'sofdekker', 'sofuse', 'sofgone',
+SOF_MODES = ('sof', 'sofsteps', 'sofmiss', 'sofcase', 'sofkneel', 'sofroll', 'sofhand', 'sofleg', 'sofdark', 'sofblind', 'sofdown', 'sofwrithe', 'sofaside', 'sofheels', 'sofarmor', 'sofgreet', 'sofface', 'soffirm', 'sofhear', 'sofhush', 'soflean', 'sofscope', 'sofbare', 'sofman', 'sofpast', 'soffoe', 'sofscene', 'sofsound', 'sofeffect', 'sofequip', 'sofmission', 'sofdog', 'sofmenu', 'sofpage', 'sofhead', 'sofarm', 'sofsleeve', 'sofmask', 'sofblown', 'sofgren', 'sofbreak', 'soflamp', 'sofgun', 'sofdekker', 'sofuse', 'sofgone',
              'soforder', 'sofkill', 'sofhostage', 'sofhostages', 'sofmonitor', 'sofbang', 'sofsides', 'sofbody', 'sofshine', 'sofaim', 'sofaims', 'sofglass', 'sofhalf', 'soffog', 'sofedge', 'sofneck', 'sofgroin', 'sofsaves', 'sofcarry', 'sofalarm', 'sofself')
 
 
@@ -548,6 +548,9 @@ def box_map(mode=''):
             # translucent), and one wall's light flickers (a second style)
             kind = {(2, 1): 'sky', (1, 1): 'water', (0, 1): 'flicker'}.get((axis, side), 'wall')
             flags = {'sky': 0x4, 'water': 0x8 | 0x10}.get(kind, 0)
+            # (...and the floor is snow)
+            if mode in ('sofsteps', 'sofheels') and (axis, side) == (2, 0):
+                flags = 9 << 24
             texinfos.append(struct.pack('<8fii32si', *(svec + tvec), flags, 0, b'rhitest/wall', -1))
             # a lightmap sample every 16 units, 17 a side at most
             for cell in range(grid * grid):
@@ -743,12 +746,12 @@ def box_map(mode=''):
         entities = entities.replace(b'"origin" "-64 -100 -30"', b'"origin" "-120 -100 40"')
         entities = entities.replace(b'"classname" "misc_teleporter_dest"', b'"classname" "item_ammo_sp_pistol"')
         entities = entities.replace(b'"angle" "20"', b'"angle" "0"')
-        if mode in ('sofman', 'sofpast', 'soffoe', 'sofkneel', 'sofroll', 'sofhand', 'sofleg', 'sofdark', 'sofblind', 'sofdown', 'sofwrithe', 'sofaside', 'sofarmor', 'sofgreet', 'sofface', 'soflean', 'soffirm', 'sofhear', 'sofhush', 'sofhead', 'sofarm', 'sofsleeve', 'sofmask', 'sofneck', 'sofgroin', 'sofgren', 'sofshine'):
+        if mode in ('sofman', 'sofpast', 'soffoe', 'sofmiss', 'sofkneel', 'sofroll', 'sofhand', 'sofleg', 'sofdark', 'sofblind', 'sofdown', 'sofwrithe', 'sofaside', 'sofheels', 'sofarmor', 'sofgreet', 'sofface', 'soflean', 'soffirm', 'sofhear', 'sofhush', 'sofhead', 'sofarm', 'sofsleeve', 'sofmask', 'sofneck', 'sofgroin', 'sofgren', 'sofshine'):
             # (somebody before the player, whose death is told of: with his
             # back to him, or - soffoe - facing him, and he has seen him)
             entities = entities.replace(b'"classname" "misc_iraq_pottery"\n"origin" "40 30 -40"',
                                         b'"classname" "m_irq_msoldier2b"\n"origin" "40 0 -30"\n"killtarget" "said"\n' + (
-                                            b'"angle" "180"' if mode in ('soffoe', 'soflean', 'sofkneel', 'sofroll', 'sofhand', 'sofaside', 'sofface') else b'"angle" "180"\n"health" "5000"' if mode in ('sofleg', 'sofdark', 'sofdown') else b'"angle" "180"\n"health" "20"' if mode == 'sofwrithe' else b'"angle" "180"\n"spawnflags" "128"' if mode in ('soffirm', 'sofblind') else b'"angle" "180"\n"spawnflags" "524288"' if mode == 'sofgren' else b'"angle" "0"\n"spawnflags" "6"')
+                                            b'"angle" "180"' if mode in ('soffoe', 'sofmiss', 'soflean', 'sofkneel', 'sofroll', 'sofhand', 'sofaside', 'sofheels', 'sofface') else b'"angle" "180"\n"health" "5000"' if mode in ('sofleg', 'sofdark', 'sofdown') else b'"angle" "180"\n"health" "20"' if mode == 'sofwrithe' else b'"angle" "180"\n"spawnflags" "128"' if mode in ('soffirm', 'sofblind') else b'"angle" "180"\n"spawnflags" "524288"' if mode == 'sofgren' else b'"angle" "0"\n"spawnflags" "6"')
                                         + b'\n}\n{\n"classname" "trigger_relay"\n"origin" "0 0 0"\n"targetname" "said"\n"message" "The man is dead."')
             assert b'm_irq_msoldier2b' in entities
         if mode in ('sofhear', 'sofhush'):
@@ -1317,6 +1320,13 @@ def ghb(texture, size, bolts=(), sequences=(('BOX', ()),), place=(0.0, 0.0, 0.0)
                 walks = sequences[frame // 4][0].startswith(goes)
                 a += struct.pack('<16f', *(matrix[:13] + [bolt[1] - (frame % 4) * 5.0 * walks] + matrix[14:])) + bytes(4)
             continue
+        # (a heel is up half of the way)
+        if name.startswith('SBOLT_HEEL'):
+            a += b'\0' + struct.pack('<I', frames)
+            for frame in range(frames):
+                up = 12.0 * (sequences[frame // 4][0].startswith(goes) and frame % 4 < 2)
+                a += struct.pack('<16f', *(matrix[:14] + [bolt[2] + up] + matrix[15:])) + bytes(4)
+            continue
         a += const(struct.pack('<16f', *matrix) + bytes(4))
     a += struct.pack('<IIII', 0x05DC159D, 0, 0x05DC159E, len(parts))
     for name, _, _, _ in parts:
@@ -1516,7 +1526,7 @@ def main():
                                b'alias q3 "load quick1;w100;sv savesleft;set skill 0;map box;w100;sv savesleft"\n' if mode in SOF_MODES else b'')
                             + b'alias w10 "' + b'wait;' * 9 + b'wait"\n'
                             + b'alias w100 "' + b'w10;' * 9 + b'w10"\n'
-                            + b'alias d1 "' + start + (b';w10;w10;w10;w10;menu objectives' if mode == 'sofpage' else b';w10;w10;w10;w10;god;use .44 pistol' if mode == 'sofdown' else b';w10;w10;w10;w10;god' if mode in ('sofkneel', 'sofroll', 'sofhand', 'sofleg', 'sofdark', 'sofblind', 'sofdown', 'sofwrithe', 'sofaside', 'sofface') else b'') + b'"\n'
+                            + b'alias d1 "' + start + (b';w10;w10;w10;w10;menu objectives' if mode == 'sofpage' else b';+lookdown' if mode == 'sofsteps' else b';w10;w10;w10;w10;god;use .44 pistol' if mode == 'sofdown' else b';w10;w10;w10;w10;god' if mode in ('sofkneel', 'sofroll', 'sofhand', 'sofleg', 'sofdark', 'sofblind', 'sofdown', 'sofwrithe', 'sofaside', 'sofheels', 'sofface') else b'') + b'"\n'
                             # (the room has nothing behind its water and
                             # sky: without a clear OpenGL keeps there what
                             # the frames before left, and the others black)
@@ -1807,7 +1817,9 @@ def main():
                 files['maps/box.nvb'] = struct.pack('<ii', 40, len(spots)) + b''.join(
                     struct.pack('<ii3fi', n, 0, *spot, len(links[n])) + b''.join(struct.pack('<ifi', to, 60, 0) for to in links[n])
                     + bytes(3 * len(spots) + 28) for n, spot in enumerate(spots))
-            files[man + 'meso.ghb'] = ghb('B', 48.0, bolts, goes=('STD_W', 'STD_RBACK', 'STD_RAIMSTRAF') if mode == 'sofaside' else ('STD_W', 'STD_R_') if mode in ('soflean', 'soffirm', 'sofblind') else ('STD_W',), parts=parts, shine=(1, 0.1, 1) if mode == 'sofshine' else (0, 0, 0), sequences=(
+            if mode == 'sofheels':
+                bolts += [('SBOLT_HEEL_R', (0.0, 0.0, -24.0))]
+            files[man + 'meso.ghb'] = ghb('B', 48.0, bolts, goes=('STD_W', 'STD_RBACK', 'STD_RAIMSTRAF') if mode in ('sofaside', 'sofheels') else ('STD_W', 'STD_R_') if mode in ('soflean', 'soffirm', 'sofblind') else ('STD_W',), parts=parts, shine=(1, 0.1, 1) if mode == 'sofshine' else (0, 0, 0), sequences=(
                 ('STD_ISTAND_N_MRS_2', ()), ('STD_R_N_MRS_2', ()), ('STD_A_FWD_MS_2', ()),
                 ('STD_F_FWD_M_2', ((0.0, 'fire', ''),) + (((50.0, 'sound', '/weapons/after'),) if mode == 'sofblind' else ())),
                 ('STD_L_N_MS_2', ()), ('STD_SUNHURT_BK_MRS_2', ()), ('STD_STOKNEES_2BK_N_N', ()), ('STD_WNORMAL_N_PK_A', ()), ('STD_WFAST_N_A_N', ()), ('STD_IWAVE_N_A_A', ()))
@@ -1819,7 +1831,7 @@ def main():
                     'sofwrithe': (('STD_SLEGLT_2BK_N_N', ()), ('LB_PHOLDLEGTO_LT_N_N', ()), ('LB_PHOLDLEG_LT_N_N', ((50.0, 'sound', '/weapons/after'),)),
                                   ('LB_PHOLDLEGDIE_LT_N_N', ())),
                     'sofaside': (('STD_RBACKAIM_N_MRS_2', ()),) + tuple(('STD_RAIMSTRAF_%s_MRS_2' % side, ((50.0, 'sound', '/weapons/after'),)) for side in ('LT', 'RT')),
-                    'sofdark': (('STD_PBLINDED_TO_A_N', ()), ('STD_PBLINDED_LOOP_A_N', ((50.0, 'sound', '/weapons/after'),)), ('STD_PBLINDED_FRM_A_N', ()))}.get(mode, ()))
+                    'sofdark': (('STD_PBLINDED_TO_A_N', ()), ('STD_PBLINDED_LOOP_A_N', ((50.0, 'sound', '/weapons/after'),)), ('STD_PBLINDED_FRM_A_N', ()))}.get('sofaside' if mode == 'sofheels' else mode, ()))
                 # (what he does on his knee is heard; and that he rolls)
                 + ((('CCH_A_FWD_MS_2', ()), ('STD_XCROUCH_DWN_MRS_2', ()), ('CCH_F_FWD_M_2', ((0.0, 'fire', ''), (50.0, 'sound', '/weapons/after')))) if mode == 'sofkneel' else ())
                 + (tuple((name, ((50.0, 'sound', '/weapons/after'),)) for name in ('STD_XROLL_LT_A_A', 'STD_XROLL_RT_A_A')) if mode == 'sofroll' else ()))
@@ -1828,6 +1840,15 @@ def main():
             if mode in ('sofkneel', 'sofroll', 'sofhand', 'sofleg', 'sofdark', 'sofblind', 'sofdown', 'sofwrithe', 'sofaside'):
                 files['sound/weapons/after.wav'] = wav(22050, 0.4, 230)
             files[man + 'b.tga'] = tga(32, 32, lambda x, y: (120, 160, 90))
+            # (who walks is heard, and where he was is seen; who is hit is
+            # heard, and what only just missed him, and what a round was in)
+            for names in {'sofsteps': ('player/foot/snow/snow%d',), 'sofheels': ('player/foot/snow/snow%d',), 'soffoe': ('impact/player/hit%d',),
+                          'sofmiss': ('weapons/fx/flyby/flyby%d', 'weapons/fx/crack/crack%d'), 'sofcase': ('weapons/fx/tink/gen%d',)}.get(mode, ()):
+                for n in range(1, 5):
+                    files['sound/' + names % n + '.wav'] = wav(22050, 0.3, 230)
+            if mode == 'sofsteps':
+                for name in ('footstep', 'footstp2'):
+                    files['textures/sprites/%s.m32' % name] = m32(name, 32, 32, bytes((255, 0, 255, 255)) * 1024)
             if mode == 'sofalarm':
                 files['pics/interface2/health.m32'] = m32('health', 128, 16, bytes((250, 0, 0, 255)) * 2048)
             if mode == 'sofself':

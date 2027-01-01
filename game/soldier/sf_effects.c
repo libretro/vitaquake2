@@ -226,7 +226,12 @@ SF_Bleed(edict_t *who, vec3_t point, vec3_t dir)
 
 	VectorNegate(way, back);
 	SF_Effect(SF_EffectIndex("gore/bloodcloud_s"), point, back, NULL);
-	gi.sound(who, CHAN_BODY, gi.soundindex(va("impact/gore/impact%d.wav", 1 + randk() % 3)), 0.6f, ATTN_NORM, 0);
+
+	if (!who->client)
+	{
+		gi.sound(who, CHAN_BODY, gi.soundindex(va("impact/gore/impact%d.wav", 1 + randk() % 3)), 0.6f, ATTN_NORM, 0);
+	}
+
 	VectorMA(point, 128, way, end);
 	tr = gi.trace(point, NULL, NULL, end, who, MASK_SOLID);
 
@@ -270,6 +275,7 @@ SF_PrecacheEffects(void)
 	SF_EffectIndex("gore/bloodpool");
 	SF_EffectIndex("armorhit");
 	SF_PrecacheGore();
+	SF_PrecacheSteps();
 	SF_EffectIndex("weapons/world/rocketexplode");
 	SF_EffectIndex("weapons/world/rockettrail_p");
 	SF_EffectIndex("weapons/world/rockettrail2");

@@ -148,7 +148,7 @@ P_DamageFeedback(edict_t *player)
 	}
 
 	/* play an apropriate pain sound */
-	if ((level.time > player->pain_debounce_time) &&
+	if (!sof_active && (level.time > player->pain_debounce_time) &&
 		!(player->flags & FL_GODMODE) &&
 		(client->invincible_framenum <= level.framenum))
 	{
@@ -539,7 +539,14 @@ SV_CalcBlend(edict_t *ent)
 	}
 	else if (contents & CONTENTS_WATER)
 	{
-		SV_AddBlend(0.5, 0.3, 0.2, 0.4, ent->client->ps.blend);
+		if (sof_active)
+		{
+			SV_AddBlend(0.03, 0.08, 0.03, 0.2, ent->client->ps.blend);
+		}
+		else
+		{
+			SV_AddBlend(0.5, 0.3, 0.2, 0.4, ent->client->ps.blend);
+		}
 	}
 
 	/* add for powerups */
@@ -641,7 +648,7 @@ void
 P_FallingDamage(edict_t *ent)
 {
 	float delta;
-	int damage;
+	int damage = 0;
 	vec3_t dir;
 
 	if (!ent)
@@ -697,9 +704,14 @@ P_FallingDamage(edict_t *ent)
 		return;
 	}
 
+	if (sof_active)
+	{
+		damage = SF_PlayerLands(ent, delta);
+	}
+
 	if (delta < 15)
 	{
-		ent->s.event = EV_FOOTSTEP;
+		ent->s.event = sof_active ? 0 : EV_FOOTSTEP;
 		return;
 	}
 
@@ -711,6 +723,18 @@ P_FallingDamage(edict_t *ent)
 	}
 
 	ent->client->fall_time = level.time + FALL_TIME;
+
+	if (sof_active)
+	{
+		if ((damage > 0) && (!deathmatch->value || !((int)dmflags->value & DF_NO_FALLING)))
+		{
+			VectorSet(dir, 0, 0, 1);
+			T_Damage(ent, world, world, dir, ent->s.origin,
+					vec3_origin, damage, 0, 0, MOD_FALLING);
+		}
+
+		return;
+	}
 
 	if (delta > 30)
 	{
@@ -755,6 +779,12 @@ P_WorldEffects(void)
 	qboolean breather;
 	qboolean envirosuit;
 	int waterlevel, old_waterlevel;
+
+	if (sof_active)
+	{
+		SF_PlayerWater(current_player);
+		return;
+	}
 
 	if (current_player->movetype == MOVETYPE_NOCLIP)
 	{
@@ -1032,6 +1062,16 @@ G_SetClientEvent(edict_t *ent)
 		return;
 	}
 
+	if (sof_active)
+	{
+		if (ent->groundentity && ((int)(current_client->bobtime + bobmove) != bobcycle))
+		{
+			SF_PlayerSteps(ent, xyspeed, bobcycle);
+		}
+
+		return;
+	}
+
 	if (ent->groundentity && (xyspeed > 225))
 	{
 		if ((int)(current_client->bobtime + bobmove) != bobcycle)
@@ -1075,7 +1115,11 @@ G_SetClientSound(edict_t *ent)
 		weap = "";
 	}
 
-	if (ent->waterlevel && (ent->watertype & (CONTENTS_LAVA | CONTENTS_SLIME)))
+	if (sof_active)
+	{
+		ent->s.sound = SF_PlayerHums(ent);
+	}
+	else if (ent->waterlevel && (ent->watertype & (CONTENTS_LAVA | CONTENTS_SLIME)))
 	{
 		ent->s.sound = snd_fry;
 	}
@@ -1309,7 +1353,11 @@ ClientEndServerFrame(edict_t *ent)
 	else if (ent->groundentity)
 	{
 		/* so bobbing only cycles when on ground */
-		if (xyspeed > 210)
+		if (sof_active)
+		{
+			bobmove = (xyspeed > 210) ? 0.3f : (xyspeed > 10) ? 0.2f : 0.1f;
+		}
+		else if (xyspeed > 210)
 		{
 			bobmove = 0.25;
 		}
@@ -1325,7 +1373,7 @@ ClientEndServerFrame(edict_t *ent)
 
 	bobtime = (current_client->bobtime += bobmove);
 
-	if (current_client->ps.pmove.pm_flags & PMF_DUCKED)
+	if ((current_client->ps.pmove.pm_flags & PMF_DUCKED) && !sof_active)
 	{
 		bobtime *= 4;
 	}

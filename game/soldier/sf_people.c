@@ -118,6 +118,12 @@ static const float arm_heard[] = {
 	0, 0.03f, 0.08f, 0, 0.03f, 0, 0.04f, 0.2f, 0.04f, 0.2f, 0, 0, 0, 0, 0.02f
 };
 
+/* ...and as what each is seen to fly */
+static const char *arm_tracer[] = {
+	NULL, "weapons/world/tracer_s", "weapons/world/tracer_l", "weapons/world/tracer_s", "weapons/world/tracer",
+	"weapons/world/tracer_n", NULL, NULL, "weapons/world/tracer_l", NULL, NULL, NULL, NULL, NULL, NULL
+};
+
 /* what they do with each kind, the first there is */
 static const char *moves_stand[ARMS_KINDS] = {
 	"STD_ISTAND_N_A_N STD_IALERT_N_P_N STD_ISTAND_N_MRS_2",
@@ -487,6 +493,7 @@ enum { DIES, DIES_AT_ONCE, DIES_ROLLS_OVER, DIES_WRITHES, DIES_SHAKEN, DIES_COOK
 #define P_GREETING(ent) ((ent)->movedir[2])	/* which, from 1 */
 #define P_FACED_TILL(ent) ((ent)->moveinfo.wait)	/* how long he makes that face */
 #define P_BREATHES(ent) ((ent)->moveinfo.speed)	/* when his breath is seen again */
+#define P_FEET(ent) ((ent)->moveinfo.distance)	/* those that are up: SF_PersonSteps */
 #define P_LEG(ent) ((ent)->volume)			/* 0: on his way to a corner; else what he does there */
 #define P_SITS(ent) ((ent)->count)			/* (a dog: it does) */
 #define P_SPOKE(ent) ((ent)->fly_sound_debounce_time)
@@ -2010,7 +2017,11 @@ SF_Bullet(edict_t *self, vec3_t start, vec3_t aim, int damage, int kick,
 
 	SF_Impact(&tr, dir, damage);
 
-	if (self->client)
+	if (!self->client)
+	{
+		SF_WentBy(self, start, &tr, SF_Person(self) ? arm_tracer[SF_Person(self)->weapon] : NULL);
+	}
+	else
 	{
 		SF_ShotPast(self, start, dir);
 		SF_Heard(self, tr.endpos, 60, NULL);
@@ -2101,6 +2112,7 @@ SF_ShotPerson(edict_t *self, edict_t *who, const char *part, int damage,
 	const sf_person_t *is = SF_Person(who);
 	/* (buckshot, a slug and the like) */
 	qboolean heavy = (damage >= 100) || (kick >= 5);
+	qboolean dead = who->health <= 0;
 	vec3_t normal;
 
 	VectorNegate(dir, normal);
@@ -2184,6 +2196,12 @@ SF_ShotPerson(edict_t *self, edict_t *who, const char *part, int damage,
 	}
 
 	T_Damage(who, self, self, dir, point, normal, damage, kick, DAMAGE_BULLET, mod);
+
+	/* (it comes out of him again) */
+	if (!SF_IsBeast(is) && (dead ? SF_ComesOut(who, point) : heavy))
+	{
+		SF_Effect(SF_EffectIndex("environ/gb_exitw"), point, dir, NULL);
+	}
 
 	if (who->inuse)
 	{
@@ -2849,6 +2867,10 @@ SF_Advance(edict_t *self, float *step)
 		{
 			SF_EventSound(self, what);
 		}
+		else if (!Q_stricmp(type, "thud") || !Q_stricmp(type, "knee"))
+		{
+			SF_Thud(self);
+		}
 		else if (!Q_stricmp(type, "fire") && ((P_DOES(self) == DO_FIRE) || (P_DOES(self) == DO_GUESS)))
 		{
 			P_STUCK(self) = 1; /* (the sequence knows when) */
@@ -2862,6 +2884,11 @@ SF_Advance(edict_t *self, float *step)
 		{
 			SF_ActFire(self);
 		}
+	}
+
+	if ((self->health > 0) && !SF_IsBeast(SF_Person(self)))
+	{
+		P_FEET(self) = (float)SF_PersonSteps(self, (int)P_FEET(self), (SF_Person(self)->armor & 16) != 0);
 	}
 
 	return over;

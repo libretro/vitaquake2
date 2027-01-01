@@ -916,6 +916,16 @@ for all of a level's (`sf_flight_t`), and they need room for their blades
 (`SF_Way`). Their models are kits with a size to a piece and a picture for a
 material (`kits` in `ghoulkit.c`).
 
+How anybody is heard as he walks, and the player as he jumps, lands, swims and
+is hit, is in `sf_steps.c`, not in Quake II's events and voices: a step is
+`TE_SF_STEP`, what it was on and how hard, and the client has the sounds of each
+material, the dust and the prints (`CL_ParseStep`). Somebody else steps when a
+heel that was up is down again (`SF_PersonSteps`). `TE_SF_NOISE` is what is
+heard of a shot besides itself. Those sounds are the client's own, so that they
+take none of a level's 256, and which of them it is, is `SF_OneOf`'s: a number
+drawn for it (`randk`) would change what happens after it. In a scene, what happens near its camera is sent as
+well as what happens near the player (`SV_Multicast`).
+
 The skill (`skill`, 0 to 5) is a row of `sf_skills` in `sf_outfit.c`: how
 tough they are, how many come, how many saves a level has. 5 is what the
 player chose (`sk_toughness`, `sk_spawning`, `sk_saving`, latched, so that
