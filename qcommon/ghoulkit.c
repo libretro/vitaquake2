@@ -15,9 +15,10 @@ typedef struct
 	const char	*name;
 	const char	*pieces;	/* the first one's file, then for each of the others
 							 * where on it, its file (so many times its size)
-							 * and where on that */
+							 * and where on that (2:BOLT is on the second of those) */
 	const char	*skin;		/* a material, and the picture it has here */
-	const char	*off;		/* the first's meshes that are not there */
+	const char	*off;		/* the first's meshes that are not there (+NAME: the others') */
+	byte		turns, axis;	/* so many of the others turn, about that axis */
 } kitdef_t;
 
 static const kitdef_t	kits[] = {
@@ -25,7 +26,7 @@ static const kitdef_t	kits[] = {
 	{ "chair_office", "objects/generic/chair_office/base DUMMY02 top DUMMY01" },
 	{ "castle_chair", "objects/castle/chair/seat01 DUMMY01 leg01 DUMMY01 DUMMY02 leg01 DUMMY01 DUMMY03 leg02 DUMMY01 DUMMY04 leg02 DUMMY01 DUMMY05 back DUMMY05" },
 	{ "castle_chair_big", "objects/castle/chair_big/seat01 DUMMY01 leg01 DUMMY01 DUMMY02 leg01 DUMMY01 DUMMY03 arm01 DUMMY03 DUMMY04 arm01 DUMMY03 DUMMY05 back01 DUMMY05" },
-	{ "castle_globe", "objects/castle/globe/base DUMMY01 globe DUMMY01" },
+	{ "castle_globe", "objects/castle/globe/base DUMMY01 globe DUMMY01", NULL, NULL, 1, 1 },
 	{ "bench", "objects/generic/bench/bottom DUMMY02 top DUMMY01" },
 	{ "bookshelf", "objects/generic/bookcase/case DUMMY01 /objects/generic/bookshelf/shelf DUMMY01 DUMMY02 /objects/generic/bookshelf/shelf DUMMY04 DUMMY03 /objects/generic/bookshelf/shelf DUMMY01" },
 	{ "bunk", "objects/generic/bunk/side2 DUMMY05 side1 DUMMY05 DUMMY01 bed DUMMY02 DUMMY03 bed DUMMY02 DUMMY03 side2 DUMMY03", NULL, "SIDE02" },
@@ -37,11 +38,14 @@ static const kitdef_t	kits[] = {
 	{ "tv_wall", "objects/generic/tv_wall/tv_wall", NULL, "FACE2 FACE2B FACE2C FACE2D" },
 	{ "tv_wall_radar", "objects/generic/tv_wall/tv_wall", NULL, "FACE" },
 	{ "tv_wall_broken", "objects/generic/tv_wall/tv_wall", NULL, "FACE FACE2 FACE2B FACE2C FACE2D" },
-	{ "truck_old", "objects/bosnia/truck_old/truck DUMMY01 tire DUMMY01 DUMMY02 tire DUMMY01 DUMMY03 tire DUMMY01 DUMMY04 tire DUMMY01" },
-	{ "flatbed", "objects/iraq/flatbed/off DUMMY01 tire DUMMY05 DUMMY02 tire DUMMY05 DUMMY03 tire DUMMY05 DUMMY04 tire DUMMY05" },
-	{ "flatbed_on", "objects/iraq/flatbed/on DUMMY01 tire DUMMY05 DUMMY02 tire DUMMY05 DUMMY03 tire DUMMY05 DUMMY04 tire DUMMY05" },
-	{ "searchlight", "objects/bosnia/searchlight/base DUMMY01 arm DUMMY01" },
-	{ "searchlight_siberia", "objects/siberia/searchlight/arm DUMMY02 lamp DUMMY02" },
+	{ "truck_old", "objects/bosnia/truck_old/truck DUMMY01 tire DUMMY01 DUMMY02 tire DUMMY01 DUMMY03 tire DUMMY01 DUMMY04 tire DUMMY01", NULL, NULL, 4, 0 },
+	{ "flatbed", "objects/iraq/flatbed/off DUMMY01 tire DUMMY05 DUMMY02 tire DUMMY05 DUMMY03 tire DUMMY05 DUMMY04 tire DUMMY05", NULL, NULL, 4, 0 },
+	{ "flatbed_on", "objects/iraq/flatbed/on DUMMY01 tire DUMMY05 DUMMY02 tire DUMMY05 DUMMY03 tire DUMMY05 DUMMY04 tire DUMMY05 HEADLIGHT1 /objects/generic/beam/beam TO_HEADLIGHT HEADLIGHT2 /objects/generic/beam/beam TO_HEADLIGHT", NULL, NULL, 4, 0 },
+	{ "flatbed_bare", "objects/iraq/flatbed/off DUMMY01 tire DUMMY05 DUMMY02 tire DUMMY05 DUMMY03 tire DUMMY05 DUMMY04 tire DUMMY05", NULL, "OILTANK", 4, 0 },
+	{ "flatbed_on_bare", "objects/iraq/flatbed/on DUMMY01 tire DUMMY05 DUMMY02 tire DUMMY05 DUMMY03 tire DUMMY05 DUMMY04 tire DUMMY05 HEADLIGHT1 /objects/generic/beam/beam TO_HEADLIGHT HEADLIGHT2 /objects/generic/beam/beam TO_HEADLIGHT", NULL, "OILTANK", 4, 0 },
+	{ "searchlight", "objects/bosnia/searchlight/base DUMMY01 arm DUMMY01 1:DUMMY02 lamp DUMMY02" },
+	{ "searchlight_broken", "objects/bosnia/searchlight/base DUMMY01 arm DUMMY01 1:DUMMY02 lamp DUMMY02", NULL, "+_BEAM" },
+	{ "searchlight_siberia", "objects/siberia/searchlight/arm DUMMY02 lamp DUMMY02", NULL, NULL, 1, 1 },
 	{ "radar_dish", "objects/generic/radar/radar_base DISH_BOLT radar_dish DISH_BOLT" },
 	{ "security_camera", "objects/generic/security_camera/test/arm DUMMY01 camera DUMMY01" },
 	{ "candelabra", "objects/light/candle/base DUMMY01 candle DUMMY01 DUMMY02 candle2 DUMMY01 DUMMY03 candle3 DUMMY01" },
@@ -136,6 +140,8 @@ qboolean GhoulKit_Open (ghoulkit_t *k, const char *name)
 	if (!def)
 		return false;
 
+	k->turns = def->turns;
+	k->axis = def->axis;
 	text = def->pieces;
 	for (n=0 ; *text && *text != ' ' && n < (int)sizeof(dir) - 7 ; n++)
 		words[0][n] = *text++;
@@ -153,7 +159,7 @@ qboolean GhoulKit_Open (ghoulkit_t *k, const char *name)
 		return false;
 	if (def->skin && sscanf (def->skin, "%39s %39s", k->skins[0][0], k->skins[0][1]) == 2)
 		k->numskins = 1;
-	for (text=def->off ? def->off : "" ; *text ; text+=*text == ' ')
+	for (text=def->off && def->off[0] != '+' ? def->off : "" ; *text ; text+=*text == ' ')
 	{
 		for (n=0 ; *text && *text != ' ' ; text++)
 			if (n < (int)sizeof(words[0]) - 1)
@@ -195,7 +201,14 @@ qboolean GhoulKit_Open (ghoulkit_t *k, const char *name)
 		/* (what is of the same picture has the other too) */
 		if (k->numskins && p->g->nummats && !Q_strncasecmp (p->g->mats[0].texture, k->skins[0][0], strlen (k->skins[0][0])))
 			strcpy (p->skin, k->skins[0][1]);
-		p->host = Ghoul_FindNode (k->pieces[0].g, words[0]);
+		if (words[0][0] && words[0][1] == ':')
+			p->on = words[0][0] - '0';
+		if (p->on < 0 || p->on >= k->numpieces)
+			p->on = 0;
+		p->host = Ghoul_FindNode (k->pieces[p->on].g, words[0] + (words[0][1] == ':' ? 2 : 0));
+		for (i=0 ; i<p->g->nummeshes && i<32 ; i++)
+			if (def->off && def->off[0] == '+' && !Q_stricmp (p->g->meshes[i].name, (char *)def->off + 1))
+				p->off |= 1u << i;
 		p->own = Ghoul_FindNode (p->g, words[2]);
 		k->numpieces++;
 	}
@@ -213,7 +226,7 @@ static void kit_turn (float *v)
 qboolean GhoulKit_Place (const ghoulkit_t *k, int piece, int frame, float m[4][3])
 {
 	const ghoulpiece_t	*p = &k->pieces[piece];
-	float				h[4][3], o[4][3], at[3];
+	float				h[4][3], o[4][3], host[4][3], at[3];
 	int					i, j;
 
 	if (p->host < 0 || p->own < 0)
@@ -226,7 +239,14 @@ qboolean GhoulKit_Place (const ghoulkit_t *k, int piece, int frame, float m[4][3
 	}
 	else
 	{
-		Ghoul_NodeMatrix (k->pieces[0].g, &k->pieces[0].g->nodes[p->host], frame, h);
+		Ghoul_NodeMatrix (k->pieces[p->on].g, &k->pieces[p->on].g->nodes[p->host], p->on ? frame % k->pieces[p->on].g->numframes : frame, h);
+		if (p->on && GhoulKit_Place (k, p->on, frame, host))
+			for (i=0 ; i<4 ; i++)
+			{
+				VectorCopy (h[i], at);
+				for (j=0 ; j<3 ; j++)
+					h[i][j] = at[0]*host[0][j] + at[1]*host[1][j] + at[2]*host[2][j] + (i == 3 ? host[3][j] : 0);
+			}
 		Ghoul_NodeMatrix (p->g, &p->g->nodes[p->own], 0, o);
 		/* (into its own node's space, which is the host's there) */
 		for (i=0 ; i<3 ; i++)
@@ -246,6 +266,32 @@ qboolean GhoulKit_Place (const ghoulkit_t *k, int piece, int frame, float m[4][3
 		m[3][2] += PERSON_FEET - h[3][2];
 	}
 	return true;
+}
+
+/* a piece where it is, turned so far: to the right, looking along the axis */
+void GhoulKit_Turn (const ghoulkit_t *k, int piece, float turn, float m[4][3])
+{
+	const ghoulpiece_t	*p = &k->pieces[piece];
+	float				h[4][3], axis[3], across[3], v[3], c, s, d;
+	int					i, j;
+
+	if (piece < 1 || piece > k->turns || p->host < 0 || !turn)
+		return;
+	Ghoul_NodeMatrix (k->pieces[0].g, &k->pieces[0].g->nodes[p->host], 0, h);
+	VectorCopy (h[k->axis], axis);
+	VectorNormalize (axis);
+	c = (float)cos (turn*(2*M_PI/GHOUL_TURN));
+	s = (float)sin (turn*(2*M_PI/GHOUL_TURN));
+	for (i=0 ; i<4 ; i++)
+	{
+		VectorCopy (m[i], v);
+		if (i == 3)
+			VectorSubtract (v, h[3], v);
+		d = DotProduct (v, axis)*(1 - c);
+		CrossProduct (axis, v, across);
+		for (j=0 ; j<3 ; j++)
+			m[i][j] = v[j]*c + across[j]*s + axis[j]*d + (i == 3 ? h[3][j] : 0);
+	}
 }
 
 /* the room a piece takes in the model's space, added to a box */

@@ -14,7 +14,7 @@
 
 #define CHUNKS			64
 
-enum { OF_BRICK, OF_GLASS, OF_METAL = 4, OF_ROCK = 7, OF_WALL = 11, OF_WOOD = 15, CHUNK_MODELS = 18 };
+enum { OF_BRICK, OF_GLASS, OF_METAL = 4, OF_ROCK = 7, OF_WALL = 11, OF_WOOD = 15, OF_PAPER = 18, OF_CAN, CHUNK_MODELS };
 enum { BREAKS_STONE, BREAKS_WOOD, BREAKS_METAL, BREAKS_GLASS1, BREAKS_GLASS2, BREAKS_GLASS3, BREAKS_FLESH, BREAKS };
 
 #define KIND_GLASS		7
@@ -27,7 +27,8 @@ static const struct { const char *name; int parts; } models[CHUNK_MODELS] = {
 	{ "metal/metal_sm", 4 }, { "metal/metal_med", 4 }, { "metal/metal_lg", 4 },
 	{ "rock/rock_sm", 4 }, { "rock/rock_med", 4 }, { "rock/rock_lg", 4 }, { "rock/rock_tiny", 4 },
 	{ "wall/wall_sm", 4 }, { "wall/wall_med", 4 }, { "wall/wall_lrg", 4 }, { "wall/wall_tiny", 4 },
-	{ "wood/wood_sm", 3 }, { "wood/wood_med", 3 }, { "wood/wood_large", 3 }
+	{ "wood/wood_sm", 3 }, { "wood/wood_med", 3 }, { "wood/wood_large", 3 },
+	{ "/paper_blowing/paper", 1 }, { "/soda_can/can", 1 }
 };
 
 static const char	*noises[BREAKS] = { "impact/break/stone.wav", "impact/break/wood.wav", "impact/break/metal.wav",
@@ -74,7 +75,7 @@ void CL_RegisterChunks (void)
 		return;
 	for (i=0 ; i<CHUNK_MODELS ; i++)
 	{
-		Com_sprintf (path, sizeof(path), "ghoul/objects/generic/chunks_%s.ghb", models[i].name);
+		Com_sprintf (path, sizeof(path), "ghoul/objects/generic/%s%s.ghb", models[i].name[0] == '/' ? "" : "chunks_", models[i].name + (models[i].name[0] == '/'));
 		if (FS_LoadFile (path, NULL) > 0)
 			registered[i] = re.RegisterModel (path);
 	}
@@ -95,20 +96,26 @@ static float between (float low, float high)
 static chunk_t *NewChunk (int kind, int size, const vec3_t at)
 {
 	chunk_t	*c = &chunks[next_chunk];
+	qboolean	trash = kind == CHUNKS_PAPERS || kind == CHUNKS_CANS;
 	int		n, i;
 
-	if (kind < 0 || kind >= KINDS)
+	if (kind < 0 || (kind >= KINDS && !trash))
 		return NULL;
-	/* (of rock and walls there are tiny ones, after the large) */
-	n = kinds[kind][0] == OF_ROCK || kinds[kind][0] == OF_WALL ? 4 : 3;
-	size = size < 1 ? 1 : size > n ? n : size;
-	n = kinds[kind][0] == OF_BRICK ? OF_BRICK : kinds[kind][0] + size - 1;
+	if (trash)
+		n = kind == CHUNKS_CANS ? OF_CAN : OF_PAPER;
+	else
+	{
+		/* (of rock and walls there are tiny ones, after the large) */
+		n = kinds[kind][0] == OF_ROCK || kinds[kind][0] == OF_WALL ? 4 : 3;
+		size = size < 1 ? 1 : size > n ? n : size;
+		n = kinds[kind][0] == OF_BRICK ? OF_BRICK : kinds[kind][0] + size - 1;
+	}
 	if (!registered[n])
 		return NULL;
 	next_chunk = (next_chunk + 1) % CHUNKS;
 	memset (c, 0, sizeof(*c));
 	c->model = registered[n];
-	c->skin = kinds[kind][1] | (1 + (int)(frand ()*0.999f*models[n].parts)) << 8;
+	c->skin = (trash ? 0 : kinds[kind][1]) | (1 + (int)(frand ()*0.999f*models[n].parts)) << 8;
 	VectorCopy (at, c->origin);
 	c->gravity = 800;
 	for (i=0 ; i<3 ; i++)
@@ -163,7 +170,22 @@ void CL_ParseChunks (void)
 		c = NewChunk (kind, size, from);
 		if (!c)
 			break;
-		if (flesh || glass)
+		if (kind == CHUNKS_PAPERS)
+		{
+			c->velocity[0] = crand ()*50;
+			c->velocity[1] = crand ()*50;
+			c->velocity[2] = between (180, 240);
+			VectorClear (c->spin);
+		}
+		else if (kind == CHUNKS_CANS)
+		{
+			c->gravity = 300;
+			for (k=0 ; k<3 ; k++)
+				c->velocity[k] = crand ()*32 + (dir[k] + crand ()*0.1f)*between (32, 160);
+			VectorClear (c->angles);
+			VectorSet (c->spin, 0, crand ()*900, 0);
+		}
+		else if (flesh || glass)
 		{
 			c->gravity = 400;
 			if (glass && DotProduct (dir, dir) > 0)
@@ -181,6 +203,8 @@ void CL_ParseChunks (void)
 				c->velocity[k] = crand ()*220 + (k == 2 ? 60 : 0);
 	}
 
+	if (kind == CHUNKS_PAPERS || kind == CHUNKS_CANS)
+		return;
 	noise = flesh ? BREAKS_FLESH : glass || surface == 37 || surface == 38 ? BREAKS_GLASS1 + (size > 3 || size < 1 ? 0 : size - 1) :
 		(kind >= 17 && kind <= 20) || (surface >= 14 && surface <= 16) ? BREAKS_WOOD :
 		kind == 0 || (kind >= 8 && kind <= 11) || (surface >= 28 && surface <= 32) || surface == 42 ? BREAKS_METAL : BREAKS_STONE;
@@ -197,6 +221,14 @@ static qboolean MoveChunk (chunk_t *c, float dt)
 	int		i;
 
 	c->velocity[2] -= c->gravity*dt;
+	/* (a sheet of paper sails down, to and fro) */
+	if (c->model == registered[OF_PAPER] && c->velocity[2] < -30)
+	{
+		c->velocity[2] = -30;
+		c->velocity[0] *= 1 - dt;
+		c->velocity[1] *= 1 - dt;
+		c->angles[PITCH] = 70*(float)sin (c->origin[2]*0.15f);
+	}
 	VectorMA (c->origin, dt, c->velocity, to);
 	tr = CM_BoxTrace (c->origin, to, none, none, 0, MASK_SOLID);
 	if (tr.allsolid || tr.startsolid)

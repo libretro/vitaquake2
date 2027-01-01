@@ -26,7 +26,7 @@ import struct
 import sys
 
 # (Soldier of Fortune's layout)
-SOF_MODES = ('sof', 'sofshelf', 'sofpasses', 'sofrail', 'sofchair', 'softurned', 'sofshove', 'soflit', 'sofwatch', 'sofscreen', 'sofsteps', 'sofmiss', 'sofcase', 'sofkneel', 'sofroll', 'sofhand', 'sofleg', 'sofdark', 'sofblind', 'sofdown', 'sofwrithe', 'sofaside', 'sofheels', 'sofarmor', 'sofgreet', 'sofface', 'soffirm', 'sofhear', 'sofhush', 'soflean', 'sofscope', 'sofbare', 'sofman', 'sofpast', 'soffoe', 'sofscene', 'sofsound', 'sofeffect', 'sofequip', 'sofmission', 'sofdog', 'sofmenu', 'sofpage', 'sofhead', 'sofarm', 'sofsleeve', 'sofmask', 'sofblown', 'sofgren', 'sofbreak', 'soflamp', 'sofgun', 'sofdekker', 'sofuse', 'sofgone',
+SOF_MODES = ('sof', 'softruck', 'sofstand', 'sofshelf', 'sofpasses', 'sofrail', 'sofchair', 'softurned', 'sofshove', 'soflit', 'sofwatch', 'sofscreen', 'sofsteps', 'sofmiss', 'sofcase', 'sofkneel', 'sofroll', 'sofhand', 'sofleg', 'sofdark', 'sofblind', 'sofdown', 'sofwrithe', 'sofaside', 'sofheels', 'sofarmor', 'sofgreet', 'sofface', 'soffirm', 'sofhear', 'sofhush', 'soflean', 'sofscope', 'sofbare', 'sofman', 'sofpast', 'soffoe', 'sofscene', 'sofsound', 'sofeffect', 'sofequip', 'sofmission', 'sofdog', 'sofmenu', 'sofpage', 'sofhead', 'sofarm', 'sofsleeve', 'sofmask', 'sofblown', 'sofgren', 'sofbreak', 'soflamp', 'sofgun', 'sofdekker', 'sofuse', 'sofgone',
              'soforder', 'sofkill', 'sofhostage', 'sofhostages', 'sofmonitor', 'sofbang', 'sofsides', 'sofbody', 'sofshine', 'sofaim', 'sofaims', 'sofglass', 'sofhalf', 'soffog', 'sofedge', 'sofneck', 'sofgroin', 'sofsaves', 'sofcarry', 'sofalarm', 'sofself')
 
 
@@ -388,6 +388,9 @@ SOF_THINGS = {
     'sofrail': (b'{\n"classname" "misc_generic_train"\n"origin" "-600 0 1"\n"angle" "270"\n"spawnflags" "1"\n"targetname" "train"\n}\n'
                 b'{\n"classname" "trigger_always"\n"origin" "0 0 0"\n"target" "train"\n"delay" "1"\n}\n', 'generic/train_generic/train', 'ambient/locs/subway/train/impact'),
     'sofshelf': (b'{\n"classname" "misc_generic_bookshelf"\n"origin" "0 0 -24"\n"angle" "270"\n"spawnflags" "2"\n}\n', 'generic/bookcase/case', None),
+    'softruck': (b'{\n"classname" "misc_iraq_flatbed"\n"origin" "90 0 -10"\n"angle" "180"\n"spawnflags" "4"\n"speed" "40"\n"distance" "60"\n"targetname" "truck"\n}\n'
+                 b'{\n"classname" "trigger_always"\n"origin" "0 0 0"\n"target" "truck"\n"delay" "1"\n}\n', 'iraq/flatbed/off', None),
+    'sofstand': (b'{\n"classname" "misc_iraq_fruit_stand"\n"health" "10"\n"origin" "0 0 -4"\n"angle" "180"\n}\n', 'iraq/fruit_stand/fruit_stand', None),
     'sofchair': (b'{\n"classname" "misc_generic_chair_legs"\n"origin" "0 -7 -1"\n"angle" "180"\n"spawnflags" "2"\n}\n', 'generic/chair_legs/legs', None),
 }
 
@@ -1877,6 +1880,16 @@ def main():
                     files['ghoul/objects/generic/chair_legs/chair.ghb'] = ghb('SEAT', 8.0, [
                         ('DUMMY01', (8.0, -7.0, 4.0)), ('DUMMY02', (8.0, 7.0, 4.0)), ('DUMMY03', (-8.0, 7.0, 4.0)), ('DUMMY04', (-8.0, -7.0, 4.0))], place=(0.0, 0.0, 14.0))
                     files['ghoul/objects/generic/chair_legs/seat.tga'] = tga(32, 32, lambda x, y: (220, 200, 0))
+                if mode == 'softruck':
+                    # (a wheel that is not round where it turns)
+                    files['ghoul/objects/iraq/flatbed/off.ghb'] = ghb('BOX', 24.0, [
+                        ('DUMMY0%d' % (i + 1), (30.0 if i < 2 else -30.0, 30.0 if i % 2 else -30.0, 0.0)) for i in range(4)])
+                    files['ghoul/objects/iraq/flatbed/tire.ghb'] = ghb('TIRE', 16.0, [('DUMMY05', (0.0, 0.0, 0.0))], place=(0.0, 0.0, 12.0))
+                    files['ghoul/objects/iraq/flatbed/tire.tga'] = tga(32, 32, lambda x, y: (40, 200, 240))
+                if mode == 'sofstand':
+                    for fruit, size, color in (('melon', 8.0, (40, 200, 240)), ('orange', 4.0, (240, 120, 0))):
+                        files['ghoul/objects/iraq/fruit_%s/%s.ghb' % (fruit, fruit)] = ghb('FRUIT', size)
+                        files['ghoul/objects/iraq/fruit_%s/fruit.tga' % fruit] = tga(32, 32, lambda x, y, color=color: color)
                 if mode == 'sofshelf':
                     # (the case's box is before its shelves, and nothing of it is)
                     files['ghoul/objects/generic/bookcase/case.ghb'] = ghb('BOX', 24.0, [

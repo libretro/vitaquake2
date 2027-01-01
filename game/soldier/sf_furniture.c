@@ -46,6 +46,13 @@ SF_HitAt(const vec3_t at, const vec3_t way)
 	VectorCopy(way, sf_hit_way);
 }
 
+void
+SF_LastHit(vec3_t at, vec3_t way)
+{
+	VectorCopy(sf_hit_at, at);
+	VectorCopy(sf_hit_way, way);
+}
+
 static const sf_furniture_t *
 SF_Furniture(const edict_t *ent)
 {

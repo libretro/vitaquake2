@@ -40,6 +40,11 @@
 enum { STEP_LEFT = 1, STEP_WALKS = 0, STEP_RUNS = 2, STEP_LANDS = 4, STEP_FALLS = 6, STEP_FALLS_FAR = 8 };
 enum { NOISE_FLYBY, NOISE_CRACK, NOISE_RICOCHET, NOISE_CASE, NOISE_CASE_METAL, NOISE_CASE_SHELL, NOISE_CASE_LARGE, NOISES };
 
+/* (two of what there are chunks of: sheets of paper, which sail down, and
+ * cans) */
+#define CHUNKS_PAPERS		40
+#define CHUNKS_CANS			41
+
 #define IMPACT_MATERIALS	43
 #define IMPACT_WATER		10
 #define IMPACT_BLOOD		255

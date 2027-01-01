@@ -934,7 +934,10 @@ lamp is another model when it is off, or the same without some of its parts:
 `kits` in `ghoulkit.c`, whose last column is what is not there. Furniture loses
 its pieces one at a time (`sf_furniture.c`): they are its kit's, in that order,
 and a bit of the thing's picture number each, from bit 16, says which are gone.
-The trains are in `sf_train.c`.
+The trains are in `sf_train.c`. The trucks are in `sf_truck.c`: a kit
+whose `turns` is set has its frame number say how far its pieces have turned (a
+wheel, a globe, a lamp), not which frame it is in. A piece may hang on another
+piece (`1:BOLT`), and has that one's frames then.
 
 The skill (`skill`, 0 to 5) is a row of `sf_skills` in `sf_outfit.c`: how
 tough they are, how many come, how many saves a level has. 5 is what the

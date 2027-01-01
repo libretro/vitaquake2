@@ -242,7 +242,7 @@ static const sf_prop_t sf_props[] = {
 	{ "misc_generic_wet_floor_sign", "ghoul/objects/generic/wet_floor_sign/sign.ghb" },
 	{ "misc_iraq_basket", "ghoul/objects/iraq/basket/basket.ghb" },
 	{ "misc_iraq_cart_camel", "ghoul/objects/iraq/cart_camel/cart.ghb" },
-	{ "misc_iraq_flatbed", "ghoul/:flatbed_on" },
+	{ "misc_iraq_flatbed", "ghoul/:flatbed" },
 	{ "misc_iraq_fruit_melon", "ghoul/objects/iraq/fruit_melon/melon.ghb" },
 	{ "misc_iraq_fruit_orange", "ghoul/objects/iraq/fruit_orange/orange.ghb" },
 	{ "misc_iraq_fruit_stand", "ghoul/objects/iraq/fruit_stand/fruit_stand.ghb" },
@@ -324,10 +324,39 @@ SF_PropThink(edict_t *self)
 	self->nextthink = level.time + FRAMETIME;
 }
 
+/* (enemy: the door or lift that turns it, one way as it goes up and the
+ * other as it goes down) */
+void
+SF_ValveTurns(edict_t *self)
+{
+	int state = self->enemy->inuse ? self->enemy->moveinfo.state : 0;
+
+	if ((state != 2) && (state != 3))
+	{
+		self->nextthink = 0;
+		return;
+	}
+
+	self->s.angles[PITCH] = (float)fmod(self->s.angles[PITCH] + ((state == 2) ? 4 : -4), 360);
+	self->nextthink = level.time + FRAMETIME;
+}
+
 /* a wheel: once round */
 void
 SF_ValveUse(edict_t *self, edict_t *other, edict_t *activator)
 {
+	if (self->spawnflags & 128)
+	{
+		if (other && (other->solid == SOLID_BSP))
+		{
+			self->enemy = other;
+			self->think = SF_ValveTurns;
+			self->nextthink = level.time + FRAMETIME;
+		}
+
+		return;
+	}
+
 	if (self->nextthink || (self->think != SF_PropThink))
 	{
 		return;

@@ -560,7 +560,7 @@ states() { # the frontend's save states (qcommon/savestate.c)
    done
    # (Heretic II's and Soldier of Fortune's: spells, scripts, people who look for
    # the player, effects)
-   for mode in h2spell h2scene h2lead sofalarm sofscene sofdekker sofeffect sofscope soflean sofkneel sofleg sofwrithe sofaside sofface sofheels soffoe sofshove soflit sofpasses sofchair; do
+   for mode in h2spell h2scene h2lead sofalarm sofscene sofdekker sofeffect sofscope soflean sofkneel sofleg sofwrithe sofaside sofface sofheels soffoe sofshove soflit sofpasses sofchair softruck sofstand; do
       lean=; [ $mode != soflean ] || lean=RHITEST_LEAN=1
       MAKE_PAK_QUIET=1 python3 $T/make_pak.py "$WORK/fight.$mode" $mode || { fails=$((fails + 1)); continue; }
       in_mode() { env RHITEST_SAVES="$WORK/state.dir" ${dump:-} $lean "$WORK/host_state" "$CORE" "$(ls "$WORK/fight.$mode"/base/*.pak)" "$@"; }
@@ -1183,6 +1183,19 @@ linux() {
    }
    check "core in software: ...a bookcase has its shelves" shelf 1:7:1 27000 28500
    check "core in software: ...and one is shot out" shelf 130:13:4 30000 31500
+   # (a truck drives up, its wheels turning - each is a box above where it
+   # turns, and hangs lower then - and what lay on a stand is thrown about)
+   for m in softruck sofstand; do python3 $T/make_pak.py "$WORK/$m" $m || fails=$((fails + 1)); done
+   prop() { # prop MODE PAD R G B AT_LEAST AT_MOST [X Y W H]
+      game=$1; pad=$2; shift 2
+      rm -rf "$WORK/$game/base/save"
+      env RHITEST_PAD=$pad RHITEST_PICTURE="$WORK/seen.rgba" "$WORK/host_soft" "$CORE" "$WORK/$game/base/pak0.pak" 300 960x544 960 544 > "$WORK/log.txt" 2>&1 &&
+         colour "$WORK/seen.rgba" 960 544 "$@"
+   }
+   check "core in software: ...a truck drives to where it stops" prop softruck 1:7:1 173 0 239 13500 15500
+   check "core in software: ...on wheels that turn" colour "$WORK/seen.rgba" 960 544 41 162 255 200 9000 0 370 960 30
+   check "core in software: ...there is fruit on a stand" prop sofstand 1:7:1 41 166 255 17500 20500
+   check "core in software: ...which is all about when that breaks" prop sofstand 130:13:4 41 166 255 1000 9000
    # (who is no foe says something when he is talked to; and who wore armor
    # leaves it, for the player to put on)
    for m in sofgreet sofarmor; do python3 $T/make_pak.py "$WORK/$m" $m || fails=$((fails + 1)); done

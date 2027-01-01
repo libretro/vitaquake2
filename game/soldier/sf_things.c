@@ -21,7 +21,9 @@ qboolean SF_ModelSize(const char *name, float *mins, float *maxs, int *frames, f
 enum { THING_NONE, THING_LIGHT, THING_PHONE, THING_BARREL, THING_CONE, THING_SIGN, THING_TRAY, THING_BASKET, THING_SOFA,
 	THING_MONITOR, THING_TV_WALL, THING_TV_CEILING, THING_REGISTER, THING_GUMBALL, THING_CAMERA, THING_SINK, THING_TOILET,
 	THING_URINAL, THING_HYDRANT, THING_EXTINGUISHER, THING_BANNER, THING_BOOTH, THING_LID, THING_CAR, THING_FAN, THING_FIRE,
-	THING_WIRE, THING_LAMP, THING_SWINGS, THING_PARTS, THING_SEAT, THING_TRAIN };
+	THING_WIRE, THING_LAMP, THING_SWINGS, THING_PARTS, THING_SEAT, THING_TRAIN,
+	THING_TRUCK, THING_STAND, THING_FRUIT, THING_MEAT, THING_GONG, THING_GLOBE, THING_SEARCHES, THING_AIMED, THING_SAW,
+	THING_HEAD, THING_GORE, THING_BAG, THING_TRASH };
 
 /* (count: its model's frames, speed: how many go by in a frame of the
  * game's, wait: the one it is in) */
@@ -36,7 +38,7 @@ enum { THING_NONE, THING_LIGHT, THING_PHONE, THING_BARREL, THING_CONE, THING_SIG
 #define T_RESTS(ent) ((ent)->moveinfo.state) /* frames it has not moved */
 
 enum { DOES_MOVE = 1, DOES_LOOP = 2, DOES_ONCE = 4, DOES_WAIT = 8, DOES_LOOK = 16, DOES_LEAK = 32, DOES_SPIN = 64, IS_BROKEN = 128,
-	IS_PUSHED = 256, DOES_TURN = 512 };
+	IS_PUSHED = 256, DOES_TURN = 512, DOES_AIM = 1024, DOES_BLEED = 2048, DOES_ROUND = 4096 };
 
 typedef struct
 {
@@ -47,7 +49,9 @@ typedef struct
 
 static const sf_thing_t sf_things[] = {
 	{ "misc_bosnia_searchbeam", THING_NONE, true },
-	{ "misc_bosnia_truck_old", THING_NONE, true },
+	{ "misc_bosnia_searchlight", THING_SEARCHES, true },
+	{ "misc_bosnia_truck_old", THING_TRUCK, true },
+	{ "misc_castle_globe", THING_GLOBE, false },
 	{ "misc_castle_hedge", THING_NONE, true },
 	{ "misc_castle_tree", THING_NONE, true },
 	{ "misc_generic_banner", THING_BANNER, true },
@@ -70,6 +74,7 @@ static const sf_thing_t sf_things[] = {
 	{ "misc_generic_fire_hydrant", THING_HYDRANT, true },
 	{ "misc_generic_fish", THING_NONE, true },
 	{ "misc_generic_flag_pole", THING_NONE, true },
+	{ "misc_generic_garbage_bag", THING_BAG, false },
 	{ "misc_generic_heap", THING_NONE, true },
 	{ "misc_generic_light_beam", THING_NONE, true },
 	{ "misc_generic_light_flare", THING_NONE, true },
@@ -87,6 +92,7 @@ static const sf_thing_t sf_things[] = {
 	{ "misc_generic_toilet", THING_TOILET, true },
 	{ "misc_generic_train", THING_TRAIN, true },
 	{ "misc_generic_trash_ashtray", THING_TRAY, false },
+	{ "misc_generic_trashcan_barrel", THING_TRASH, false },
 	{ "misc_generic_truckcab", THING_NONE, true },
 	{ "misc_generic_tv_ceiling", THING_TV_CEILING, true },
 	{ "misc_generic_tv_wall", THING_TV_WALL, true },
@@ -95,7 +101,10 @@ static const sf_thing_t sf_things[] = {
 	{ "misc_generic_web_moss_animated", THING_NONE, true },
 	{ "misc_generic_wet_floor_sign", THING_SIGN, false },
 	{ "misc_generic_wpn_c4", THING_NONE, true },
-	{ "misc_iraq_flatbed", THING_NONE, true },
+	{ "misc_iraq_flatbed", THING_TRUCK, true },
+	{ "misc_iraq_fruit_melon", THING_FRUIT, false },
+	{ "misc_iraq_fruit_orange", THING_FRUIT, false },
+	{ "misc_iraq_fruit_stand", THING_STAND, false },
 	{ "misc_iraq_stealth", THING_NONE, true },
 	{ "misc_iraq_tree_palm", THING_NONE, true },
 	{ "misc_iraq_valve", THING_NONE, true },
@@ -103,15 +112,19 @@ static const sf_thing_t sf_things[] = {
 	{ "misc_newyork_gumball", THING_GUMBALL, false },
 	{ "misc_newyork_trashcan", THING_LID, false },
 	{ "misc_siberia_flag", THING_NONE, true },
-	{ "misc_siberia_searchlight", THING_NONE, true },
+	{ "misc_siberia_searchlight", THING_AIMED, true },
 	{ "misc_siberia_snowcat", THING_NONE, true },
+	{ "misc_tokyo_gong", THING_GONG, false },
 	{ "misc_tokyo_stone_light", THING_NONE, true },
-	{ "misc_uganda_gutted_cow", THING_NONE, true },
+	{ "misc_uganda_chainsaw", THING_SAW, false },
+	{ "misc_uganda_cow_head", THING_HEAD, false },
+	{ "misc_uganda_gore_pile", THING_GORE, false },
+	{ "misc_uganda_gutted_cow", THING_MEAT, true },
 	{ "misc_uganda_hook", THING_NONE, true },
 	{ "misc_uganda_nuke", THING_NONE, true },
 	{ "misc_uganda_rocket_core", THING_NONE, true },
 	{ "misc_uganda_rocket_engine", THING_NONE, true },
-	{ "misc_uganda_side_o_beef", THING_NONE, true },
+	{ "misc_uganda_side_o_beef", THING_MEAT, true },
 	{ "misc_uganda_train_bumper", THING_NONE, true },
 	{ "misc_uganda_train_coupling", THING_NONE, true }
 };
@@ -141,6 +154,29 @@ static const sf_lamp_t sf_lamps[] = {
 	{ "light_generic_street_modern", "ghoul/objects/light/street_modern/modern.ghb", "ghoul/:street_modern_off", false },
 	{ "light_generic_street_old", "ghoul/objects/light/street_old/old.ghb", "ghoul/:street_old_off", false }
 };
+
+/* Meat on a hook: as it hangs, as it swings by itself (one with that flag),
+ * and when it is hit from before or behind, or from a side. */
+typedef struct
+{
+	const char *classname;
+	int flag;
+	const char *hangs, *slow, *ahead, *aside;
+} sf_meat_t;
+
+static const sf_meat_t sf_meat[] = {
+	{ "misc_uganda_gutted_cow", 16, "ghoul/objects/uganda/gutted_cow/gutted_cow.ghb", "ghoul/objects/uganda/gutted_cow/gutted_cow.ghb",
+		"ghoul/objects/uganda/gutted_cow/swing1.ghb", "ghoul/objects/uganda/gutted_cow/swing2.ghb" },
+	{ "misc_uganda_side_o_beef", 4, "ghoul/objects/uganda/side_o_beef/beef.ghb", "ghoul/objects/uganda/side_o_beef/slow.ghb",
+		"ghoul/objects/uganda/side_o_beef/swing2.ghb", "ghoul/objects/uganda/side_o_beef/swing1.ghb" }
+};
+
+/* (five of each, by its two axes and up) */
+static const signed char sf_melons[5][3] = { { 0, 0, 20 }, { 0, -8, 20 }, { 0, -16, 20 }, { 0, -4, 27 }, { 0, -12, 27 } };
+static const signed char sf_oranges[5][3] = { { 2, 8, 18 }, { -2, 8, 18 }, { 0, 12, 18 }, { 4, 12, 18 }, { -8, 18, 18 } };
+
+#define BANNER "ghoul/objects/generic/banner_generic/banner.ghb"
+#define BANNER_HIT "ghoul/objects/generic/banner_generic/pain.ghb"
 
 static const vec3_t nowhere = { 0, 0, 0 };
 
@@ -209,6 +245,18 @@ SF_PlayModel(edict_t *self, const char *name, int how)
 }
 
 /* ------------------------------------------------------------- it moves */
+
+static void
+SF_FruitMoves(edict_t *stand, const vec3_t v)
+{
+	edict_t *it;
+
+	for (it = stand->teamchain; it; it = it->teamchain)
+	{
+		VectorAdd(it->s.origin, v, it->s.origin);
+		gi.linkentity(it);
+	}
+}
 
 /* Once in a frame of the game's: it flies, falls, slides and turns, until it
  * lies. It is not one of the engine's kinds of movement, as nothing that
@@ -304,12 +352,24 @@ SF_ThingMoves(edict_t *self)
 	}
 
 	VectorSubtract(self->s.origin, was, left);
+
+	/* (what lies on a stand comes along) */
+	if (T_KIND(self) == THING_STAND)
+	{
+		SF_FruitMoves(self, left);
+	}
+
 	T_RESTS(self) = (!turns && (lies || tr.startsolid) && (DotProduct(left, left) < 0.1f)) ? T_RESTS(self) + 1 : 0;
 
 	if ((T_RESTS(self) > 2) || (self->s.origin[2] < -8192))
 	{
 		T_DOES(self) &= ~DOES_MOVE;
 		VectorClear(self->velocity);
+
+		if (T_KIND(self) == THING_FRUIT)
+		{
+			self->solid = SOLID_BBOX;
+		}
 	}
 
 	if ((T_KIND(self) == THING_SEAT) && self->teamchain)
@@ -560,9 +620,168 @@ SF_Sprays(edict_t *self, const char *effect, qboolean back)
 	SF_Effect(SF_EffectIndex(effect), self->s.origin, way, NULL);
 }
 
+/* ----------------------------------------------- what one level has, or two */
+
+static const sf_meat_t *
+SF_Meat(const edict_t *ent)
+{
+	return &sf_meat[strcmp(ent->classname, sf_meat[0].classname) != 0];
+}
+
+/* (it has swung) */
+static void
+SF_MeatHangs(edict_t *self)
+{
+	const sf_meat_t *meat = SF_Meat(self);
+
+	SF_PlayModel(self, (self->spawnflags & meat->flag) ? meat->slow : meat->hangs, (self->spawnflags & meat->flag) ? DOES_LOOP : 0);
+}
+
+static void
+SF_MeatHit(edict_t *self, const edict_t *by)
+{
+	const sf_meat_t *meat = SF_Meat(self);
+	vec3_t v;
+	float yaw;
+
+	VectorSubtract(by->s.origin, self->s.origin, v);
+	yaw = anglemod(vectoyaw(v) - self->s.angles[YAW]);
+	SF_PlayModel(self, ((yaw < 30) || (yaw > 340) || ((yaw > 150) && (yaw < 210))) ? meat->ahead : meat->aside, DOES_ONCE);
+}
+
+/* a globe is turned by what hits it beside its axis: accel is how far it
+ * goes round in a frame, wait how far it has */
+static void
+SF_GlobeHit(edict_t *self, const edict_t *by, int damage)
+{
+	vec3_t at, way, v, out;
+	float turn = damage * 0.204f;
+
+	SF_LastHit(at, way);
+	VectorSubtract(by->s.origin, self->s.origin, v);
+	VectorSubtract(at, self->s.origin, out);
+	self->accel += (v[0] * out[1] - v[1] * out[0] > 0) ? turn : -turn;
+	self->accel = (self->accel > 60) ? 60 : (self->accel < -60) ? -60 : self->accel;
+
+	if (!(T_DOES(self) & DOES_ROUND))
+	{
+		T_NEXT(self) = level.time + 0.5f;
+		SF_DoesToo(self, DOES_ROUND);
+	}
+}
+
+static void
+SF_GlobeTurns(edict_t *self)
+{
+	self->wait = (float)fmod(self->wait + self->accel + 128, 128);
+	self->s.frame = (int)self->wait & 127;
+
+	if (level.time >= T_NEXT(self))
+	{
+		T_NEXT(self) = level.time + 0.5f;
+		self->accel *= 0.75f;
+
+		if (fabs(self->accel) < 0.6f)
+		{
+			self->accel = 0;
+			T_DOES(self) &= ~DOES_ROUND;
+		}
+	}
+}
+
+/* (its lamp hangs, and is turned up to what it is to light) */
+static void
+SF_LampAims(edict_t *self)
+{
+	edict_t *to = self->target ? G_Find(NULL, FOFS(targetname), self->target) : NULL;
+	vec3_t v;
+	float up;
+
+	if (!to)
+	{
+		return;
+	}
+
+	VectorSubtract(to->s.origin, self->s.origin, v);
+	v[2] -= 6;
+	self->s.angles[YAW] = vectoyaw(v);
+	up = 90 + (float)(atan2(v[2], sqrt(v[0] * v[0] + v[1] * v[1])) * 180 / M_PI);
+	self->s.frame = (128 - (int)(up * 128 / 360 + 0.5f)) & 127;
+	gi.linkentity(self);
+}
+
+/* what was in it: papers, and cans */
+static void
+SF_Trash(edict_t *self, const edict_t *by)
+{
+	vec3_t way;
+
+	SF_AwayFrom(by, self, way);
+	SF_Chunks(self->s.origin, way, 5 + SF_Some(self, 6), 1, CHUNKS_PAPERS, 0, nowhere);
+	SF_Chunks(self->s.origin, way, 1 + SF_Some(self, 4), 1, CHUNKS_CANS, 0, nowhere);
+}
+
+/* All that lies on a stand is hit when one is, and flies off it when that
+ * breaks. */
+static void
+SF_FruitGoes(edict_t *stand, edict_t *attacker, qboolean flies)
+{
+	edict_t *it = stand->teamchain, *next;
+
+	stand->teamchain = NULL;
+
+	for ( ; it; it = next)
+	{
+		next = it->teamchain;
+		it->teamchain = it->teammaster = NULL;
+
+		if (!flies)
+		{
+			SF_PropDie(it, attacker, attacker, 0, it->s.origin);
+			continue;
+		}
+
+		/* (they lie close, and are in each other's way till they have) */
+		it->solid = SOLID_TRIGGER;
+		VectorSet(it->velocity, crandom() * 100, crandom() * 100, 200 + random() * 300);
+		T_TURNS(it)[YAW] = crandom() * 10;
+		SF_DoesToo(it, DOES_MOVE);
+		gi.linkentity(it);
+	}
+}
+
+static void
+SF_StandHas(edict_t *stand, const char *classname, const signed char (*at)[3])
+{
+	vec3_t forward, right;
+	edict_t *it;
+	int i;
+
+	AngleVectors(stand->s.angles, forward, right, NULL);
+
+	for (i = 0; i < 5; i++)
+	{
+		it = G_Spawn();
+		it->classname = (char *)classname;
+		VectorCopy(stand->s.angles, it->s.angles);
+		VectorMA(stand->s.origin, at[i][0], forward, it->s.origin);
+		VectorMA(it->s.origin, -at[i][1], right, it->s.origin);
+		it->s.origin[2] += at[i][2];
+		SF_SpawnProp(it);
+
+		if (it->inuse)
+		{
+			it->teammaster = stand;
+			it->teamchain = stand->teamchain;
+			stand->teamchain = it;
+		}
+	}
+}
+
 void
 SF_ThingPain(edict_t *self, edict_t *other, float kick, int damage)
 {
+	vec3_t at;
 	qboolean first = !(T_DOES(self) & IS_BROKEN);
 	const sf_lamp_t *lamp;
 	vec3_t v;
@@ -738,6 +957,16 @@ SF_ThingPain(edict_t *self, edict_t *other, float kick, int damage)
 			gi.sound(self, CHAN_ITEM, gi.soundindex("ambient/models/phone/hit.wav"), 0.6f, ATTN_NORM, 0);
 			break;
 		case THING_LID:
+			SF_LastHit(at, v);
+
+			/* (its lid takes no harm) */
+			if (at[2] <= self->s.origin[2] + 10)
+			{
+				break;
+			}
+
+			self->health += damage;
+
 			if (level.time > T_NEXT(self))
 			{
 				T_NEXT(self) = level.time + 0.5f;
@@ -745,6 +974,60 @@ SF_ThingPain(edict_t *self, edict_t *other, float kick, int damage)
 				self->wait = 0;
 				T_DOES(self) &= ~DOES_LOOP;
 				SF_DoesToo(self, DOES_ONCE);
+			}
+
+			break;
+		case THING_TRASH:
+			if (first)
+			{
+				SF_FallsOver(self, other, 0, 120, 85, 1.9f);
+			}
+
+			break;
+		case THING_BANNER:
+			self->health = self->max_health;
+			SF_PlayModel(self, BANNER_HIT, DOES_ONCE);
+			break;
+		case THING_GONG:
+			self->wait = 0;
+			SF_DoesToo(self, DOES_ONCE);
+			break;
+		case THING_MEAT:
+			SF_MeatHit(self, other);
+			break;
+		case THING_GLOBE:
+			SF_GlobeHit(self, other, damage);
+			break;
+		case THING_GORE:
+			if (SF_BloodSeen())
+			{
+				SF_LastHit(at, v);
+				SF_Bleed(self, at, v);
+			}
+
+			break;
+		case THING_SEARCHES:
+			if (self->health > 0.85f * self->max_health)
+			{
+				/* (it is not broken yet) */
+				if (!self->style)
+				{
+					T_DOES(self) &= ~IS_BROKEN;
+				}
+
+				break;
+			}
+
+			VectorCopy(self->s.origin, at);
+			at[2] += 80;
+			SF_Sparks(at);
+
+			if (!self->style)
+			{
+				self->style = 1;
+				SF_SetModel(self, "ghoul/:searchlight_broken");
+				SF_Pieces(at, 5, 7, 37);
+				SF_ThingHas(self, "environ/tv_smoke", NULL, 0);
 			}
 
 			break;
@@ -808,6 +1091,22 @@ SF_ThingDie(edict_t *self, edict_t *inflictor, edict_t *attacker, int damage, ve
 			{
 				G_FreeEdict(self->teamchain);
 				self->teamchain = NULL;
+			}
+
+			break;
+		case THING_LID:
+		case THING_BAG:
+		case THING_TRASH:
+			SF_Trash(self, attacker);
+			break;
+		case THING_STAND:
+			SF_FruitGoes(self, attacker, true);
+			break;
+		case THING_FRUIT:
+			if (self->teammaster)
+			{
+				SF_FruitGoes(self->teammaster, attacker, false);
+				return;
 			}
 
 			break;
@@ -942,7 +1241,7 @@ SF_ThingTouch(edict_t *self, edict_t *other, cplane_t *plane, csurface_t *surf)
 		T_Damage(other, self, self, up, other->s.origin, up, 1, 0, DAMAGE_NO_ARMOR, MOD_TRIGGER_HURT);
 	}
 
-	if (other->client && (T_DOES(self) & IS_PUSHED))
+	if (other->client && (T_DOES(self) & IS_PUSHED) && !((T_KIND(self) == THING_FRUIT) && self->teammaster))
 	{
 		SF_Pushed(self, other);
 	}
@@ -1028,6 +1327,15 @@ SF_ThingThink(edict_t *self)
 			{
 				T_DOES(self) &= ~DOES_ONCE;
 				self->wait = 0;
+
+				if (T_KIND(self) == THING_MEAT)
+				{
+					SF_MeatHangs(self);
+				}
+				else if (T_KIND(self) == THING_BANNER)
+				{
+					SF_PlayModel(self, BANNER, (self->spawnflags & 4) ? 0 : DOES_LOOP);
+				}
 			}
 			else
 			{
@@ -1070,6 +1378,27 @@ SF_ThingThink(edict_t *self)
 		self->health = 1;
 		self->takedamage = DAMAGE_YES;
 		self->s.modelindex3 = self->s.modelindex4 = self->s.sound = 0;
+	}
+
+	if (T_DOES(self) & DOES_ROUND)
+	{
+		SF_GlobeTurns(self);
+	}
+
+	if (T_DOES(self) & DOES_AIM)
+	{
+		T_DOES(self) &= ~DOES_AIM;
+		SF_LampAims(self);
+	}
+
+	if ((T_DOES(self) & DOES_BLEED) && (level.time >= T_NEXT(self)))
+	{
+		T_DOES(self) &= ~DOES_BLEED;
+
+		if (SF_BloodSeen())
+		{
+			SF_Effect(SF_EffectIndex("gore/bloodpool"), self->s.origin, tv(0, 0, 1), NULL);
+		}
 	}
 
 	if (T_DOES(self) & DOES_LOOK)
@@ -1292,6 +1621,86 @@ SF_Thing(edict_t *ent, float speed, int count)
 		case THING_TRAIN:
 			SF_Train(ent);
 			break;
+		case THING_TRUCK:
+			SF_Truck(ent, speed, st.distance);
+			break;
+		case THING_STAND:
+			if (!(ent->spawnflags & 16))
+			{
+				if ((ent->spawnflags & 12) != 8)
+				{
+					SF_StandHas(ent, "misc_iraq_fruit_melon", sf_melons);
+				}
+
+				if ((ent->spawnflags & 12) != 4)
+				{
+					SF_StandHas(ent, "misc_iraq_fruit_orange", sf_oranges);
+				}
+			}
+
+			break;
+		case THING_MEAT:
+		case THING_GONG:
+			T_DOES(ent) &= IS_PUSHED;
+			ent->nextthink = ent->wait = 0;
+
+			if (T_KIND(ent) == THING_MEAT)
+			{
+				SF_PrecacheModel(SF_Meat(ent)->slow);
+				SF_PrecacheModel(SF_Meat(ent)->ahead);
+				SF_PrecacheModel(SF_Meat(ent)->aside);
+				SF_MeatHangs(ent);
+				/* (they do not swing as one) */
+				ent->wait = (T_DOES(ent) & DOES_LOOP) ? (float)SF_Some(ent, ent->count) : 0;
+			}
+
+			break;
+		case THING_SEARCHES:
+			SF_Precaches("", "environ/tv_smoke environ/wallspark");
+			SF_PrecacheModel("ghoul/:searchlight_broken");
+			VectorSet(ent->mins, -40, -40, -8);
+			VectorSet(ent->maxs, 40, 40, 100);
+			ent->style = 0;
+
+			/* (its arm's frames, as what that is on has none) */
+			if (ent->spawnflags & 12)
+			{
+				ent->count = 61;
+				ent->speed = 1;
+				SF_DoesToo(ent, DOES_LOOP);
+			}
+
+			break;
+		case THING_AIMED:
+			VectorSet(ent->mins, -10, -10, -8);
+			VectorSet(ent->maxs, 10, 10, 12);
+
+			/* (when all that it may be turned to is there) */
+			if (ent->target)
+			{
+				SF_DoesToo(ent, DOES_AIM);
+			}
+
+			break;
+		case THING_SAW:
+			if (ent->spawnflags & 4)
+			{
+				SF_ThingHas(ent, "environ/normalsmoke", NULL, 0);
+			}
+
+			break;
+		case THING_HEAD:
+			if (ent->spawnflags & 4)
+			{
+				SF_Precaches("", "gore/bloodpool");
+				T_NEXT(ent) = level.time + 2;
+				SF_DoesToo(ent, DOES_BLEED);
+			}
+
+			break;
+		case THING_GLOBE:
+			ent->accel = ent->wait = 0;
+			break;
 		case THING_PHONE:
 			SF_Precaches("ambient/models/phone/hit.wav", "environ/normalsmoke environ/wallspark");
 			break;
@@ -1368,6 +1777,12 @@ SF_Thing(edict_t *ent, float speed, int count)
 			ent->use = SF_ThingUse;
 			break;
 		case THING_BANNER:
+			SF_PrecacheModel(BANNER_HIT);
+			ent->health = ent->max_health = 999999;
+			ent->takedamage = DAMAGE_YES;
+			ent->pain = SF_ThingPain;
+			ent->die = SF_ThingDie;
+
 			if (ent->spawnflags & 4)
 			{
 				T_DOES(ent) = ent->nextthink = 0;

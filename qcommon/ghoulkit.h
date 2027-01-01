@@ -25,13 +25,15 @@ enum { LIMB_HEAD = 1, LIMB_ARM_L, LIMB_ARM_R, LIMB_FOREARM_L, LIMB_FOREARM_R, LI
 typedef struct
 {
 	ghoul_t		*g;
-	int			host, own;		/* its place on the first piece and on itself,
+	int			on;				/* the piece it is on: the first, or that one */
+	int			host, own;		/* its place on that and on itself,
 								 * nodes of either; -1: as it is */
 	float		scale;
 	char		skin[GHOUL_NAME];	/* its picture, if not its own */
 	int			limb;			/* (a person's) it is on, or 0 */
 	qboolean	low;			/* and it is on the lower half of him */
 	qboolean	torn;			/* it is what is seen when that is gone */
+	unsigned	off;			/* its meshes that are not there (not the first's) */
 } ghoulpiece_t;
 
 typedef struct
@@ -39,6 +41,8 @@ typedef struct
 	int			numpieces;
 	ghoulpiece_t	pieces[GHOUL_PIECES];
 	qboolean	turned;			/* it looks along -y, not x */
+	int			turns, axis;	/* so many of its pieces, after the first, turn by
+								 * its frame about that axis of where they are on it */
 	float		scale;			/* how much larger it is drawn: what is held is
 								 * made so near to the eye that it would be cut
 								 * off, and looks the same larger and further */
@@ -67,6 +71,9 @@ qboolean GhoulKit_Open (ghoulkit_t *k, const char *name);
 /* what brings a piece's space to the model's in a frame (as
  * Ghoul_NodeMatrix has it); false: nothing does, they are one */
 qboolean GhoulKit_Place (const ghoulkit_t *k, int piece, int frame, float m[4][3]);
+/* (one that turns: so many GHOUL_TURNs of once round) */
+#define GHOUL_TURN		128
+void	GhoulKit_Turn (const ghoulkit_t *k, int piece, float turn, float m[4][3]);
 
 /* (ghoulpeople.c) */
 qboolean GhoulKit_OpenPerson (ghoulkit_t *k, const char *name);

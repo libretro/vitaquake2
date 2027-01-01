@@ -81,10 +81,16 @@ SF_OfHim(const edict_t *who, const float *in, vec3_t out)
 	VectorMA(out, in[2] * size, up, out);
 }
 
+qboolean
+SF_BloodSeen(void)
+{
+	return !gi.cvar("lock_blood", "0", 0)->value;
+}
+
 static void
 SF_Blood(const char *name, vec3_t at, vec3_t dir)
 {
-	if (!gi.cvar("lock_blood", "0", 0)->value)
+	if (SF_BloodSeen())
 	{
 		SF_Effect(SF_EffectIndex(name), at, dir, NULL);
 	}

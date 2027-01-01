@@ -234,6 +234,8 @@ qboolean R_GhoulSeen (const rghoul_t *r, int piece, int mesh, int frame, int ski
 		return !piece && mesh == ((skin >> 8) & 255) - 1;
 	if (!R_GhoulAny (r, piece, skin))
 		return false;
+	if (piece && mesh < 32 && (r->kit.pieces[piece].off & (1u << mesh)))
+		return false;
 	if (!r->kit.person && !piece && mesh < (int)sizeof(r->kit.off)*8 && (r->kit.off[mesh >> 3] & (1 << (mesh & 7))))
 		return false;
 	/* (an American car is the police's, or a taxi, or neither) */
@@ -327,10 +329,19 @@ int R_GhoulPose (const rghoul_t *r, int piece, int frame, int oldframe, float ba
 	const ghoul_t	*first = r->kit.pieces[0].g;
 	float			now[4][3], old[4][3], v[3], eye[3];
 	int				i, j, own = frame, ownold = oldframe;
+	float			turn = 0;
 	qboolean		moved;
 
 	if (frame < 0 || oldframe < 0)
 		frame = oldframe = own = ownold = 0;
+	/* (its frame is how far its pieces have turned: the short way) */
+	if (r->kit.turns)
+	{
+		i = (frame - oldframe) % GHOUL_TURN;
+		i += i < -GHOUL_TURN/2 ? GHOUL_TURN : i > GHOUL_TURN/2 ? -GHOUL_TURN : 0;
+		turn = frame - i*backlerp;
+		frame = oldframe = own = ownold = 0;
+	}
 	if (frame >= first->numframes)
 		frame = 0;
 	if (oldframe >= first->numframes)
@@ -341,9 +352,17 @@ int R_GhoulPose (const rghoul_t *r, int piece, int frame, int oldframe, float ba
 		own = frame;
 		ownold = oldframe;
 	}
+	/* (on what does, it is where that is) */
+	if (r->kit.pieces[piece].on)
+	{
+		frame = own;
+		oldframe = ownold;
+	}
 	own %= g->numframes;
 	ownold %= g->numframes;
 	moved = GhoulKit_Place (&r->kit, piece, frame, now);
+	if (moved && turn)
+		GhoulKit_Turn (&r->kit, piece, turn, now);
 	if (moved && (piece || r->kit.ground >= 0) && backlerp > 0 && oldframe != frame)
 	{
 		GhoulKit_Place (&r->kit, piece, oldframe, old);
