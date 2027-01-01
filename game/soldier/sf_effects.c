@@ -80,6 +80,17 @@ SF_Effect(int effect, vec3_t origin, vec3_t dir, const vec3_t to)
 	gi.multicast(origin, MULTICAST_PVS);
 }
 
+/* (electric) */
+void
+SF_Arc(vec3_t origin, vec3_t to)
+{
+	gi.WriteByte(svc_temp_entity);
+	gi.WriteByte(TE_SF_ARC);
+	gi.WritePosition(origin);
+	gi.WritePosition(to);
+	gi.multicast(origin, MULTICAST_PVS);
+}
+
 /* ...from one place to another */
 void
 SF_EffectTo(int effect, vec3_t origin, vec3_t to)

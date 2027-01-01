@@ -26,7 +26,7 @@ import struct
 import sys
 
 # (Soldier of Fortune's layout)
-SOF_MODES = ('sof', 'sofroom', 'soffish', 'softruck', 'sofstand', 'sofshelf', 'sofpasses', 'sofrail', 'sofchair', 'softurned', 'sofshove', 'soflit', 'sofwatch', 'sofscreen', 'sofsteps', 'sofmiss', 'sofcase', 'sofkneel', 'sofroll', 'sofhand', 'sofleg', 'sofdark', 'sofblind', 'sofdown', 'sofwrithe', 'sofaside', 'sofheels', 'sofarmor', 'sofgreet', 'sofface', 'soffirm', 'sofhear', 'sofhush', 'soflean', 'sofscope', 'sofbare', 'sofman', 'sofpast', 'soffoe', 'sofscene', 'sofsound', 'sofeffect', 'sofequip', 'sofmission', 'sofdog', 'sofmenu', 'sofpage', 'sofhead', 'sofarm', 'sofsleeve', 'sofmask', 'sofblown', 'sofgren', 'sofbreak', 'soflamp', 'sofgun', 'sofdekker', 'sofuse', 'sofgone',
+SOF_MODES = ('sof', 'softv', 'sofroom', 'soffish', 'softruck', 'sofstand', 'sofshelf', 'sofpasses', 'sofrail', 'sofchair', 'softurned', 'sofshove', 'soflit', 'sofwatch', 'sofscreen', 'sofsteps', 'sofmiss', 'sofcase', 'sofkneel', 'sofroll', 'sofhand', 'sofleg', 'sofdark', 'sofblind', 'sofdown', 'sofwrithe', 'sofaside', 'sofheels', 'sofarmor', 'sofgreet', 'sofface', 'soffirm', 'sofhear', 'sofhush', 'soflean', 'sofscope', 'sofbare', 'sofman', 'sofpast', 'soffoe', 'sofscene', 'sofsound', 'sofeffect', 'sofequip', 'sofmission', 'sofdog', 'sofmenu', 'sofpage', 'sofhead', 'sofarm', 'sofsleeve', 'sofmask', 'sofblown', 'sofgren', 'sofbreak', 'soflamp', 'sofgun', 'sofdekker', 'sofuse', 'sofgone',
              'soforder', 'sofkill', 'sofhostage', 'sofhostages', 'sofmonitor', 'sofbang', 'sofsides', 'sofbody', 'sofshine', 'sofaim', 'sofaims', 'sofglass', 'sofhalf', 'soffog', 'sofedge', 'sofneck', 'sofgroin', 'sofsaves', 'sofcarry', 'sofalarm', 'sofself')
 
 
@@ -393,6 +393,7 @@ SOF_THINGS = {
     'sofstand': (b'{\n"classname" "misc_iraq_fruit_stand"\n"health" "10"\n"origin" "0 0 -4"\n"angle" "180"\n}\n', 'iraq/fruit_stand/fruit_stand', None),
     'sofroom': (b'{\n"classname" "light_generic_emergency"\n"origin" "0 50 0"\n"spawnflags" "1"\n"targetname" "lit"\n}\n', 'light/emergency/emergency', None),
     'soffish': (b'{\n"classname" "misc_generic_fish"\n"origin" "60 60 0"\n"angles" "60 -60 10"\n}\n', 'generic/fish/fish', None),
+    'softv': (b'{\n"classname" "misc_generic_tv_ceiling"\n"origin" "0 0 2"\n"angle" "180"\n}\n', 'generic/tv_ceiling/tv', None),
     'sofchair': (b'{\n"classname" "misc_generic_chair_legs"\n"origin" "0 -7 -1"\n"angle" "180"\n"spawnflags" "2"\n}\n', 'generic/chair_legs/legs', None),
 }
 
@@ -1904,6 +1905,13 @@ def main():
                 if mode == 'soffog':
                     files['ghoul/objects/generic/barrel_chemical/barrel.ghb'] = ghb('BOX', 24.0, opacity=0.5)
                     files['ghoul/objects/generic/barrel_chemical/box.tga'] = tga(32, 32, lambda x, y: (40, 230, 20))
+                if mode == 'softv':
+                    # (wide by its face, and flat: it is seen to have turned)
+                    files['ghoul/objects/generic/tv_ceiling/tv.ghb'] = ghb('BOX', 12.0, [('DUMMY01', (0.0, 0.0, 0.0))], parts=(
+                        ('TV', 'BOX', (0.3, 0, 0), (0.7, 1, 1)),))
+                    files['ghoul/objects/generic/tv_ceiling/supports.ghb'] = ghb('SUPPORTS', 12.0, [('DUMMY01', (0.0, 0.0, 0.0))], parts=(
+                        ('SUPPORT1', 'SUPPORTS', (0.4, 0.45, 0.9), (0.6, 0.55, 1)),))
+                    files['ghoul/objects/generic/tv_ceiling/supports.tga'] = tga(32, 32, lambda x, y: (40, 200, 240))
                 if mode == 'sofroom':
                     # (its light is as wide as the room, and it is not)
                     files['ghoul/objects/light/emergency/emergency.ghb'] = ghb('BOX', 60.0)

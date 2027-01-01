@@ -560,7 +560,7 @@ states() { # the frontend's save states (qcommon/savestate.c)
    done
    # (Heretic II's and Soldier of Fortune's: spells, scripts, people who look for
    # the player, effects)
-   for mode in h2spell h2scene h2lead sofalarm sofscene sofdekker sofeffect sofscope soflean sofkneel sofleg sofwrithe sofaside sofface sofheels soffoe sofshove soflit sofpasses sofchair softruck sofstand soffish; do
+   for mode in h2spell h2scene h2lead sofalarm sofscene sofdekker sofeffect sofscope soflean sofkneel sofleg sofwrithe sofaside sofface sofheels soffoe sofshove soflit sofpasses sofchair softruck sofstand soffish softv; do
       lean=; [ $mode != soflean ] || lean=RHITEST_LEAN=1
       MAKE_PAK_QUIET=1 python3 $T/make_pak.py "$WORK/fight.$mode" $mode || { fails=$((fails + 1)); continue; }
       in_mode() { env RHITEST_SAVES="$WORK/state.dir" ${dump:-} $lean "$WORK/host_state" "$CORE" "$(ls "$WORK/fight.$mode"/base/*.pak)" "$@"; }
@@ -1202,6 +1202,11 @@ linux() {
    check "core in software: ...a lamp hangs beside the player" prop sofroom 1:7:1 173 0 239 8000 13000
    check "core in software: ...who walks by it" passes
    check "core in software: ...a fish swims" prop soffish 1:7:1 202 0 239 5000 30000 500 0 460 544
+   # (a TV on the ceiling, which a shot turns to one side and the next takes down)
+   python3 $T/make_pak.py "$WORK/softv" softv || fails=$((fails + 1))
+   check "core in software: ...a TV hangs from the ceiling" prop softv 1:7:1 173 0 239 27000 31000
+   check "core in software: ...and turns when it is broken" prop softv 130:13:4 173 0 239 7000 11000
+   check "core in software: ...and comes down" prop softv 130:13:4,220:13:4 173 0 239 0 0
    # (who is no foe says something when he is talked to; and who wore armor
    # leaves it, for the player to put on)
    for m in sofgreet sofarmor; do python3 $T/make_pak.py "$WORK/$m" $m || fails=$((fails + 1)); done

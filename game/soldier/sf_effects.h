@@ -21,7 +21,8 @@
  * chunks: from where, which way (or none), how many, how large (1 to 3; 4: tiny), what
  * of (client/cl_chunks.c), what surface that sounds like, and how far off to
  * each side. A step is on what, which (STEP_...), where and which way he who
- * makes it faces; a noise is which of them, and where. */
+ * makes it faces; a noise is which of them, and where; an electric arc
+ * from where and to where. */
 
 #ifndef SF_EFFECTS_H
 #define SF_EFFECTS_H
@@ -36,6 +37,7 @@
 #define TE_SF_CHUNKS		204
 #define TE_SF_STEP			205
 #define TE_SF_NOISE			206
+#define TE_SF_ARC			207
 
 enum { STEP_LEFT = 1, STEP_WALKS = 0, STEP_RUNS = 2, STEP_LANDS = 4, STEP_FALLS = 6, STEP_FALLS_FAR = 8 };
 enum { NOISE_FLYBY, NOISE_CRACK, NOISE_RICOCHET, NOISE_CASE, NOISE_CASE_METAL, NOISE_CASE_SHELL, NOISE_CASE_LARGE, NOISES };

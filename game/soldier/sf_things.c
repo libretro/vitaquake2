@@ -38,7 +38,7 @@ enum { THING_NONE, THING_LIGHT, THING_PHONE, THING_BARREL, THING_CONE, THING_SIG
 #define T_RESTS(ent) ((ent)->moveinfo.state) /* frames it has not moved */
 
 enum { DOES_MOVE = 1, DOES_LOOP = 2, DOES_ONCE = 4, DOES_WAIT = 8, DOES_LOOK = 16, DOES_LEAK = 32, DOES_SPIN = 64, IS_BROKEN = 128,
-	IS_PUSHED = 256, DOES_TURN = 512, DOES_AIM = 1024, DOES_BLEED = 2048, DOES_ROUND = 4096, DOES_SWIM = 8192, IS_LOOSE = 16384 };
+	IS_PUSHED = 256, DOES_TURN = 512, DOES_AIM = 1024, DOES_BLEED = 2048, DOES_ROUND = 4096, DOES_SWIM = 8192, IS_LOOSE = 16384, DOES_HANG = 32768 };
 
 typedef struct
 {
@@ -602,6 +602,62 @@ SF_ScreenBreaks(edict_t *self, float ahead)
 	gi.sound(self, CHAN_ITEM, gi.soundindex("impact/glassbreak/monitor.wav"), 0.6f, ATTN_NORM, 0);
 }
 
+/* One on the ceiling turns down when it is broken, and hangs then
+ * (T_LEFT: 1); hit again it comes down, and breaks some more on the floor. */
+static void
+SF_TvTurns(edict_t *self)
+{
+	int turned = (128 - self->s.frame) & 127;
+
+	turned = (turned + 6 > 32) ? 32 : turned + 6;
+	self->s.frame = 128 - turned;
+
+	if (turned == 32)
+	{
+		T_LEFT(self) = 1;
+		T_DOES(self) &= ~DOES_HANG;
+	}
+}
+
+static void
+SF_TvFalls(edict_t *self)
+{
+	T_LEFT(self) = 2;
+	SF_Pieces(self->s.origin, 3, 9, 28);
+	SF_SetModel(self, "ghoul/:tv_ceiling_fallen");
+	self->s.frame = 0;
+	self->s.angles[PITCH] = 90;
+	self->s.event = EV_OTHER_TELEPORT;	/* (it was so before, by its frame) */
+	self->mins[2] += 9;
+	gi.linkentity(self);
+	SF_ThingFlies(self);
+	SF_DoesToo(self, IS_LOOSE);
+}
+
+static void
+SF_TvLands(edict_t *self)
+{
+	T_DOES(self) &= ~IS_LOOSE;
+	SF_Sparks(self->s.origin);
+	SF_Pieces(self->s.origin, 3, 9, 32);
+	SF_Pieces(self->s.origin, 5, 7, 38);
+	gi.sound(self, CHAN_AUTO, gi.soundindex("impact/explosion/small.wav"), 1, ATTN_NORM, 0);
+}
+
+/* (a screen that is broken, as long as it smokes) */
+static void
+SF_ScreenArcs(edict_t *self)
+{
+	vec3_t forward, right, from, to;
+
+	AngleVectors(self->s.angles, forward, right, NULL);
+	VectorMA(self->s.origin, 10, forward, from);
+	VectorMA(from, -6, right, from);
+	from[2] += SF_Some(self, 12) - 6;
+	VectorMA(from, 15, right, to);
+	SF_Arc(from, to);
+}
+
 /* what comes out of a pipe when what was on it is gone */
 static void
 SF_Sprays(edict_t *self, const char *effect, qboolean back)
@@ -954,16 +1010,16 @@ SF_ThingPain(edict_t *self, edict_t *other, float kick, int damage)
 				SF_ScreenBreaks(self, 10);
 				SF_ThingHas(self, NULL, "ambient/gen/electric/buzz.wav", 0);
 				T_LEFT(self) = 0;
+				self->s.frame = 0;
+				SF_DoesToo(self, DOES_HANG);
 			}
 			else
 			{
 				SF_Sparks(self->s.origin);
 
-				if (!T_LEFT(self))
+				if (T_LEFT(self) == 1)
 				{
-					T_LEFT(self) = 1;
-					SF_Pieces(self->s.origin, 3, 9, 28);
-					SF_ThingFlies(self);
+					SF_TvFalls(self);
 				}
 			}
 
@@ -1405,9 +1461,24 @@ SF_ThingThink(edict_t *self)
 
 		if ((T_DOES(self) & IS_LOOSE) && (T_RESTS(self) || !(T_DOES(self) & DOES_MOVE)))
 		{
-			SF_SinkBreaks(self);
-			return;
+			if (T_KIND(self) == THING_SINK)
+			{
+				SF_SinkBreaks(self);
+				return;
+			}
+
+			SF_TvLands(self);
 		}
+	}
+
+	if (T_DOES(self) & DOES_HANG)
+	{
+		SF_TvTurns(self);
+	}
+
+	if ((T_KIND(self) == THING_MONITOR) && (T_DOES(self) & DOES_WAIT))
+	{
+		SF_ScreenArcs(self);
 	}
 
 	if (T_DOES(self) & DOES_SWIM)
@@ -1873,6 +1944,8 @@ SF_Thing(edict_t *ent, float speed, int count)
 		case THING_TV_CEILING:
 			SF_Precaches("impact/glassbreak/monitor.wav ambient/gen/electric/buzz.wav", "environ/wallspark");
 			SF_PrecacheModel("ghoul/:tv_ceiling_broken");
+			SF_PrecacheModel("ghoul/:tv_ceiling_fallen");
+			SF_Precaches("impact/explosion/small.wav", "");
 			ent->use = ent->targetname ? SF_ThingUse : NULL;
 			ent->s.sound = gi.soundindex("ambient/models/monitor/static.wav");
 			break;

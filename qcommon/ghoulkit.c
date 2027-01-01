@@ -37,7 +37,9 @@ static const kitdef_t	kits[] = {
 	{ "table1", "objects/generic/table1/top DUMMY01 leg DUMMY01 DUMMY02 leg DUMMY01 DUMMY03 leg DUMMY01 DUMMY04 leg DUMMY01 DUMMY05 back DUMMY05" },
 	{ "train", "objects/generic/train_generic/train HEADLIGHT1 /objects/generic/beam/beam TO_HEADLIGHT HEADLIGHT2 /objects/generic/beam/beam TO_HEADLIGHT" },
 	{ "tv_ceiling", "objects/generic/tv_ceiling/tv DUMMY01 supports DUMMY01" },
-	{ "tv_ceiling_broken", "objects/generic/tv_ceiling/tv DUMMY01 supports DUMMY01", NULL, "FACE" },
+	/* (broken it turns on what it hangs by, and then it comes down) */
+	{ "tv_ceiling_broken", "objects/generic/tv_ceiling/supports DUMMY01 tv DUMMY01", NULL, "+FACE", 1, 2 },
+	{ "tv_ceiling_fallen", "objects/generic/tv_ceiling/tv", NULL, "FACE" },
 	{ "tv_wall", "objects/generic/tv_wall/tv_wall", NULL, "FACE2 FACE2B FACE2C FACE2D" },
 	{ "tv_wall_radar", "objects/generic/tv_wall/tv_wall", NULL, "FACE" },
 	{ "tv_wall_broken", "objects/generic/tv_wall/tv_wall", NULL, "FACE FACE2 FACE2B FACE2C FACE2D" },

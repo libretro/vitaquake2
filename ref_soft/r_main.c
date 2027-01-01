@@ -1266,7 +1266,8 @@ static void R_DrawBeam( entity_t *e )
 		return;
 
 	PerpendicularVector( perpvec, normalized_direction );
-	VectorScale( perpvec, e->frame / 2, perpvec );
+	/* (1: as thin as a wire) */
+	VectorScale( perpvec, e->frame == 1 ? 0.35f : e->frame / 2, perpvec );
 
 	for ( i = 0; i < NUM_BEAM_SEGS; i++ )
 	{

@@ -555,6 +555,35 @@ void CL_ParseLaser (int colors)
 	}
 }
 
+/* Soldier of Fortune's electric arc: a crooked line of some short ones */
+static void CL_ParseArc (void)
+{
+	vec3_t	start, end, from, to;
+	laser_t	*l;
+	int		i, k, n = 0;
+
+	MSG_ReadPos (&net_message, start);
+	MSG_ReadPos (&net_message, end);
+	VectorCopy (start, from);
+	for (i=0, l=cl_lasers ; i<MAX_LASERS && n<5 ; i++, l++)
+	{
+		if (l->endtime >= cl.time)
+			continue;
+		n++;
+		for (k=0 ; k<3 ; k++)
+			to[k] = start[k] + (end[k] - start[k])*n/5 + (n < 5 ? crand ()*2.5f : 0);
+		l->ent.flags = RF_TRANSLUCENT | RF_BEAM;
+		VectorCopy (from, l->ent.origin);
+		VectorCopy (to, l->ent.oldorigin);
+		VectorCopy (to, from);
+		l->ent.alpha = 0.7f;
+		l->ent.skinnum = 215;		/* (white, of the palette it is given) */
+		l->ent.model = NULL;
+		l->ent.frame = 1;
+		l->endtime = cl.time + 100;
+	}
+}
+
 //=============
 //ROGUE
 void CL_ParseSteam (void)
@@ -706,7 +735,7 @@ void CL_ParseTEnt (void)
 	int		magnitude;
 
 	type = MSG_ReadByte (&net_message);
-	if (cl.sof && type >= TE_SF_EFFECT && type <= TE_SF_NOISE)
+	if (cl.sof && type >= TE_SF_EFFECT && type <= TE_SF_ARC)
 	{
 		if (type == TE_SF_EFFECT)
 			CL_ParseEffect ();
@@ -720,6 +749,8 @@ void CL_ParseTEnt (void)
 			CL_ParseStep ();
 		else if (type == TE_SF_NOISE)
 			CL_ParseNoise ();
+		else if (type == TE_SF_ARC)
+			CL_ParseArc ();
 		else
 			CL_ParseEffectOn ();
 		return;
