@@ -1317,6 +1317,8 @@ void SF_ThrowsOff(edict_t *self);
 void SF_MadeOf(const edict_t *ent, int *kind, int *surface);
 void SF_HitAt(const vec3_t at, const vec3_t way);
 void SF_LastHit(vec3_t at, vec3_t way);
+void SF_IgniteUse(edict_t *self, edict_t *other, edict_t *activator);
+void SF_ShowUse(edict_t *self, edict_t *other, edict_t *activator);
 void SF_FurnitureHit(edict_t *self);
 qboolean SF_IsFurniture(edict_t *ent);
 void SF_SeatHit(edict_t *self, edict_t *by, int damage);

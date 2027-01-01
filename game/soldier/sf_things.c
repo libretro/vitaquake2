@@ -23,7 +23,7 @@ enum { THING_NONE, THING_LIGHT, THING_PHONE, THING_BARREL, THING_CONE, THING_SIG
 	THING_URINAL, THING_HYDRANT, THING_EXTINGUISHER, THING_BANNER, THING_BOOTH, THING_LID, THING_CAR, THING_FAN, THING_FIRE,
 	THING_WIRE, THING_LAMP, THING_SWINGS, THING_PARTS, THING_SEAT, THING_TRAIN,
 	THING_TRUCK, THING_STAND, THING_FRUIT, THING_MEAT, THING_GONG, THING_GLOBE, THING_SEARCHES, THING_AIMED, THING_SAW,
-	THING_HEAD, THING_GORE, THING_BAG, THING_TRASH };
+	THING_HEAD, THING_GORE, THING_BAG, THING_TRASH, THING_TANK, THING_FISH, THING_SPEAKER };
 
 /* (count: its model's frames, speed: how many go by in a frame of the
  * game's, wait: the one it is in) */
@@ -38,7 +38,7 @@ enum { THING_NONE, THING_LIGHT, THING_PHONE, THING_BARREL, THING_CONE, THING_SIG
 #define T_RESTS(ent) ((ent)->moveinfo.state) /* frames it has not moved */
 
 enum { DOES_MOVE = 1, DOES_LOOP = 2, DOES_ONCE = 4, DOES_WAIT = 8, DOES_LOOK = 16, DOES_LEAK = 32, DOES_SPIN = 64, IS_BROKEN = 128,
-	IS_PUSHED = 256, DOES_TURN = 512, DOES_AIM = 1024, DOES_BLEED = 2048, DOES_ROUND = 4096 };
+	IS_PUSHED = 256, DOES_TURN = 512, DOES_AIM = 1024, DOES_BLEED = 2048, DOES_ROUND = 4096, DOES_SWIM = 8192, IS_LOOSE = 16384 };
 
 typedef struct
 {
@@ -72,7 +72,7 @@ static const sf_thing_t sf_things[] = {
 	{ "misc_generic_faucet", THING_NONE, true },
 	{ "misc_generic_fire_extinguisher", THING_EXTINGUISHER, true },
 	{ "misc_generic_fire_hydrant", THING_HYDRANT, true },
-	{ "misc_generic_fish", THING_NONE, true },
+	{ "misc_generic_fish", THING_FISH, true },
 	{ "misc_generic_flag_pole", THING_NONE, true },
 	{ "misc_generic_garbage_bag", THING_BAG, false },
 	{ "misc_generic_heap", THING_NONE, true },
@@ -88,7 +88,8 @@ static const sf_thing_t sf_things[] = {
 	{ "misc_generic_sink", THING_SINK, true },
 	{ "misc_generic_sofa", THING_SOFA, false },
 	{ "misc_generic_sofa_chair", THING_SOFA, true },
-	{ "misc_generic_speaker", THING_NONE, true },
+	{ "misc_generic_speaker", THING_SPEAKER, true },
+	{ "misc_generic_tank_gas", THING_TANK, false },
 	{ "misc_generic_toilet", THING_TOILET, true },
 	{ "misc_generic_train", THING_TRAIN, true },
 	{ "misc_generic_trash_ashtray", THING_TRAY, false },
@@ -174,6 +175,9 @@ static const sf_meat_t sf_meat[] = {
 /* (five of each, by its two axes and up) */
 static const signed char sf_melons[5][3] = { { 0, 0, 20 }, { 0, -8, 20 }, { 0, -16, 20 }, { 0, -4, 27 }, { 0, -12, 27 } };
 static const signed char sf_oranges[5][3] = { { 2, 8, 18 }, { -2, 8, 18 }, { 0, 12, 18 }, { 4, 12, 18 }, { -8, 18, 18 } };
+
+#define LAMP_SHOT "ghoul/objects/light/lamp_hang/shot.ghb"
+#define LAMP_SHOT_OFF "ghoul/objects/light/lamp_hang/shot_off.ghb"
 
 #define BANNER "ghoul/objects/generic/banner_generic/banner.ghb"
 #define BANNER_HIT "ghoul/objects/generic/banner_generic/pain.ghb"
@@ -778,6 +782,60 @@ SF_StandHas(edict_t *stand, const char *classname, const signed char (*at)[3])
 	}
 }
 
+/* a fish swims to and fro: pos1, pos2, and which of them is ahead (style) */
+static void
+SF_FishSwims(edict_t *self)
+{
+	vec3_t v;
+	float *to = self->style ? self->pos1 : self->pos2;
+
+	VectorSubtract(to, self->s.origin, v);
+
+	if (VectorLength(v) < 10)
+	{
+		self->style = !self->style;
+		to = self->style ? self->pos1 : self->pos2;
+		VectorSubtract(to, self->s.origin, v);
+	}
+
+	VectorNormalize(v);
+	vectoangles(v, self->s.angles);
+	VectorMA(self->s.origin, 20 * FRAMETIME, v, self->s.origin);
+	gi.linkentity(self);
+}
+
+/* a basin comes off its wall, and is broken by the floor */
+static void
+SF_SinkFalls(edict_t *self)
+{
+	edict_t *it = G_Spawn();
+	vec3_t forward;
+
+	AngleVectors(self->s.angles, forward, NULL, NULL);
+	it->classname = "misc_generic_sink";
+	it->s.renderfx = self->s.renderfx;
+	it->s.modelindex = self->s.modelindex;
+	it->s.skinnum = 1;
+	VectorCopy(self->s.angles, it->s.angles);
+	VectorMA(self->s.origin, 5, forward, it->s.origin);
+	VectorCopy(self->mins, it->mins);
+	VectorCopy(self->maxs, it->maxs);
+	VectorSet(it->velocity, 0, 0, 0);
+	T_KIND(it) = THING_SINK;
+	self->solid = SOLID_NOT;
+	gi.linkentity(self);
+	gi.linkentity(it);
+	SF_DoesToo(it, DOES_MOVE | IS_LOOSE);
+}
+
+static void
+SF_SinkBreaks(edict_t *self)
+{
+	gi.positioned_sound(self->s.origin, g_edicts, CHAN_AUTO, gi.soundindex("impact/break/ceramic.wav"), 0.6f, ATTN_NORM, 0);
+	SF_Pieces(self->s.origin, 8, 15, 0);
+	G_FreeEdict(self);
+}
+
 void
 SF_ThingPain(edict_t *self, edict_t *other, float kick, int damage)
 {
@@ -977,6 +1035,13 @@ SF_ThingPain(edict_t *self, edict_t *other, float kick, int damage)
 			}
 
 			break;
+		case THING_BAG:
+			SF_Chunks(self->s.origin, (float *)nowhere, 3, 1, CHUNKS_PAPERS, 0, nowhere);
+			SF_AwayFrom(self, other, v);
+			VectorScale(v, (10 + random() * 5) * damage, self->velocity);
+			T_TURNS(self)[YAW] = 20 * v[1];
+			SF_ThingFlies(self);
+			break;
 		case THING_TRASH:
 			if (first)
 			{
@@ -1057,7 +1122,11 @@ SF_ThingPain(edict_t *self, edict_t *other, float kick, int damage)
 				gi.sound(self, CHAN_ITEM, gi.soundindex(va("weapons/fx/rics/ric%d.wav", 1 + SF_Some(self, 3))), 0.6f, ATTN_NORM, 0);
 			}
 
-			if (!(T_DOES(self) & DOES_LOOP) && (self->count > 1))
+			if (lamp && !strcmp(self->classname, "light_generic_lamp_hang"))
+			{
+				SF_PlayModel(self, (self->spawnflags & 1) ? LAMP_SHOT_OFF : LAMP_SHOT, DOES_ONCE);
+			}
+			else if (!(T_DOES(self) & DOES_LOOP) && (self->count > 1))
 			{
 				self->wait = 0;
 				SF_DoesToo(self, DOES_ONCE);
@@ -1076,7 +1145,29 @@ SF_ThingDie(edict_t *self, edict_t *inflictor, edict_t *attacker, int damage, ve
 	{
 		case THING_SINK:
 			SF_Sprays(self, "environ/k_waterspout3", true);
-			break;
+			SF_SinkFalls(self);
+			G_UseTargets(self, attacker);
+
+			if (self->inuse)
+			{
+				G_FreeEdict(self);
+			}
+
+			return;
+		case THING_SPEAKER:
+			/* (it comes down, and lies there) */
+			self->takedamage = DAMAGE_NO;
+			SF_Sparks(self->s.origin);
+			SF_PlayModel(self, (self->spawnflags & 4) ? "ghoul/:speaker_down_bare" : "ghoul/objects/generic/speaker/speaker_down.ghb", 0);
+			SF_AwayFrom(self, inflictor, self->velocity);
+			VectorScale(self->velocity, 5.0f * damage, self->velocity);
+			self->velocity[2] = 0;
+			T_TURNS(self)[YAW] = 10 + 0.1f * damage + SF_Some(self, 10);
+			self->mins[2] = -5;
+			self->maxs[2] = 5;
+			SF_ThingFlies(self);
+			gi.linkentity(self);
+			return;
 		case THING_URINAL:
 			SF_Sprays(self, "environ/k_waterspout3", true);
 			break;
@@ -1199,6 +1290,7 @@ SF_ThingUse(edict_t *self, edict_t *other, edict_t *activator)
 			SF_DoesToo(self, DOES_SPIN);
 			break;
 		case THING_BARREL:
+		case THING_TANK:
 			SF_PropDie(self, self, activator ? activator : self, 100, self->s.origin);
 			break;
 		case THING_TV_WALL:
@@ -1310,6 +1402,17 @@ SF_ThingThink(edict_t *self)
 	if (T_DOES(self) & DOES_MOVE)
 	{
 		SF_ThingMoves(self);
+
+		if ((T_DOES(self) & IS_LOOSE) && (T_RESTS(self) || !(T_DOES(self) & DOES_MOVE)))
+		{
+			SF_SinkBreaks(self);
+			return;
+		}
+	}
+
+	if (T_DOES(self) & DOES_SWIM)
+	{
+		SF_FishSwims(self);
 	}
 
 	if ((T_DOES(self) & DOES_TURN) && !SF_SeatTurns(self))
@@ -1328,7 +1431,11 @@ SF_ThingThink(edict_t *self)
 				T_DOES(self) &= ~DOES_ONCE;
 				self->wait = 0;
 
-				if (T_KIND(self) == THING_MEAT)
+				if (!strcmp(self->classname, "light_generic_lamp_hang"))
+				{
+					SF_PlayModel(self, (self->spawnflags & 1) ? SF_Lamp(self)->off : SF_Lamp(self)->on, (self->spawnflags & 16) ? 0 : DOES_LOOP);
+				}
+				else if (T_KIND(self) == THING_MEAT)
 				{
 					SF_MeatHangs(self);
 				}
@@ -1520,6 +1627,14 @@ SF_LampBegins(edict_t *ent, const sf_lamp_t *lamp)
 		ent->die = SF_PropDie;
 	}
 
+	if (!strcmp(ent->classname, "light_generic_lamp_hang"))
+	{
+		SF_PrecacheModel(lamp->on);
+		SF_PrecacheModel(lamp->off);
+		SF_PrecacheModel(LAMP_SHOT);
+		SF_PrecacheModel(LAMP_SHOT_OFF);
+	}
+
 	if (lamp->swings)
 	{
 		SF_Precaches("weapons/fx/rics/ric1.wav weapons/fx/rics/ric2.wav weapons/fx/rics/ric3.wav", "");
@@ -1707,6 +1822,32 @@ SF_Thing(edict_t *ent, float speed, int count)
 		case THING_BOOTH:
 			SF_Precaches("ambient/models/phone/hit.wav", "");
 			break;
+		case THING_FISH:
+			/* (its angles are a place) */
+			if (ent->s.angles[0] || ent->s.angles[2])
+			{
+				VectorCopy(ent->s.origin, ent->pos1);
+				VectorCopy(ent->s.angles, ent->pos2);
+				ent->style = 0;
+				SF_DoesToo(ent, DOES_SWIM);
+				SF_FishSwims(ent);
+			}
+
+			break;
+		case THING_SPEAKER:
+			SF_Precaches("", "environ/wallspark");
+			SF_PrecacheModel((ent->spawnflags & 4) ? "ghoul/:speaker_down_bare" : "ghoul/objects/generic/speaker/speaker_down.ghb");
+
+			if (ent->spawnflags & 4)
+			{
+				SF_SetModel(ent, "ghoul/:speaker_bare");
+				ent->mins[2] = -5;
+			}
+
+			break;
+		case THING_TANK:
+			SF_Precaches("", "weapons/world/airexplode environ/quickfireburst");
+			/* fall through */
 		case THING_BARREL:
 			ent->use = ent->targetname ? SF_ThingUse : NULL;
 			break;

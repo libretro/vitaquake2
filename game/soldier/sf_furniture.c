@@ -26,6 +26,7 @@ typedef struct
 } sf_furniture_t;
 
 static const sf_furniture_t sf_furniture[] = {
+	{ "light_generic_candelabra", "ghoul/:candelabra", 3, 0, 0, 0, 0, 0, 0, 0, 0 },
 	{ "misc_castle_chair", "ghoul/:castle_chair", 5, 4, 3, 12, 10, 38, 40, -6, -2 },
 	{ "misc_castle_chair_big", "ghoul/:castle_chair_big", 5, 2, 0, 0, 2, 0, 40, -8.7f, -2 },
 	{ "misc_generic_bench", "ghoul/:bench", 1, 0, 0, 0, 0, 0, 0, 0, 0 },
@@ -168,6 +169,13 @@ SF_Loses(edict_t *self, const sf_furniture_t *f, int part, qboolean pieces)
 	VectorMA(at, (mins[2] + maxs[2]) / 2, up, at);
 	VectorClear(none);
 	SF_MadeOf(self, &kind, &surface);
+
+	if (!strcmp(f->classname, "light_generic_candelabra"))
+	{
+		kind = 31;
+		surface = 35;
+	}
+
 	SF_Chunks(at, none, 5, 1, kind, surface, none);
 }
 

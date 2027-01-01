@@ -31,6 +31,9 @@ static const kitdef_t	kits[] = {
 	{ "bookshelf", "objects/generic/bookcase/case DUMMY01 /objects/generic/bookshelf/shelf DUMMY01 DUMMY02 /objects/generic/bookshelf/shelf DUMMY04 DUMMY03 /objects/generic/bookshelf/shelf DUMMY01" },
 	{ "bunk", "objects/generic/bunk/side2 DUMMY05 side1 DUMMY05 DUMMY01 bed DUMMY02 DUMMY03 bed DUMMY02 DUMMY03 side2 DUMMY03", NULL, "SIDE02" },
 	{ "gun_big_barrels", "objects/generic/gun_big/gunright - gunleft -" },
+	/* (one that hangs by what is not it) */
+	{ "speaker_bare", "objects/generic/speaker/speaker", NULL, "_ARM01" },
+	{ "speaker_down_bare", "objects/generic/speaker/speaker_down", NULL, "_ARM01" },
 	{ "table1", "objects/generic/table1/top DUMMY01 leg DUMMY01 DUMMY02 leg DUMMY01 DUMMY03 leg DUMMY01 DUMMY04 leg DUMMY01 DUMMY05 back DUMMY05" },
 	{ "train", "objects/generic/train_generic/train HEADLIGHT1 /objects/generic/beam/beam TO_HEADLIGHT HEADLIGHT2 /objects/generic/beam/beam TO_HEADLIGHT" },
 	{ "tv_ceiling", "objects/generic/tv_ceiling/tv DUMMY01 supports DUMMY01" },

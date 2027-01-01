@@ -934,7 +934,9 @@ lamp is another model when it is off, or the same without some of its parts:
 `kits` in `ghoulkit.c`, whose last column is what is not there. Furniture loses
 its pieces one at a time (`sf_furniture.c`): they are its kit's, in that order,
 and a bit of the thing's picture number each, from bit 16, says which are gone.
-The trains are in `sf_train.c`. The trucks are in `sf_truck.c`: a kit
+A thing takes
+the room its model does, but for those with a beam or a glow (`sf_rooms`) and
+those that are in nobody's way (`sf_airy`), in `sf_props.c`. The trains are in `sf_train.c`. The trucks are in `sf_truck.c`: a kit
 whose `turns` is set has its frame number say how far its pieces have turned (a
 wheel, a globe, a lamp), not which frame it is in. A piece may hang on another
 piece (`1:BOLT`), and has that one's frames then.

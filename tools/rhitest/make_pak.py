@@ -26,7 +26,7 @@ import struct
 import sys
 
 # (Soldier of Fortune's layout)
-SOF_MODES = ('sof', 'softruck', 'sofstand', 'sofshelf', 'sofpasses', 'sofrail', 'sofchair', 'softurned', 'sofshove', 'soflit', 'sofwatch', 'sofscreen', 'sofsteps', 'sofmiss', 'sofcase', 'sofkneel', 'sofroll', 'sofhand', 'sofleg', 'sofdark', 'sofblind', 'sofdown', 'sofwrithe', 'sofaside', 'sofheels', 'sofarmor', 'sofgreet', 'sofface', 'soffirm', 'sofhear', 'sofhush', 'soflean', 'sofscope', 'sofbare', 'sofman', 'sofpast', 'soffoe', 'sofscene', 'sofsound', 'sofeffect', 'sofequip', 'sofmission', 'sofdog', 'sofmenu', 'sofpage', 'sofhead', 'sofarm', 'sofsleeve', 'sofmask', 'sofblown', 'sofgren', 'sofbreak', 'soflamp', 'sofgun', 'sofdekker', 'sofuse', 'sofgone',
+SOF_MODES = ('sof', 'sofroom', 'soffish', 'softruck', 'sofstand', 'sofshelf', 'sofpasses', 'sofrail', 'sofchair', 'softurned', 'sofshove', 'soflit', 'sofwatch', 'sofscreen', 'sofsteps', 'sofmiss', 'sofcase', 'sofkneel', 'sofroll', 'sofhand', 'sofleg', 'sofdark', 'sofblind', 'sofdown', 'sofwrithe', 'sofaside', 'sofheels', 'sofarmor', 'sofgreet', 'sofface', 'soffirm', 'sofhear', 'sofhush', 'soflean', 'sofscope', 'sofbare', 'sofman', 'sofpast', 'soffoe', 'sofscene', 'sofsound', 'sofeffect', 'sofequip', 'sofmission', 'sofdog', 'sofmenu', 'sofpage', 'sofhead', 'sofarm', 'sofsleeve', 'sofmask', 'sofblown', 'sofgren', 'sofbreak', 'soflamp', 'sofgun', 'sofdekker', 'sofuse', 'sofgone',
              'soforder', 'sofkill', 'sofhostage', 'sofhostages', 'sofmonitor', 'sofbang', 'sofsides', 'sofbody', 'sofshine', 'sofaim', 'sofaims', 'sofglass', 'sofhalf', 'soffog', 'sofedge', 'sofneck', 'sofgroin', 'sofsaves', 'sofcarry', 'sofalarm', 'sofself')
 
 
@@ -391,6 +391,8 @@ SOF_THINGS = {
     'softruck': (b'{\n"classname" "misc_iraq_flatbed"\n"origin" "90 0 -10"\n"angle" "180"\n"spawnflags" "4"\n"speed" "40"\n"distance" "60"\n"targetname" "truck"\n}\n'
                  b'{\n"classname" "trigger_always"\n"origin" "0 0 0"\n"target" "truck"\n"delay" "1"\n}\n', 'iraq/flatbed/off', None),
     'sofstand': (b'{\n"classname" "misc_iraq_fruit_stand"\n"health" "10"\n"origin" "0 0 -4"\n"angle" "180"\n}\n', 'iraq/fruit_stand/fruit_stand', None),
+    'sofroom': (b'{\n"classname" "light_generic_emergency"\n"origin" "0 50 0"\n"spawnflags" "1"\n"targetname" "lit"\n}\n', 'light/emergency/emergency', None),
+    'soffish': (b'{\n"classname" "misc_generic_fish"\n"origin" "60 60 0"\n"angles" "60 -60 10"\n}\n', 'generic/fish/fish', None),
     'sofchair': (b'{\n"classname" "misc_generic_chair_legs"\n"origin" "0 -7 -1"\n"angle" "180"\n"spawnflags" "2"\n}\n', 'generic/chair_legs/legs', None),
 }
 
@@ -1902,6 +1904,10 @@ def main():
                 if mode == 'soffog':
                     files['ghoul/objects/generic/barrel_chemical/barrel.ghb'] = ghb('BOX', 24.0, opacity=0.5)
                     files['ghoul/objects/generic/barrel_chemical/box.tga'] = tga(32, 32, lambda x, y: (40, 230, 20))
+                if mode == 'sofroom':
+                    # (its light is as wide as the room, and it is not)
+                    files['ghoul/objects/light/emergency/emergency.ghb'] = ghb('BOX', 60.0)
+                    files['ghoul/objects/light/emergency/emergency_off.ghb'] = ghb('BOX', 6.0)
                 if mode == 'soflit':
                     files['ghoul/objects/light/emergency/emergency_off.ghb'] = ghb('BOX', 24.0)
                 if heard:

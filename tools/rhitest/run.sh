@@ -560,7 +560,7 @@ states() { # the frontend's save states (qcommon/savestate.c)
    done
    # (Heretic II's and Soldier of Fortune's: spells, scripts, people who look for
    # the player, effects)
-   for mode in h2spell h2scene h2lead sofalarm sofscene sofdekker sofeffect sofscope soflean sofkneel sofleg sofwrithe sofaside sofface sofheels soffoe sofshove soflit sofpasses sofchair softruck sofstand; do
+   for mode in h2spell h2scene h2lead sofalarm sofscene sofdekker sofeffect sofscope soflean sofkneel sofleg sofwrithe sofaside sofface sofheels soffoe sofshove soflit sofpasses sofchair softruck sofstand soffish; do
       lean=; [ $mode != soflean ] || lean=RHITEST_LEAN=1
       MAKE_PAK_QUIET=1 python3 $T/make_pak.py "$WORK/fight.$mode" $mode || { fails=$((fails + 1)); continue; }
       in_mode() { env RHITEST_SAVES="$WORK/state.dir" ${dump:-} $lean "$WORK/host_state" "$CORE" "$(ls "$WORK/fight.$mode"/base/*.pak)" "$@"; }
@@ -1196,6 +1196,12 @@ linux() {
    check "core in software: ...on wheels that turn" colour "$WORK/seen.rgba" 960 544 41 162 255 200 9000 0 370 960 30
    check "core in software: ...there is fruit on a stand" prop sofstand 1:7:1 41 166 255 17500 20500
    check "core in software: ...which is all about when that breaks" prop sofstand 130:13:4 41 166 255 1000 9000
+   # (a lamp's light is no wall; a fish swims from its left to its right)
+   for m in sofroom soffish; do python3 $T/make_pak.py "$WORK/$m" $m || fails=$((fails + 1)); done
+   passes() { ( RHITEST_STICK=130:160; export RHITEST_STICK; prop sofroom 1:7:1 173 0 239 0 0 ); }
+   check "core in software: ...a lamp hangs beside the player" prop sofroom 1:7:1 173 0 239 8000 13000
+   check "core in software: ...who walks by it" passes
+   check "core in software: ...a fish swims" prop soffish 1:7:1 202 0 239 5000 30000 500 0 460 544
    # (who is no foe says something when he is talked to; and who wore armor
    # leaves it, for the player to put on)
    for m in sofgreet sofarmor; do python3 $T/make_pak.py "$WORK/$m" $m || fails=$((fails + 1)); done

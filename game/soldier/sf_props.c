@@ -30,6 +30,7 @@ typedef struct
 } sf_break_t;
 
 static const sf_break_t sf_breaks[] = {
+	{ "light_generic_candelabra", 500, 28, 10, 0, 1 },
 	{ "misc_bosnia_searchlight", 1000, 28, 9, 0, 0 },
 	{ "misc_castle_armor", 500, 28, 9, 0, 0 },
 	{ "misc_castle_bust", 1000, 18, 16, 0, 0 },
@@ -135,6 +136,37 @@ static const sf_break_t sf_breaks[] = {
 	{ "misc_uganda_rocket_core", 500, 28, 9, 11, 1 },
 	{ "misc_uganda_rocket_engine", 500, 28, 9, 20, 1 },
 	{ "misc_uganda_side_o_beef", 500, 27, 32, 14, 1 }
+};
+
+/* What has a beam or a glow in its model, or hangs in the way, takes no more
+ * room than this */
+typedef struct
+{
+	const char *classname;
+	short mins[3], maxs[3];
+} sf_room_t;
+
+static const sf_room_t sf_rooms[] = {
+	{ "light_generic_candelabra_small", { -10, -5, -17 }, { 10, 5, 0 } },
+	{ "light_generic_caged", { -3, -3, -10 }, { 3, 3, 5 } },
+	{ "light_generic_emergency", { -6, -6, -5 }, { 6, 6, 5 } },
+	{ "light_generic_emergency_blue", { -6, -6, -5 }, { 6, 6, 5 } },
+	{ "light_generic_hanging", { -10, -10, -6 }, { 10, 10, 44 } },
+	{ "light_generic_lantern", { -7, -6, -22 }, { 7, 6, 22 } },
+	{ "light_generic_military_door_outside", { -19, -22, -8 }, { 19, 27, 10 } },
+	{ "misc_generic_banner", { -4, -51, -70 }, { 4, 51, 70 } },
+	{ "misc_generic_car_american", { -69, -30, -25 }, { 69, 30, 25 } },
+	{ "misc_generic_car_european", { -91, -33, -28 }, { 91, 33, 30 } },
+	{ "misc_generic_flag_pole", { -4, -65, -417 }, { 4, 38, 36 } },
+	{ "misc_iraq_stealth", { -32, -32, -54 }, { 32, 32, 53 } },
+	{ "misc_tokyo_fan", { -14, -24, -32 }, { 19, 24, 32 } },
+	{ "misc_tokyo_gong", { -3, -29, -34 }, { 3, 29, 34 } }
+};
+
+/* ...and these none at all */
+static const char *sf_airy[] = {
+	"light_generic_alley_wall", "light_generic_street_modern", "misc_bosnia_searchbeam", "misc_generic_light_beam",
+	"misc_generic_light_flare", "misc_generic_web_moss_animated", "misc_iraq_tree_palm"
 };
 
 static const sf_prop_t sf_props[] = {
@@ -468,6 +500,13 @@ SF_PropDie(edict_t *self, edict_t *inflictor, edict_t *attacker, int damage, vec
 		SF_Noise(self->s.origin);
 		SF_Alarm(0.5f);
 		SF_Blast(self, attacker, self, self->s.origin, (float)blast, 0, radius, MOD_BARREL);
+
+		/* (gas burns) */
+		if (strcmp(self->classname, "misc_generic_barrel_chemical"))
+		{
+			self->health = 100;
+			SF_IgniteUse(self, self, self);
+		}
 	}
 
 	G_UseTargets(self, attacker);
@@ -510,6 +549,7 @@ SF_CanBreak(edict_t *ent)
 		if (!strncmp(ent->classname, "misc_generic_tank_", 18) || !strcmp(ent->classname, "misc_generic_barrel_chemical"))
 		{
 			SF_EffectIndex("weapons/world/airexplode");
+			SF_EffectIndex("environ/quickfireburst");
 		}
 	}
 }
@@ -519,7 +559,7 @@ SF_SpawnProp(edict_t *ent)
 {
 	const sf_prop_t *p;
 	float ms, size, speed = ent->speed;
-	int frames, count = ent->count;
+	int frames, i, count = ent->count;
 
 	for (p = sf_props; p->classname && strcmp(p->classname, ent->classname); p++)
 	{
@@ -537,14 +577,25 @@ SF_SpawnProp(edict_t *ent)
 		return true;
 	}
 
-	SF_TurnBox(ent);
+	/* (its level may have it drawn larger, which it is not) */
+	size = (p->size > 0) ? p->size : 1;
+	VectorScale(ent->mins, size, ent->mins);
+	VectorScale(ent->maxs, size, ent->maxs);
 
-	size = ((st.scale > 0) ? st.scale : 1) * ((p->size > 0) ? p->size : 1);
+	for (i = 0; i < (int)(sizeof(sf_rooms) / sizeof(sf_rooms[0])); i++)
+	{
+		if (!strcmp(sf_rooms[i].classname, ent->classname))
+		{
+			VectorCopy(sf_rooms[i].mins, ent->mins);
+			VectorCopy(sf_rooms[i].maxs, ent->maxs);
+		}
+	}
+
+	SF_TurnBox(ent);
+	size *= (st.scale > 0) ? st.scale : 1;
 
 	if (size != 1)
 	{
-		VectorScale(ent->mins, size, ent->mins);
-		VectorScale(ent->maxs, size, ent->maxs);
 		SF_Resize(ent, size);
 	}
 
@@ -565,6 +616,14 @@ SF_SpawnProp(edict_t *ent)
 	ent->solid = SOLID_BBOX;
 	ent->clipmask = MASK_SOLID;
 
+	for (i = 0; i < (int)(sizeof(sf_airy) / sizeof(sf_airy[0])); i++)
+	{
+		if (!strcmp(sf_airy[i], ent->classname))
+		{
+			ent->solid = SOLID_NOT;
+		}
+	}
+
 	if (frames > 1)
 	{
 		ent->count = frames;
@@ -581,7 +640,8 @@ SF_SpawnProp(edict_t *ent)
 		ent->use = SF_ValveUse;
 		gi.soundindex("ambient/models/valve/valveturn.wav");
 	}
-	else if (!strcmp(ent->classname, "misc_generic_wpn_c4") && (ent->spawnflags & 4))
+	else if ((ent->spawnflags & 4) && (!strcmp(ent->classname, "misc_generic_wpn_c4") ||
+		!strcmp(ent->classname, "misc_generic_forklift") || !strcmp(ent->classname, "misc_generic_car_european")))
 	{
 		ent->svflags |= SVF_NOCLIENT;
 		ent->solid = SOLID_NOT;
