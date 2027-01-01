@@ -356,6 +356,8 @@ typedef struct
 	float scale; /* (Heretic II: how large a fire or a puff of smoke is) */
 	char *pain_target; /* (Heretic II: what a hurt monster sets off) */
 	int noweapons;
+	int setweapons;
+	char *killfacing; /* (Soldier of Fortune) */
 	int maxdeadhostages; /* (Soldier of Fortune) */
 	char *soundname, *musicset;
 	int startmusic;
@@ -1141,6 +1143,7 @@ extern int sf_person_look;
 /* why the player has nothing in his hands, in the world's "style" */
 #define SF_UNARMED 1 /* the level is one for that */
 #define SF_HOLSTERED 2 /* he put it away */
+#define SF_GIVEN 4 /* (and not why: what he has is the level's) */
 
 void SF_TurnBox(edict_t *ent);
 void SF_Resize(edict_t *ent, float size);
@@ -1152,6 +1155,7 @@ qboolean SF_SpawnTrigger(edict_t *ent);
 void SF_LoadBriefing(void);
 qboolean SF_HasMenus(void);
 void SF_Outfit(gclient_t *client);
+qboolean SF_FallsThere(edict_t *self);
 /* what is counted (the first three are where older saved games have them) */
 enum { SF_KILLED, SF_FRIENDS, SF_HEADSHOTS, SF_THROATSHOTS, SF_NETHERSHOTS, SF_GIBS, SF_SAVES, SF_CASH, SF_COUNTS };
 #define SF_COUNTS_FIRST SF_THROATSHOTS
@@ -1306,6 +1310,12 @@ qboolean SF_CutInTwo(edict_t *who, vec3_t dir);
 void SF_PrecacheGore(void);
 void SF_Chunks(vec3_t at, vec3_t dir, int count, int size, int kind, int surface, const vec3_t room);
 void SF_Middle(edict_t *ent, vec3_t at);
+void SF_Thing(edict_t *ent, float speed, int count);
+void SF_ThingGone(edict_t *self);
+qboolean SF_ThingForKey(const edict_t *it);
+void SF_SetModel(edict_t *ent, const char *name);
+int SV_GhoulIndex(char *name);
+void SF_PropDie(edict_t *self, edict_t *inflictor, edict_t *attacker, int damage, vec3_t point);
 void SF_Step(edict_t *who, int how);
 int SF_PersonSteps(edict_t *self, int feet, qboolean heavy);
 void SF_PlayerSteps(edict_t *ent, float speed, int cycle);

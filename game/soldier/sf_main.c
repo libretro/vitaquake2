@@ -55,7 +55,7 @@ SF_Spawn(edict_t *ent)
 		SF_AlarmLevel(st.spawns);
 		SF_LevelScript(st.script);
 		SF_MayLose(st.maxdeadhostages);
-		ent->style = st.noweapons ? SF_UNARMED : 0;
+		ent->style = st.noweapons ? SF_UNARMED : (st.setweapons == 1) ? SF_GIVEN : 0;
 		return false;
 	}
 

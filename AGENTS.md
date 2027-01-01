@@ -926,6 +926,13 @@ take none of a level's 256, and which of them it is, is `SF_OneOf`'s: a number
 drawn for it (`randk`) would change what happens after it. In a scene, what happens near its camera is sent as
 well as what happens near the player (`SV_Multicast`).
 
+What the things in a level do is in `sf_things.c` (`sf_things` has what each
+is, and whether it can be pushed), what they are in pieces of in `sf_props.c`.
+They think only while something is going on (`DOES_...`), and move by
+themselves (`SF_ThingMoves`), not as one of the engine's kinds of movement. A
+lamp is another model when it is off, or the same without some of its parts:
+`kits` in `ghoulkit.c`, whose last column is what is not there.
+
 The skill (`skill`, 0 to 5) is a row of `sf_skills` in `sf_outfit.c`: how
 tough they are, how many come, how many saves a level has. 5 is what the
 player chose (`sk_toughness`, `sk_spawning`, `sk_saving`, latched, so that

@@ -52,6 +52,13 @@ SF_HasMenus(void)
 	return !deathmatch->value && !coop->value && (FS_LoadFile("menus/main.rmf", NULL) > 0);
 }
 
+/* (the one level that has its own for him) */
+static const struct { const char *item; int count; } sf_given[] = {
+	{ "item_weapon_knife", 1 }, { "item_weapon_pistol1", 1 }, { "item_weapon_shotgun", 1 },
+	{ "item_ammo_sp_pistol", 128 }, { "item_ammo_sp_shotgun", 32 }, { "item_equip_armor", 100 },
+	{ "item_equip_c4", 2 }, { "item_equip_flashpack", 5 }
+};
+
 /* He has what was chosen, and nothing else. */
 void
 SF_Outfit(gclient_t *client)
@@ -59,6 +66,34 @@ SF_Outfit(gclient_t *client)
 	cvar_t *chosen = gi.cvar("sof_outfit", "0", 0);
 	gitem_t *item, *best = NULL;
 	int i, count;
+
+	if ((g_edicts->style & SF_GIVEN) && !deathmatch->value)
+	{
+		gi.cvar_set("sof_outfit", "0");
+		memset(client->pers.inventory, 0, sizeof(client->pers.inventory));
+
+		for (i = 0; i < (int)(sizeof(sf_given) / sizeof(sf_given[0])); i++)
+		{
+			item = FindItemByClassname((char *)sf_given[i].item);
+
+			if (!item)
+			{
+				continue;
+			}
+
+			client->pers.inventory[ITEM_INDEX(item)] = sf_given[i].count;
+
+			if (i < 3)
+			{
+				SF_FillClip(client, item);
+				best = item;
+			}
+		}
+
+		client->pers.weapon = best;
+		client->pers.selected_item = best ? ITEM_INDEX(best) : 0;
+		return;
+	}
 
 	if (!chosen->value || deathmatch->value)
 	{

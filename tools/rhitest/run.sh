@@ -560,7 +560,7 @@ states() { # the frontend's save states (qcommon/savestate.c)
    done
    # (Heretic II's and Soldier of Fortune's: spells, scripts, people who look for
    # the player, effects)
-   for mode in h2spell h2scene h2lead sofalarm sofscene sofdekker sofeffect sofscope soflean sofkneel sofleg sofwrithe sofaside sofface sofheels soffoe; do
+   for mode in h2spell h2scene h2lead sofalarm sofscene sofdekker sofeffect sofscope soflean sofkneel sofleg sofwrithe sofaside sofface sofheels soffoe sofshove soflit; do
       lean=; [ $mode != soflean ] || lean=RHITEST_LEAN=1
       MAKE_PAK_QUIET=1 python3 $T/make_pak.py "$WORK/fight.$mode" $mode || { fails=$((fails + 1)); continue; }
       in_mode() { env RHITEST_SAVES="$WORK/state.dir" ${dump:-} $lean "$WORK/host_state" "$CORE" "$(ls "$WORK/fight.$mode"/base/*.pak)" "$@"; }
@@ -1145,6 +1145,26 @@ linux() {
    check "core's sound: ...one that goes by him" sof_heard sofmiss 1:7:1
    check "core's sound: ...his weapon's cases fall down" sof_heard sofcase 130:13:100
    check "core's sound: ...and not when he does not shoot" not_heard sofcase 1:7:1
+   # (a barrel is pushed away, a lamp is switched on, a camera sees him, a
+   # screen is shot; and a death that is to be seen only from a side is not)
+   for m in sofshove soflit sofwatch sofscreen softurned; do python3 $T/make_pak.py "$WORK/$m" $m || fails=$((fails + 1)); done
+   shoves() {
+      rm -rf "$WORK/sofshove/base/save"
+      env RHITEST_STICK=$1 RHITEST_PICTURE="$WORK/seen.rgba" "$WORK/host_soft" "$CORE" "$WORK/sofshove/base/pak0.pak" 420 960x544 960 544 > "$WORK/log.txt" 2>&1 &&
+         colour "$WORK/seen.rgba" 960 544 214 44 218 $2 $3
+   }
+   turned() {
+      env RHITEST_VERBOSE=1 RHITEST_PAD=120:13:150,350:2:4 "$WORK/host_soft" "$CORE" "$WORK/softurned/base/pak0.pak" 400 320x240 320 240 > "$WORK/log.txt" 2>&1 || return 1
+      tr '\r' '\n' < "$WORK/log.txt" > "$WORK/met.txt"
+      grep -a -q '"stat_guyskilled" is "1 .(1)"' "$WORK/met.txt" && ! grep -a "man is dead" "$WORK/met.txt"
+   }
+   check "core in software: ...a barrel stands before the player" shoves 9000:1 20000 50000
+   check "core in software: ...and he pushes it away" shoves 150:200 0 9000
+   check "core's sound: ...a lamp is switched on, and is heard" sof_heard soflit 1:7:1
+   check "core's sound: ...a camera sees the player" sof_heard sofwatch 1:7:1
+   check "core's sound: ...a screen breaks" env RHITEST_AUDIO=1500 RHITEST_TONES=230:300 RHITEST_PAD=130:13:20 "$WORK/host_soft" "$CORE" "$WORK/sofscreen/base/pak0.pak" 400 320x240 320 240
+   check "core's sound: ...and not by itself" not_heard sofscreen 1:7:1
+   check "core in software: ...what goes by how somebody looks as he dies does" turned
    # (who is no foe says something when he is talked to; and who wore armor
    # leaves it, for the player to put on)
    for m in sofgreet sofarmor; do python3 $T/make_pak.py "$WORK/$m" $m || fails=$((fails + 1)); done

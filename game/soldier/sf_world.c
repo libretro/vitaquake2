@@ -184,7 +184,7 @@ SF_ForKey(const edict_t *it)
 			!strcmp(it->classname, "trigger_once")));
 	}
 
-	if (it->use == door_secret_use)
+	if ((it->use == door_secret_use) || SF_ThingForKey(it))
 	{
 		return true;
 	}

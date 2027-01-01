@@ -26,7 +26,7 @@ import struct
 import sys
 
 # (Soldier of Fortune's layout)
-SOF_MODES = ('sof', 'sofsteps', 'sofmiss', 'sofcase', 'sofkneel', 'sofroll', 'sofhand', 'sofleg', 'sofdark', 'sofblind', 'sofdown', 'sofwrithe', 'sofaside', 'sofheels', 'sofarmor', 'sofgreet', 'sofface', 'soffirm', 'sofhear', 'sofhush', 'soflean', 'sofscope', 'sofbare', 'sofman', 'sofpast', 'soffoe', 'sofscene', 'sofsound', 'sofeffect', 'sofequip', 'sofmission', 'sofdog', 'sofmenu', 'sofpage', 'sofhead', 'sofarm', 'sofsleeve', 'sofmask', 'sofblown', 'sofgren', 'sofbreak', 'soflamp', 'sofgun', 'sofdekker', 'sofuse', 'sofgone',
+SOF_MODES = ('sof', 'softurned', 'sofshove', 'soflit', 'sofwatch', 'sofscreen', 'sofsteps', 'sofmiss', 'sofcase', 'sofkneel', 'sofroll', 'sofhand', 'sofleg', 'sofdark', 'sofblind', 'sofdown', 'sofwrithe', 'sofaside', 'sofheels', 'sofarmor', 'sofgreet', 'sofface', 'soffirm', 'sofhear', 'sofhush', 'soflean', 'sofscope', 'sofbare', 'sofman', 'sofpast', 'soffoe', 'sofscene', 'sofsound', 'sofeffect', 'sofequip', 'sofmission', 'sofdog', 'sofmenu', 'sofpage', 'sofhead', 'sofarm', 'sofsleeve', 'sofmask', 'sofblown', 'sofgren', 'sofbreak', 'soflamp', 'sofgun', 'sofdekker', 'sofuse', 'sofgone',
              'soforder', 'sofkill', 'sofhostage', 'sofhostages', 'sofmonitor', 'sofbang', 'sofsides', 'sofbody', 'sofshine', 'sofaim', 'sofaims', 'sofglass', 'sofhalf', 'soffog', 'sofedge', 'sofneck', 'sofgroin', 'sofsaves', 'sofcarry', 'sofalarm', 'sofself')
 
 
@@ -376,6 +376,16 @@ def sound_sets(groups):
             out += name.encode() + b'\0\1\3' + struct.pack('<2fhH', 0.5, 1.0, waves.index(loop) if loop else -1, len(others))
             out += b''.join(struct.pack('<H', waves.index(w)) for w in others) + struct.pack('<f2B', distance, 200, 200)
     return out
+
+
+# a thing that does something: what is in the room, its model and what is heard
+SOF_THINGS = {
+    'sofshove': (b'{\n"classname" "misc_generic_barrel_chemical"\n"origin" "-10 0 -54"\n}\n', 'generic/barrel_chemical/barrel', None),
+    'soflit': (b'{\n"classname" "light_generic_emergency"\n"origin" "0 0 0"\n"spawnflags" "1"\n"style" "40"\n"targetname" "lit"\n}\n'
+               b'{\n"classname" "trigger_always"\n"origin" "0 0 0"\n"target" "lit"\n"delay" "2"\n}\n', 'light/emergency/emergency', 'ambient/models/alarm/alarm1'),
+    'sofwatch': (b'{\n"classname" "misc_generic_security_camera"\n"origin" "20 40 20"\n"angle" "180"\n"spawnflags" "8"\n"attenuation" "60"\n}\n', 'generic/security_camera/test/arm', 'ambient/models/camera/alarm'),
+    'sofscreen': (b'{\n"classname" "misc_generic_comp_monitor"\n"origin" "0 0 -5"\n"angle" "180"\n"health" "5000"\n}\n', 'generic/comp_monitor/monitor', 'impact/glassbreak/monitor'),
+}
 
 
 def sof_scene():
@@ -746,7 +756,7 @@ def box_map(mode=''):
         entities = entities.replace(b'"origin" "-64 -100 -30"', b'"origin" "-120 -100 40"')
         entities = entities.replace(b'"classname" "misc_teleporter_dest"', b'"classname" "item_ammo_sp_pistol"')
         entities = entities.replace(b'"angle" "20"', b'"angle" "0"')
-        if mode in ('sofman', 'sofpast', 'soffoe', 'sofmiss', 'sofkneel', 'sofroll', 'sofhand', 'sofleg', 'sofdark', 'sofblind', 'sofdown', 'sofwrithe', 'sofaside', 'sofheels', 'sofarmor', 'sofgreet', 'sofface', 'soflean', 'soffirm', 'sofhear', 'sofhush', 'sofhead', 'sofarm', 'sofsleeve', 'sofmask', 'sofneck', 'sofgroin', 'sofgren', 'sofshine'):
+        if mode in ('sofman', 'softurned', 'sofpast', 'soffoe', 'sofmiss', 'sofkneel', 'sofroll', 'sofhand', 'sofleg', 'sofdark', 'sofblind', 'sofdown', 'sofwrithe', 'sofaside', 'sofheels', 'sofarmor', 'sofgreet', 'sofface', 'soflean', 'soffirm', 'sofhear', 'sofhush', 'sofhead', 'sofarm', 'sofsleeve', 'sofmask', 'sofneck', 'sofgroin', 'sofgren', 'sofshine'):
             # (somebody before the player, whose death is told of: with his
             # back to him, or - soffoe - facing him, and he has seen him)
             entities = entities.replace(b'"classname" "misc_iraq_pottery"\n"origin" "40 30 -40"',
@@ -754,6 +764,10 @@ def box_map(mode=''):
                                             b'"angle" "180"' if mode in ('soffoe', 'sofmiss', 'soflean', 'sofkneel', 'sofroll', 'sofhand', 'sofaside', 'sofheels', 'sofface') else b'"angle" "180"\n"health" "5000"' if mode in ('sofleg', 'sofdark', 'sofdown') else b'"angle" "180"\n"health" "20"' if mode == 'sofwrithe' else b'"angle" "180"\n"spawnflags" "128"' if mode in ('soffirm', 'sofblind') else b'"angle" "180"\n"spawnflags" "524288"' if mode == 'sofgren' else b'"angle" "0"\n"spawnflags" "6"')
                                         + b'\n}\n{\n"classname" "trigger_relay"\n"origin" "0 0 0"\n"targetname" "said"\n"message" "The man is dead."')
             assert b'm_irq_msoldier2b' in entities
+            if mode == 'softurned':
+                # (that is told only when he looks where he does not)
+                entities = entities.replace(b'"killtarget" "said"\n', b'"killtarget" "said"\n"killfacing" "aside"\n', 1)
+                entities = entities.rstrip(b'\0') + b'{\n"classname" "info_notnull"\n"origin" "40 90 -30"\n"targetname" "aside"\n}\n\0'
         if mode in ('sofhear', 'sofhush'):
             # (...with his back to him, blind but not deaf, and the player with
             # his to him: he has a pistol, or a rifle that is not heard)
@@ -822,6 +836,9 @@ def box_map(mode=''):
                 b'{\n"classname" "item_equip_grenade"\n"origin" "-64 0 -40"\n}\n'
                 b'{\n"classname" "item_weapon_sniper_rifle"\n"origin" "-64 0 -40"\n}\n'
                 b'{\n"classname" "item_ammo_sp_auto"\n"origin" "-60 0 -40"\n}\n\0')
+        if mode in SOF_THINGS:
+            # (a thing before the player, and what sets it going)
+            entities = entities.rstrip(b'\0') + SOF_THINGS[mode][0] + b'\0'
         if mode == 'sofcarry':
             # (two that he can carry, at his feet, and one that is too much)
             entities = entities.rstrip(b'\0') + b''.join(
@@ -1639,7 +1656,7 @@ def main():
                                                   (b'OBJHEADER', b'OBJECTIVES:'), (b'OBJ1', b'- Leave'), (b'OBJ10', b'none'))))
             files['strip/box.sp'] = (b'VERSION 1\r\nID 200\r\nREFERENCE BOX\r\n'
                                      b'INDEX 1\r\n{\r\n   REFERENCE L1\r\n   TEXT_ENGLISH "It is up there."\r\n}\r\n')
-        if mode in ('sofmenu', 'sofpage', 'sofman', 'sofneck', 'sofgroin'):
+        if mode in ('sofmenu', 'sofpage', 'sofman', 'softurned', 'sofneck', 'sofgroin'):
             files.update(sof_menus())
         if mode == 'sofsound':
             files['sound/sound.ams'] = sound_sets([
@@ -1840,6 +1857,14 @@ def main():
             if mode in ('sofkneel', 'sofroll', 'sofhand', 'sofleg', 'sofdark', 'sofblind', 'sofdown', 'sofwrithe', 'sofaside'):
                 files['sound/weapons/after.wav'] = wav(22050, 0.4, 230)
             files[man + 'b.tga'] = tga(32, 32, lambda x, y: (120, 160, 90))
+            if mode in SOF_THINGS:
+                _, model, heard = SOF_THINGS[mode]
+                files['ghoul/objects/%s.ghb' % model] = ghb('BOX', 12.0 if mode == 'sofshove' else 24.0)
+                files['ghoul/objects/%s/box.tga' % model.rsplit('/', 1)[0]] = tga(32, 32, lambda x, y: (200, 0, 220))
+                if mode == 'soflit':
+                    files['ghoul/objects/light/emergency/emergency_off.ghb'] = ghb('BOX', 24.0)
+                if heard:
+                    files['sound/%s.wav' % heard] = wav(22050, 0.4, 230)
             # (who walks is heard, and where he was is seen; who is hit is
             # heard, and what only just missed him, and what a round was in)
             for names in {'sofsteps': ('player/foot/snow/snow%d',), 'sofheels': ('player/foot/snow/snow%d',), 'soffoe': ('impact/player/hit%d',),

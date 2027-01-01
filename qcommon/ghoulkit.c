@@ -17,6 +17,7 @@ typedef struct
 							 * where on it, its file (so many times its size)
 							 * and where on that */
 	const char	*skin;		/* a material, and the picture it has here */
+	const char	*off;		/* the first's meshes that are not there */
 } kitdef_t;
 
 static const kitdef_t	kits[] = {
@@ -30,6 +31,10 @@ static const kitdef_t	kits[] = {
 	{ "gun_big_barrels", "objects/generic/gun_big/gunright - gunleft -" },
 	{ "table1", "objects/generic/table1/top DUMMY01 leg DUMMY01 DUMMY02 leg DUMMY01 DUMMY03 leg DUMMY01 DUMMY04 leg DUMMY01 DUMMY05 back DUMMY05" },
 	{ "tv_ceiling", "objects/generic/tv_ceiling/tv DUMMY01 supports DUMMY01" },
+	{ "tv_ceiling_broken", "objects/generic/tv_ceiling/tv DUMMY01 supports DUMMY01", NULL, "FACE" },
+	{ "tv_wall", "objects/generic/tv_wall/tv_wall", NULL, "FACE2 FACE2B FACE2C FACE2D" },
+	{ "tv_wall_radar", "objects/generic/tv_wall/tv_wall", NULL, "FACE" },
+	{ "tv_wall_broken", "objects/generic/tv_wall/tv_wall", NULL, "FACE FACE2 FACE2B FACE2C FACE2D" },
 	{ "truck_old", "objects/bosnia/truck_old/truck DUMMY01 tire DUMMY01 DUMMY02 tire DUMMY01 DUMMY03 tire DUMMY01 DUMMY04 tire DUMMY01" },
 	{ "flatbed", "objects/iraq/flatbed/off DUMMY01 tire DUMMY05 DUMMY02 tire DUMMY05 DUMMY03 tire DUMMY05 DUMMY04 tire DUMMY05" },
 	{ "flatbed_on", "objects/iraq/flatbed/on DUMMY01 tire DUMMY05 DUMMY02 tire DUMMY05 DUMMY03 tire DUMMY05 DUMMY04 tire DUMMY05" },
@@ -39,6 +44,19 @@ static const kitdef_t	kits[] = {
 	{ "security_camera", "objects/generic/security_camera/test/arm DUMMY01 camera DUMMY01" },
 	{ "candelabra", "objects/light/candle/base DUMMY01 candle DUMMY01 DUMMY02 candle2 DUMMY01 DUMMY03 candle3 DUMMY01" },
 	{ "candelabra_small", "objects/light/candle2/base DUMMY01 /objects/light/candle/candle DUMMY01 DUMMY02 /objects/light/candle/candle2 DUMMY01 DUMMY03 /objects/light/candle/candle3 DUMMY01" },
+	/* (lamps that are off) */
+	{ "alley_wall_off", "objects/light/alley_wall/light_off", NULL, "BEAM SPRITEBALL_FLASH01" },
+	{ "caged_off", "objects/light/caged/caged", NULL, "LIGHTBULB01 SPRITEBALL_FLASH02" },
+	{ "chandelier_off", "objects/light/chandelier/swing", NULL, "SPRITEBALL_FLASH01 SPRITEBALL_FLASH02 SPRITEBALL_FLASH03 SPRITEBALL_FLASH04" },
+	{ "desk_lamp_off", "objects/light/desk_lamp/lamp_off", NULL, "SPRITEBALL_FLASH01" },
+	{ "hanging_off", "objects/light/hanging/hanging_off", NULL, "SPRITEBALL_FLASH01" },
+	{ "lamp_hang_off", "objects/light/lamp_hang/lamp_off", NULL, "SPRITEBALL_FLASH01 SPRITEBALL_FLASH02" },
+	{ "lamp_standing", "objects/light/lamp_hang/lamp", NULL, "HANDLE_LANTERN ROPE_LANTERN" },
+	{ "lantern2_off", "objects/light/lantern2/lantern2_off", NULL, "SPRITEBALL_FLASH01" },
+	{ "lantern3_off", "objects/light/lantern3/lantern3", NULL, "SPRITEBALL_FLASH01" },
+	{ "military_door_off", "objects/light/military_door_outside/light", NULL, "SPRITEBALL_FLASH01 BEAM01 LIGHT_BULB01" },
+	{ "street_modern_off", "objects/light/street_modern/modern_off", NULL, "SPRITEBALL_GLOW BEAM" },
+	{ "street_old_off", "objects/light/street_old/off", NULL, "SPRITEBALL_FLASH" },
 	/* (without its gun and its crew's heads, which look at things) */
 	{ "chopper_barrel", "enemy/chopper/barrel", NULL },
 	{ "chopper_head", "enemy/chopper/head", NULL },
@@ -133,6 +151,17 @@ qboolean GhoulKit_Open (ghoulkit_t *k, const char *name)
 		return false;
 	if (def->skin && sscanf (def->skin, "%39s %39s", k->skins[0][0], k->skins[0][1]) == 2)
 		k->numskins = 1;
+	for (text=def->off ? def->off : "" ; *text ; text+=*text == ' ')
+	{
+		for (n=0 ; *text && *text != ' ' ; text++)
+			if (n < (int)sizeof(words[0]) - 1)
+				words[1][n++] = *text;
+		words[1][n] = 0;
+		for (i=0 ; i<k->pieces[0].g->nummeshes && i<(int)sizeof(k->off)*8 ; i++)
+			if (!Q_stricmp (k->pieces[0].g->meshes[i].name, words[1]))
+				k->off[i >> 3] |= 1 << (i & 7);
+	}
+	text = def->pieces + strcspn (def->pieces, " ");
 	slash = strrchr (dir, '/');
 	slash[1] = 0;
 	while (*text && k->numpieces < GHOUL_PIECES)

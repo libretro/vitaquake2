@@ -4610,6 +4610,27 @@ SF_ShotAgain(edict_t *self)
 	self->nextthink = level.time + FRAMETIME;
 }
 
+/* What his death sets off may be how he falls, and is for when he looks that
+ * way then. */
+qboolean
+SF_FallsThere(edict_t *self)
+{
+	edict_t *there = (SF_Person(self) && self->pathtarget) ? G_Find(NULL, FOFS(targetname), self->pathtarget) : NULL;
+	vec3_t forward, to;
+
+	if (!there)
+	{
+		return true;
+	}
+
+	AngleVectors(self->s.angles, forward, NULL, NULL);
+	VectorSubtract(there->s.origin, self->s.origin, to);
+	to[2] = forward[2] = 0;
+	VectorNormalize(to);
+	VectorNormalize(forward);
+	return DotProduct(to, forward) > 0.96f;
+}
+
 void
 SF_PersonDie(edict_t *self, edict_t *inflictor, edict_t *attacker, int damage,
 		vec3_t point)
@@ -5105,6 +5126,7 @@ SF_SpawnPerson(edict_t *ent)
 	{
 		ent->deathtarget = ent->killtarget;
 		ent->killtarget = NULL;
+		ent->pathtarget = st.killfacing;
 	}
 
 	ent->monsterinfo.stand = SF_PersonStand;

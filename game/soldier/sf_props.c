@@ -144,8 +144,8 @@ static const sf_prop_t sf_props[] = {
 	{ "light_generic_candelabra_small", "ghoul/:candelabra_small" },
 	{ "light_generic_chandelier", "ghoul/objects/light/chandelier/swing.ghb" },
 	{ "light_generic_desk_lamp", "ghoul/objects/light/desk_lamp/lamp.ghb" },
-	{ "light_generic_emergency", "ghoul/objects/light/emergency/emergency.ghb" },
-	{ "light_generic_emergency_blue", "ghoul/objects/light/emergency_blue/emergency.ghb" },
+	{ "light_generic_emergency", "ghoul/objects/light/emergency/emergency.ghb", 1.75f },
+	{ "light_generic_emergency_blue", "ghoul/objects/light/emergency_blue/emergency.ghb", 1.75f },
 	{ "light_generic_halfshell", "ghoul/objects/light/halfshell/shell.ghb" },
 	{ "light_generic_hanging", "ghoul/objects/light/hanging/hanging.ghb" },
 	{ "light_generic_lamp_hang", "ghoul/objects/light/lamp_hang/lamp.ghb" },
@@ -155,7 +155,7 @@ static const sf_prop_t sf_props[] = {
 	{ "light_generic_military_door_outside", "ghoul/objects/light/military_door_outside/light.ghb" },
 	{ "light_generic_shop", "ghoul/objects/light/shop/shop.ghb" },
 	{ "light_generic_street_modern", "ghoul/objects/light/street_modern/modern.ghb" },
-	{ "light_generic_street_old", "ghoul/objects/light/street_old/off.ghb" },
+	{ "light_generic_street_old", "ghoul/objects/light/street_old/old.ghb" },
 	{ "misc_bosnia_searchbeam", "ghoul/objects/bosnia/searchbeam/beam.ghb" },
 	{ "misc_bosnia_searchlight", "ghoul/:searchlight" },
 	{ "misc_bosnia_truck_old", "ghoul/:truck_old" },
@@ -210,7 +210,7 @@ static const sf_prop_t sf_props[] = {
 	{ "misc_generic_plant_tall", "ghoul/objects/generic/plant_tall/plant.ghb" },
 	{ "misc_generic_radar_dish", "ghoul/:radar_dish" },
 	{ "misc_generic_radio", "ghoul/objects/generic/radio/radio.ghb" },
-	{ "misc_generic_security_camera", "ghoul/:security_camera" },
+	{ "misc_generic_security_camera", "ghoul/:security_camera", 2 },
 	{ "misc_generic_shovel", "ghoul/objects/generic/shovel/shovel.ghb" },
 	{ "misc_generic_shrub", "ghoul/objects/generic/shrub1/shrub.ghb" },
 	{ "misc_generic_sink", "ghoul/objects/generic/sink/sink.ghb" },
@@ -232,8 +232,8 @@ static const sf_prop_t sf_props[] = {
 	{ "misc_generic_trash_ashtray", "ghoul/objects/generic/trash_ashtray/ashtray.ghb" },
 	{ "misc_generic_trashcan_barrel", "ghoul/objects/generic/trashcan_barrel/trashcan.ghb" },
 	{ "misc_generic_truckcab", "ghoul/objects/generic/truckcab/truckcab.ghb" },
-	{ "misc_generic_tv_ceiling", "ghoul/:tv_ceiling" },
-	{ "misc_generic_tv_wall", "ghoul/objects/generic/tv_wall/tv_wall.ghb" },
+	{ "misc_generic_tv_ceiling", "ghoul/:tv_ceiling", 1.5f },
+	{ "misc_generic_tv_wall", "ghoul/objects/generic/tv_wall/tv_wall.ghb", 1.5f },
 	{ "misc_generic_urinal", "ghoul/objects/generic/urinal/urinal.ghb" },
 	{ "misc_generic_urinal_cake", "ghoul/objects/generic/urinal_cake/urinal_cake.ghb" },
 	{ "misc_generic_urn", "ghoul/objects/generic/urn/urn.ghb" },
@@ -392,6 +392,11 @@ SF_PropDie(edict_t *self, edict_t *inflictor, edict_t *attacker, int damage, vec
 	VectorSubtract(attacker->s.origin, self->s.origin, dir);
 	VectorNormalize(dir);
 
+	if (!b && !strncmp(self->classname, "light_", 6))
+	{
+		SF_ChunksOf(self, dir, 0, 1, 10, 28);
+	}
+
 	if (b)
 	{
 		SF_ChunksOf(self, dir, b->count, b->size, b->kind, b->surface);
@@ -421,6 +426,8 @@ SF_PropDie(edict_t *self, edict_t *inflictor, edict_t *attacker, int damage, vec
 
 	if (self->inuse)
 	{
+		self->solid = SOLID_NOT;
+		SF_ThingGone(self);
 		G_FreeEdict(self);
 	}
 }
@@ -463,8 +470,8 @@ qboolean
 SF_SpawnProp(edict_t *ent)
 {
 	const sf_prop_t *p;
-	float ms, size;
-	int frames;
+	float ms, size, speed = ent->speed;
+	int frames, count = ent->count;
 
 	for (p = sf_props; p->classname && strcmp(p->classname, ent->classname); p++)
 	{
@@ -534,6 +541,7 @@ SF_SpawnProp(edict_t *ent)
 	}
 
 	SF_CanBreak(ent);
+	SF_Thing(ent, speed, count);
 	gi.linkentity(ent);
 	return true;
 }

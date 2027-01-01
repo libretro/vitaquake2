@@ -739,7 +739,7 @@ monster_death_use(edict_t *self)
 		self->item = NULL;
 	}
 
-	if (self->deathtarget)
+	if (self->deathtarget && (!sof_active || SF_FallsThere(self)))
 	{
 		self->target = self->deathtarget;
 	}
