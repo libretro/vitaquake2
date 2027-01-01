@@ -914,7 +914,12 @@ static void R_AliasDrawGhoulPiece (const rghoul_t *r, int piece)
 		}
 		if ((m->alpha || a < 1) && !over && image && image->rgb)
 		{
-			R_AliasAddSurface (g, s, verts, image, NULL, (!m->alpha && m->opacity < 1) || r->glass[r->firstmat[piece] + s->material] ? a*(1 - thick) : -a, 1, left);
+			/* (what the fog hides all of is not there: 0 is light) */
+			if ((m->alpha || m->opacity >= 1) && !r->glass[r->firstmat[piece] + s->material])
+				a = -a;
+			else if ((a *= 1 - thick) < 0.004f)
+				continue;
+			R_AliasAddSurface (g, s, verts, image, NULL, a, 1, left);
 			continue;
 		}
 		if (image)

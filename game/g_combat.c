@@ -701,6 +701,11 @@ T_Damage(edict_t *targ, edict_t *inflictor, edict_t *attacker,
 		SF_PlayerHit(targ, inflictor, take);
 	}
 
+	if (sof_active)
+	{
+		SF_HitAt(point, dir);
+	}
+
 	/* do the damage */
 	if (take)
 	{

@@ -27,9 +27,11 @@ static const kitdef_t	kits[] = {
 	{ "castle_chair_big", "objects/castle/chair_big/seat01 DUMMY01 leg01 DUMMY01 DUMMY02 leg01 DUMMY01 DUMMY03 arm01 DUMMY03 DUMMY04 arm01 DUMMY03 DUMMY05 back01 DUMMY05" },
 	{ "castle_globe", "objects/castle/globe/base DUMMY01 globe DUMMY01" },
 	{ "bench", "objects/generic/bench/bottom DUMMY02 top DUMMY01" },
-	{ "bunk", "objects/generic/bunk/side2 DUMMY01 bed DUMMY02 DUMMY04 side1 DUMMY04" },
+	{ "bookshelf", "objects/generic/bookcase/case DUMMY01 /objects/generic/bookshelf/shelf DUMMY01 DUMMY02 /objects/generic/bookshelf/shelf DUMMY04 DUMMY03 /objects/generic/bookshelf/shelf DUMMY01" },
+	{ "bunk", "objects/generic/bunk/side2 DUMMY05 side1 DUMMY05 DUMMY01 bed DUMMY02 DUMMY03 bed DUMMY02 DUMMY03 side2 DUMMY03", NULL, "SIDE02" },
 	{ "gun_big_barrels", "objects/generic/gun_big/gunright - gunleft -" },
 	{ "table1", "objects/generic/table1/top DUMMY01 leg DUMMY01 DUMMY02 leg DUMMY01 DUMMY03 leg DUMMY01 DUMMY04 leg DUMMY01 DUMMY05 back DUMMY05" },
+	{ "train", "objects/generic/train_generic/train HEADLIGHT1 /objects/generic/beam/beam TO_HEADLIGHT HEADLIGHT2 /objects/generic/beam/beam TO_HEADLIGHT" },
 	{ "tv_ceiling", "objects/generic/tv_ceiling/tv DUMMY01 supports DUMMY01" },
 	{ "tv_ceiling_broken", "objects/generic/tv_ceiling/tv DUMMY01 supports DUMMY01", NULL, "FACE" },
 	{ "tv_wall", "objects/generic/tv_wall/tv_wall", NULL, "FACE2 FACE2B FACE2C FACE2D" },
@@ -271,6 +273,19 @@ void GhoulKit_AddBox (const ghoulkit_t *k, int piece, float *mins, float *maxs)
 				maxs[i] = p;
 		}
 	}
+}
+
+/* the room one piece of it takes */
+qboolean GhoulKit_PieceBox (const char *name, int piece, float *mins, float *maxs)
+{
+	ghoulkit_t	k;
+
+	if (!GhoulKit_Open (&k, name) || piece < 0 || piece >= k.numpieces)
+		return false;
+	VectorSet (mins, 99999, 99999, 99999);
+	VectorSet (maxs, -99999, -99999, -99999);
+	GhoulKit_AddBox (&k, piece, mins, maxs);
+	return true;
 }
 
 /*

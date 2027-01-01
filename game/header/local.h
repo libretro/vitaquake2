@@ -1312,6 +1312,17 @@ void SF_Chunks(vec3_t at, vec3_t dir, int count, int size, int kind, int surface
 void SF_Middle(edict_t *ent, vec3_t at);
 void SF_Thing(edict_t *ent, float speed, int count);
 void SF_ThingGone(edict_t *self);
+void SF_ThingSinks(edict_t *self);
+void SF_ThrowsOff(edict_t *self);
+void SF_MadeOf(const edict_t *ent, int *kind, int *surface);
+void SF_HitAt(const vec3_t at, const vec3_t way);
+void SF_FurnitureHit(edict_t *self);
+qboolean SF_IsFurniture(edict_t *ent);
+void SF_SeatHit(edict_t *self, edict_t *by, int damage);
+qboolean SF_SeatTurns(edict_t *self);
+void SF_Train(edict_t *ent);
+void SF_TurnBox(edict_t *ent);
+void SF_TrainUse(edict_t *self, edict_t *other, edict_t *activator);
 qboolean SF_ThingForKey(const edict_t *it);
 void SF_SetModel(edict_t *ent, const char *name);
 int SV_GhoulIndex(char *name);

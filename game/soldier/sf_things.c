@@ -21,7 +21,7 @@ qboolean SF_ModelSize(const char *name, float *mins, float *maxs, int *frames, f
 enum { THING_NONE, THING_LIGHT, THING_PHONE, THING_BARREL, THING_CONE, THING_SIGN, THING_TRAY, THING_BASKET, THING_SOFA,
 	THING_MONITOR, THING_TV_WALL, THING_TV_CEILING, THING_REGISTER, THING_GUMBALL, THING_CAMERA, THING_SINK, THING_TOILET,
 	THING_URINAL, THING_HYDRANT, THING_EXTINGUISHER, THING_BANNER, THING_BOOTH, THING_LID, THING_CAR, THING_FAN, THING_FIRE,
-	THING_WIRE, THING_LAMP, THING_SWINGS };
+	THING_WIRE, THING_LAMP, THING_SWINGS, THING_PARTS, THING_SEAT, THING_TRAIN };
 
 /* (count: its model's frames, speed: how many go by in a frame of the
  * game's, wait: the one it is in) */
@@ -36,7 +36,7 @@ enum { THING_NONE, THING_LIGHT, THING_PHONE, THING_BARREL, THING_CONE, THING_SIG
 #define T_RESTS(ent) ((ent)->moveinfo.state) /* frames it has not moved */
 
 enum { DOES_MOVE = 1, DOES_LOOP = 2, DOES_ONCE = 4, DOES_WAIT = 8, DOES_LOOK = 16, DOES_LEAK = 32, DOES_SPIN = 64, IS_BROKEN = 128,
-	IS_PUSHED = 256 };
+	IS_PUSHED = 256, DOES_TURN = 512 };
 
 typedef struct
 {
@@ -59,6 +59,7 @@ static const sf_thing_t sf_things[] = {
 	{ "misc_generic_car_honda", THING_NONE, true },
 	{ "misc_generic_car_sports", THING_NONE, true },
 	{ "misc_generic_cash_register", THING_REGISTER, false },
+	{ "misc_generic_chair_office", THING_SEAT, false },
 	{ "misc_generic_comp_keyboard", THING_LIGHT, false },
 	{ "misc_generic_comp_monitor", THING_MONITOR, false },
 	{ "misc_generic_comp_monitor2", THING_MONITOR, false },
@@ -84,7 +85,7 @@ static const sf_thing_t sf_things[] = {
 	{ "misc_generic_sofa_chair", THING_SOFA, true },
 	{ "misc_generic_speaker", THING_NONE, true },
 	{ "misc_generic_toilet", THING_TOILET, true },
-	{ "misc_generic_train", THING_NONE, true },
+	{ "misc_generic_train", THING_TRAIN, true },
 	{ "misc_generic_trash_ashtray", THING_TRAY, false },
 	{ "misc_generic_truckcab", THING_NONE, true },
 	{ "misc_generic_tv_ceiling", THING_TV_CEILING, true },
@@ -311,6 +312,12 @@ SF_ThingMoves(edict_t *self)
 		VectorClear(self->velocity);
 	}
 
+	if ((T_KIND(self) == THING_SEAT) && self->teamchain)
+	{
+		VectorCopy(self->s.origin, self->teamchain->s.origin);
+		gi.linkentity(self->teamchain);
+	}
+
 	gi.linkentity(self);
 }
 
@@ -360,12 +367,12 @@ SF_ThingFlies(edict_t *self)
 	}
 }
 
-/* what stood on it, now that it is gone, falls */
-void
-SF_ThingGone(edict_t *self)
+/* what stands on it falls, or is thrown off */
+static void
+SF_OnIt(edict_t *self, qboolean thrown)
 {
 	edict_t *found[32];
-	vec3_t mins, maxs;
+	vec3_t mins, maxs, v;
 	int i, n;
 
 	VectorCopy(self->absmin, mins);
@@ -379,8 +386,39 @@ SF_ThingGone(edict_t *self)
 		if ((found[i] != self) && found[i]->inuse && (found[i]->touch == SF_ThingTouch) && (T_DOES(found[i]) & IS_PUSHED) &&
 			(found[i]->s.origin[2] > self->s.origin[2]))
 		{
+			if (thrown)
+			{
+				VectorSubtract(found[i]->s.origin, self->s.origin, v);
+				VectorNormalize(v);
+				VectorScale(v, 75 + 5 * SF_Some(found[i], 11), found[i]->velocity);
+				found[i]->velocity[2] += 50;
+				T_TURNS(found[i])[YAW] = (float)(SF_Some(found[i], 41) - 20);
+			}
+
 			SF_ThingFlies(found[i]);
 		}
+	}
+}
+
+void
+SF_ThingGone(edict_t *self)
+{
+	SF_OnIt(self, false);
+}
+
+void
+SF_ThrowsOff(edict_t *self)
+{
+	SF_OnIt(self, true);
+}
+
+/* (it is lower than it was) */
+void
+SF_ThingSinks(edict_t *self)
+{
+	if (!(self->spawnflags & 2))
+	{
+		SF_ThingFlies(self);
 	}
 }
 
@@ -710,6 +748,18 @@ SF_ThingPain(edict_t *self, edict_t *other, float kick, int damage)
 			}
 
 			break;
+		case THING_PARTS:
+			SF_FurnitureHit(self);
+			break;
+		case THING_SEAT:
+			SF_SeatHit(self, other, damage);
+
+			if (self->accel)
+			{
+				SF_DoesToo(self, DOES_TURN);
+			}
+
+			break;
 		case THING_SWINGS:
 			lamp = SF_Lamp(self);
 
@@ -752,6 +802,14 @@ SF_ThingDie(edict_t *self, edict_t *inflictor, edict_t *attacker, int damage, ve
 			break;
 		case THING_HYDRANT:
 			SF_Sprays(self, "environ/toiletspout", false);
+			break;
+		case THING_SEAT:
+			if (self->teamchain)
+			{
+				G_FreeEdict(self->teamchain);
+				self->teamchain = NULL;
+			}
+
 			break;
 		case THING_MONITOR:
 		case THING_TV_WALL:
@@ -953,6 +1011,11 @@ SF_ThingThink(edict_t *self)
 	if (T_DOES(self) & DOES_MOVE)
 	{
 		SF_ThingMoves(self);
+	}
+
+	if ((T_DOES(self) & DOES_TURN) && !SF_SeatTurns(self))
+	{
+		T_DOES(self) &= ~DOES_TURN;
 	}
 
 	if (T_DOES(self) & (DOES_LOOP | DOES_ONCE))
@@ -1183,7 +1246,7 @@ SF_Thing(edict_t *ent, float speed, int count)
 		}
 	}
 
-	T_KIND(ent) = t ? t->kind : THING_NONE;
+	T_KIND(ent) = t ? t->kind : SF_IsFurniture(ent) ? THING_PARTS : THING_NONE;
 
 	/* (but for what is turned by somebody) */
 	if (ent->nextthink && !ent->use)
@@ -1222,6 +1285,13 @@ SF_Thing(edict_t *ent, float speed, int count)
 
 	switch (T_KIND(ent))
 	{
+		case THING_SEAT:
+			SF_Precaches("impact/chair/squeak1.wav", "");
+			SF_PrecacheModel("ghoul/objects/generic/chair_office/top.ghb");
+			break;
+		case THING_TRAIN:
+			SF_Train(ent);
+			break;
 		case THING_PHONE:
 			SF_Precaches("ambient/models/phone/hit.wav", "environ/normalsmoke environ/wallspark");
 			break;

@@ -1161,6 +1161,8 @@ extern void SF_ThingTouch ( edict_t * self , edict_t * other , cplane_t * plane 
 extern void SF_ThingUse ( edict_t * self , edict_t * other , edict_t * activator ) ;
 extern void SF_ThingPain ( edict_t * self , edict_t * other , float kick , int damage ) ;
 extern void SF_ThingDie ( edict_t * self , edict_t * inflictor , edict_t * attacker , int damage , vec3_t point ) ;
+extern void SF_TrainThink ( edict_t * self ) ;
+extern void SF_TrainUse ( edict_t * self , edict_t * other , edict_t * activator ) ;
 extern void SF_ShowUse ( edict_t * self , edict_t * other , edict_t * activator ) ;
 extern void SF_VehicleThink ( edict_t * self ) ;
 extern void SF_VehicleDie ( edict_t * self , edict_t * inflictor , edict_t * attacker , int damage , vec3_t point ) ;

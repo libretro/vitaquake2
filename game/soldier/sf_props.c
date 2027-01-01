@@ -172,7 +172,7 @@ static const sf_prop_t sf_props[] = {
 	{ "misc_generic_barrel_burning", "ghoul/objects/generic/barrel_burning/barrel.ghb" },
 	{ "misc_generic_barrel_chemical", "ghoul/objects/generic/barrel_chemical/barrel.ghb" },
 	{ "misc_generic_bench", "ghoul/:bench" },
-	{ "misc_generic_bookshelf", "ghoul/objects/generic/bookshelf/shelf.ghb" },
+	{ "misc_generic_bookshelf", "ghoul/:bookshelf" },
 	{ "misc_generic_broom", "ghoul/objects/generic/broom/broom.ghb" },
 	{ "misc_generic_bunk", "ghoul/:bunk" },
 	{ "misc_generic_car_american", "ghoul/objects/generic/car_american/off.ghb" },
@@ -228,7 +228,7 @@ static const sf_prop_t sf_props[] = {
 	{ "misc_generic_tank_gas", "ghoul/objects/generic/tank_gas/gas.ghb" },
 	{ "misc_generic_tank_propane", "ghoul/objects/generic/tank_propane/propane.ghb" },
 	{ "misc_generic_toilet", "ghoul/objects/generic/toilet/toilet.ghb" },
-	{ "misc_generic_train", "ghoul/objects/generic/train_generic/train.ghb" },
+	{ "misc_generic_train", "ghoul/:train" },
 	{ "misc_generic_trash_ashtray", "ghoul/objects/generic/trash_ashtray/ashtray.ghb" },
 	{ "misc_generic_trashcan_barrel", "ghoul/objects/generic/trashcan_barrel/trashcan.ghb" },
 	{ "misc_generic_truckcab", "ghoul/objects/generic/truckcab/truckcab.ghb" },
@@ -369,6 +369,25 @@ SF_Resize(edict_t *ent, float size)
 {
 	size = (size > 7.9f) ? 7.9f : (size < 0.05f) ? 0.05f : size;
 	ent->s.modelindex2 = (int)(size * 32 + 0.5f);
+}
+
+/* what its pieces are of */
+void
+SF_MadeOf(const edict_t *ent, int *kind, int *surface)
+{
+	int i;
+
+	*kind = 17;
+	*surface = 14;
+
+	for (i = 0; i < (int)(sizeof(sf_breaks) / sizeof(sf_breaks[0])); i++)
+	{
+		if (!strcmp(sf_breaks[i].classname, ent->classname))
+		{
+			*kind = sf_breaks[i].kind;
+			*surface = sf_breaks[i].surface;
+		}
+	}
 }
 
 void

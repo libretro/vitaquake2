@@ -229,8 +229,11 @@ qboolean R_GhoulSeen (const rghoul_t *r, int piece, int mesh, int frame, int ski
 
 	if (r->kit.person && !GhoulKit_Shown (&r->kit, piece, mesh, skin))
 		return false;
-	if (!r->kit.person && skin >> 8)
-		return !piece && mesh == (skin >> 8) - 1;
+	/* (only that part of it is there; or not that piece) */
+	if (!r->kit.person && ((skin >> 8) & 255))
+		return !piece && mesh == ((skin >> 8) & 255) - 1;
+	if (!R_GhoulAny (r, piece, skin))
+		return false;
 	if (!r->kit.person && !piece && mesh < (int)sizeof(r->kit.off)*8 && (r->kit.off[mesh >> 3] & (1 << (mesh & 7))))
 		return false;
 	/* (an American car is the police's, or a taxi, or neither) */
@@ -249,7 +252,7 @@ qboolean R_GhoulSeen (const rghoul_t *r, int piece, int mesh, int frame, int ski
 
 qboolean R_GhoulAny (const rghoul_t *r, int piece, int skin)
 {
-	return !piece || !r->kit.person || GhoulKit_Shown (&r->kit, piece, 0, skin);
+	return !piece || (r->kit.person ? GhoulKit_Shown (&r->kit, piece, 0, skin) : !((skin >> (15 + piece)) & 1));
 }
 
 /*

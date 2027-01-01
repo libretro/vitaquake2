@@ -1159,6 +1159,8 @@
 {"SF_ThingUse", (byte *)SF_ThingUse},
 {"SF_ThingPain", (byte *)SF_ThingPain},
 {"SF_ThingDie", (byte *)SF_ThingDie},
+{"SF_TrainThink", (byte *)SF_TrainThink},
+{"SF_TrainUse", (byte *)SF_TrainUse},
 {"SF_ShowUse", (byte *)SF_ShowUse},
 {"SF_VehicleThink", (byte *)SF_VehicleThink},
 {"SF_VehicleDie", (byte *)SF_VehicleDie},

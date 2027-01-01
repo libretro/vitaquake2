@@ -26,7 +26,7 @@ import struct
 import sys
 
 # (Soldier of Fortune's layout)
-SOF_MODES = ('sof', 'softurned', 'sofshove', 'soflit', 'sofwatch', 'sofscreen', 'sofsteps', 'sofmiss', 'sofcase', 'sofkneel', 'sofroll', 'sofhand', 'sofleg', 'sofdark', 'sofblind', 'sofdown', 'sofwrithe', 'sofaside', 'sofheels', 'sofarmor', 'sofgreet', 'sofface', 'soffirm', 'sofhear', 'sofhush', 'soflean', 'sofscope', 'sofbare', 'sofman', 'sofpast', 'soffoe', 'sofscene', 'sofsound', 'sofeffect', 'sofequip', 'sofmission', 'sofdog', 'sofmenu', 'sofpage', 'sofhead', 'sofarm', 'sofsleeve', 'sofmask', 'sofblown', 'sofgren', 'sofbreak', 'soflamp', 'sofgun', 'sofdekker', 'sofuse', 'sofgone',
+SOF_MODES = ('sof', 'sofshelf', 'sofpasses', 'sofrail', 'sofchair', 'softurned', 'sofshove', 'soflit', 'sofwatch', 'sofscreen', 'sofsteps', 'sofmiss', 'sofcase', 'sofkneel', 'sofroll', 'sofhand', 'sofleg', 'sofdark', 'sofblind', 'sofdown', 'sofwrithe', 'sofaside', 'sofheels', 'sofarmor', 'sofgreet', 'sofface', 'soffirm', 'sofhear', 'sofhush', 'soflean', 'sofscope', 'sofbare', 'sofman', 'sofpast', 'soffoe', 'sofscene', 'sofsound', 'sofeffect', 'sofequip', 'sofmission', 'sofdog', 'sofmenu', 'sofpage', 'sofhead', 'sofarm', 'sofsleeve', 'sofmask', 'sofblown', 'sofgren', 'sofbreak', 'soflamp', 'sofgun', 'sofdekker', 'sofuse', 'sofgone',
              'soforder', 'sofkill', 'sofhostage', 'sofhostages', 'sofmonitor', 'sofbang', 'sofsides', 'sofbody', 'sofshine', 'sofaim', 'sofaims', 'sofglass', 'sofhalf', 'soffog', 'sofedge', 'sofneck', 'sofgroin', 'sofsaves', 'sofcarry', 'sofalarm', 'sofself')
 
 
@@ -385,7 +385,17 @@ SOF_THINGS = {
                b'{\n"classname" "trigger_always"\n"origin" "0 0 0"\n"target" "lit"\n"delay" "2"\n}\n', 'light/emergency/emergency', 'ambient/models/alarm/alarm1'),
     'sofwatch': (b'{\n"classname" "misc_generic_security_camera"\n"origin" "20 40 20"\n"angle" "180"\n"spawnflags" "8"\n"attenuation" "60"\n}\n', 'generic/security_camera/test/arm', 'ambient/models/camera/alarm'),
     'sofscreen': (b'{\n"classname" "misc_generic_comp_monitor"\n"origin" "0 0 -5"\n"angle" "180"\n"health" "5000"\n}\n', 'generic/comp_monitor/monitor', 'impact/glassbreak/monitor'),
+    'sofrail': (b'{\n"classname" "misc_generic_train"\n"origin" "-600 0 1"\n"angle" "270"\n"spawnflags" "1"\n"targetname" "train"\n}\n'
+                b'{\n"classname" "trigger_always"\n"origin" "0 0 0"\n"target" "train"\n"delay" "1"\n}\n', 'generic/train_generic/train', 'ambient/locs/subway/train/impact'),
+    'sofshelf': (b'{\n"classname" "misc_generic_bookshelf"\n"origin" "0 0 -24"\n"angle" "270"\n"spawnflags" "2"\n}\n', 'generic/bookcase/case', None),
+    'sofchair': (b'{\n"classname" "misc_generic_chair_legs"\n"origin" "0 -7 -1"\n"angle" "180"\n"spawnflags" "2"\n}\n', 'generic/chair_legs/legs', None),
 }
+
+
+# (a train that only goes by)
+SOF_THINGS['sofpasses'] = (SOF_THINGS['sofrail'][0].replace(b'-600 0 1', b'-600 72 1'), *SOF_THINGS['sofrail'][1:])
+# (what is seen through, where the fog hides all: nothing of it is seen)
+SOF_THINGS['soffog'] = (b'{\n"classname" "misc_generic_barrel_chemical"\n"origin" "115 40 10"\n"spawnflags" "2"\n}\n', 'generic/barrel_chemical/barrel', None)
 
 
 def sof_scene():
@@ -506,7 +516,7 @@ def box_map(mode=''):
     busy = mode in ('busy', 'still', 'busyarrays', 'stillarrays')
     lo, hi = (-128.0, -128.0, -64.0), (128.0, 128.0, 64.0)
     # (sofalarm: a long room, that goes on behind the player)
-    if mode == 'sofalarm':
+    if mode in ('sofalarm', 'sofrail', 'sofpasses'):
         lo = (-896.0, -128.0, -64.0)
     planes = []
 
@@ -532,7 +542,7 @@ def box_map(mode=''):
             wall_faces = len(faces)
             # (the ceiling and the water are one face each, the walls and
             # the floor one, or in a busy room as many as a level's)
-            grid = 16 if busy and (axis, side) not in ((2, 1), (1, 1)) else 4 if mode == 'sofalarm' else 1
+            grid = 16 if busy and (axis, side) not in ((2, 1), (1, 1)) else 4 if mode in ('sofalarm', 'sofrail', 'sofpasses') else 1
 
             def cell_corners(i, j):
                 out = []
@@ -1543,7 +1553,7 @@ def main():
                                b'alias q3 "load quick1;w100;sv savesleft;set skill 0;map box;w100;sv savesleft"\n' if mode in SOF_MODES else b'')
                             + b'alias w10 "' + b'wait;' * 9 + b'wait"\n'
                             + b'alias w100 "' + b'w10;' * 9 + b'w10"\n'
-                            + b'alias d1 "' + start + (b';w10;w10;w10;w10;menu objectives' if mode == 'sofpage' else b';+lookdown' if mode == 'sofsteps' else b';w10;w10;w10;w10;god;use .44 pistol' if mode == 'sofdown' else b';w10;w10;w10;w10;god' if mode in ('sofkneel', 'sofroll', 'sofhand', 'sofleg', 'sofdark', 'sofblind', 'sofdown', 'sofwrithe', 'sofaside', 'sofheels', 'sofface') else b'') + b'"\n'
+                            + b'alias d1 "' + start + (b';w10;w10;w10;w10;menu objectives' if mode == 'sofpage' else b';+lookdown' if mode == 'sofsteps' else b';w10;w10;w10;w10;god;use .44 pistol' if mode == 'sofdown' else b';w10;w10;w10;w10;god' if mode in ('sofkneel', 'sofpasses', 'sofroll', 'sofhand', 'sofleg', 'sofdark', 'sofblind', 'sofdown', 'sofwrithe', 'sofaside', 'sofheels', 'sofface') else b'') + b'"\n'
                             # (the room has nothing behind its water and
                             # sky: without a clear OpenGL keeps there what
                             # the frames before left, and the others black)
@@ -1861,6 +1871,24 @@ def main():
                 _, model, heard = SOF_THINGS[mode]
                 files['ghoul/objects/%s.ghb' % model] = ghb('BOX', 12.0 if mode == 'sofshove' else 24.0)
                 files['ghoul/objects/%s/box.tga' % model.rsplit('/', 1)[0]] = tga(32, 32, lambda x, y: (200, 0, 220))
+                if mode == 'sofchair':
+                    # (the seat is the room's yellow, and its legs are not)
+                    files['ghoul/objects/generic/chair_legs/legs.ghb'] = ghb('BOX', 6.0, [('DUMMY01', (8.0, -7.0, 4.0))], place=(8.0, -7.0, -4.0))
+                    files['ghoul/objects/generic/chair_legs/chair.ghb'] = ghb('SEAT', 8.0, [
+                        ('DUMMY01', (8.0, -7.0, 4.0)), ('DUMMY02', (8.0, 7.0, 4.0)), ('DUMMY03', (-8.0, 7.0, 4.0)), ('DUMMY04', (-8.0, -7.0, 4.0))], place=(0.0, 0.0, 14.0))
+                    files['ghoul/objects/generic/chair_legs/seat.tga'] = tga(32, 32, lambda x, y: (220, 200, 0))
+                if mode == 'sofshelf':
+                    # (the case's box is before its shelves, and nothing of it is)
+                    files['ghoul/objects/generic/bookcase/case.ghb'] = ghb('BOX', 24.0, [
+                        ('DUMMY01', (0.0, 0.0, 36.0)), ('DUMMY02', (0.0, 0.0, 24.0)), ('DUMMY03', (0.0, 0.0, 12.0))], place=(0.0, 0.0, 24.0), parts=(
+                        ('BACK', 'BOX', (0, 0.9, 0), (1, 1, 1)), ('SILL', 'BOX', (0, 0, 0), (1, 1, 0.04))))
+                    files['ghoul/objects/generic/bookcase/box.tga'] = tga(32, 32, lambda x, y: (40, 120, 40))
+                    files['ghoul/objects/generic/bookshelf/shelf.ghb'] = ghb('SHELF', 16.0, [
+                        ('DUMMY01', (0.0, 0.0, 0.0)), ('DUMMY04', (0.0, 0.0, 0.0))], parts=(('SHELF', 'SHELF', (0, 0.1, 0.45), (1, 0.9, 0.55)),))
+                    files['ghoul/objects/generic/bookshelf/shelf.tga'] = tga(32, 32, lambda x, y: (200, 0, 220))
+                if mode == 'soffog':
+                    files['ghoul/objects/generic/barrel_chemical/barrel.ghb'] = ghb('BOX', 24.0, opacity=0.5)
+                    files['ghoul/objects/generic/barrel_chemical/box.tga'] = tga(32, 32, lambda x, y: (40, 230, 20))
                 if mode == 'soflit':
                     files['ghoul/objects/light/emergency/emergency_off.ghb'] = ghb('BOX', 24.0)
                 if heard:

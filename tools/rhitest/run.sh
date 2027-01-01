@@ -560,7 +560,7 @@ states() { # the frontend's save states (qcommon/savestate.c)
    done
    # (Heretic II's and Soldier of Fortune's: spells, scripts, people who look for
    # the player, effects)
-   for mode in h2spell h2scene h2lead sofalarm sofscene sofdekker sofeffect sofscope soflean sofkneel sofleg sofwrithe sofaside sofface sofheels soffoe sofshove soflit; do
+   for mode in h2spell h2scene h2lead sofalarm sofscene sofdekker sofeffect sofscope soflean sofkneel sofleg sofwrithe sofaside sofface sofheels soffoe sofshove soflit sofpasses sofchair; do
       lean=; [ $mode != soflean ] || lean=RHITEST_LEAN=1
       MAKE_PAK_QUIET=1 python3 $T/make_pak.py "$WORK/fight.$mode" $mode || { fails=$((fails + 1)); continue; }
       in_mode() { env RHITEST_SAVES="$WORK/state.dir" ${dump:-} $lean "$WORK/host_state" "$CORE" "$(ls "$WORK/fight.$mode"/base/*.pak)" "$@"; }
@@ -1165,6 +1165,24 @@ linux() {
    check "core's sound: ...a screen breaks" env RHITEST_AUDIO=1500 RHITEST_TONES=230:300 RHITEST_PAD=130:13:20 "$WORK/host_soft" "$CORE" "$WORK/sofscreen/base/pak0.pak" 400 320x240 320 240
    check "core's sound: ...and not by itself" not_heard sofscreen 1:7:1
    check "core in software: ...what goes by how somebody looks as he dies does" turned
+   # (a train runs him over; and a chair leans when two of its legs are shot off;
+   # a shelf is shot out of its case, whose box is before it)
+   for m in sofrail sofchair sofshelf; do python3 $T/make_pak.py "$WORK/$m" $m || fails=$((fails + 1)); done
+   chair() {
+      rm -rf "$WORK/sofchair/base/save"
+      env RHITEST_PAD=$1 RHITEST_PICTURE="$WORK/seen.rgba" "$WORK/host_soft" "$CORE" "$WORK/sofchair/base/pak0.pak" 320 960x544 960 544 > "$WORK/log.txt" 2>&1 &&
+         colour "$WORK/seen.rgba" 960 544 165 0 239 $2 $3
+   }
+   check "core's sound: ...a train comes, and hits the player" sof_heard sofrail 1:7:1
+   check "core in software: ...a chair stands on its legs" chair 1:7:1 7000 9000
+   check "core in software: ...and leans when two are gone" chair 130:13:4,160:13:4,190:13:4 3500 6000
+   shelf() {
+      rm -rf "$WORK/sofshelf/base/save"
+      env RHITEST_PAD=$1 RHITEST_PICTURE="$WORK/seen.rgba" "$WORK/host_soft" "$CORE" "$WORK/sofshelf/base/pak0.pak" 320 960x544 960 544 > "$WORK/log.txt" 2>&1 &&
+         colour "$WORK/seen.rgba" 960 544 41 101 57 $2 $3
+   }
+   check "core in software: ...a bookcase has its shelves" shelf 1:7:1 27000 28500
+   check "core in software: ...and one is shot out" shelf 130:13:4 30000 31500
    # (who is no foe says something when he is talked to; and who wore armor
    # leaves it, for the player to put on)
    for m in sofgreet sofarmor; do python3 $T/make_pak.py "$WORK/$m" $m || fails=$((fails + 1)); done
@@ -1543,6 +1561,7 @@ sys.exit(not (well > 190 and hurt < well - 10))" "$WORK/alarm.rgba" "$WORK/calm.
    python3 $T/make_pak.py "$WORK/soffog" soffog || fails=$((fails + 1))
    check "core in software: a fog hides what is far" sof_seen soffog 1:7:1 60 200 0 200 340000 420000
    check "core in software: ...and half of a crate that stands in it" colour "$WORK/seen.rgba" 960 544 206 24 214 24000 32000
+   check "core in software: ...and all of what is seen through, far off in it" colour "$WORK/seen.rgba" 960 544 255 214 238 0 100
    check "core in software: damaged levels with a fog" damaged "$WORK/host_soft" maps/box.bsp 24 soffog base
    check "core in software: where a fog ends is no wall" sof_seen sofedge 1:7:1 60 0 48 206 30000 50000
    check "core in software: a helicopter's gun is where it is, and lit" sof_seen sofglass 1:7:1 200 41 186 247 7000 8300
