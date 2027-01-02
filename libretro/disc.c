@@ -1638,9 +1638,8 @@ static bool Rar_Name(char *name, size_t room, const char *path, int volume)
 }
 
 /* The volumes of a split RAR as the one archive that they were cut from: its
- * headers are made anew, what they are of is read where it lies. So is a
- * solid RAR 4, for the reader to take its first file. -1: it is neither, or
- * a volume is missing. */
+ * headers are made anew, what they are of is read where it lies. -1: it is
+ * none, or a volume is missing. */
 static int Rar_Volumes(const char *path)
 {
 	static const uint8_t five[3] = { 1, 0, 0 }, five_end[3] = { 5, 0, 0 };
@@ -1668,7 +1667,7 @@ static int Rar_Volumes(const char *path)
 			if (!ok)
 				return -1;
 			new_one = !memcmp(head, rar5, 8);
-			if (!new_one && (memcmp(head, rar4, 7) || head[9] != 0x73 || !(head[10] & (1 | 8))))
+			if (!new_one && (memcmp(head, rar4, 7) || head[9] != 0x73 || !(head[10] & 1)))
 				return -1;
 			if (new_one)
 			{
@@ -1734,7 +1733,7 @@ static bool Rar_List(void)
 		f->index = i;
 	}
 	if (not_read)
-		Disc_Say("not read, nor is what is packed like it: in a solid RAR, in a cipher, or by RAR 2", not_read);
+		Disc_Say("not read, nor is what is packed like it: in a cipher, or by RAR 2", not_read);
 	return true;
 }
 #endif
@@ -2750,6 +2749,16 @@ static void Archive_Disc(void)
 	char *text;
 	bool ok = false;
 
+#ifdef HAVE_RAR
+	/* (of a solid one all that is before a file is unpacked for it: the
+	 * images before the .cue are taken on the way, not once more) */
+	for (n = last - 1 ; n >= 0 && !(archive == ARCHIVE_RAR && Name_Ends(files[n].name, ".cue")
+		&& rrar_archive_entry((rrar_archive_t *)archive_reader, files[n].index)->solid) ; n--)
+		;
+	for (i = 0 ; i < n ; i++)
+		if (Name_Ends(files[i].name, ".bin") || Name_Ends(files[i].name, ".img"))
+			(void)File_Source(&files[i]);
+#endif
 	for (i = 0 ; i < last && !ok ; i++)
 		if (Name_Ends(files[i].name, ".cue") && File_Source(&files[i]) >= 0
 			&& (text = Source_Text(files[i].source, 0, files[i].size)) != NULL)
