@@ -522,11 +522,12 @@ void Menu_DrawString( int x, int y, const char *string )
 void Menu_DrawStringDark( int x, int y, const char *string )
 {
 	unsigned i;
+	int bright = Con_Bright ();
 	float scale = SCR_GetMenuScale();
 	
 	for ( i = 0; i < strlen( string ); i++ )
 	{
-		Draw_Char( ( x + i*8*scale ), y*scale, string[i] + 128, scale );
+		Draw_Char( ( x + i*8*scale ), y*scale, string[i] + bright, scale );
 	}
 }
 
@@ -544,10 +545,11 @@ void Menu_DrawStringR2L( int x, int y, const char *string )
 void Menu_DrawStringR2LDark( int x, int y, const char *string )
 {
 	unsigned i;
+	int bright = Con_Bright ();
 	float scale = SCR_GetMenuScale();
 	for ( i = 0; i < strlen( string ); i++ )
 	{
-		Draw_Char( ( x - i*8*scale ), y*scale, string[strlen(string)-i-1]+128, scale );
+		Draw_Char( ( x - i*8*scale ), y*scale, string[strlen(string)-i-1] + bright, scale );
 	}
 }
 

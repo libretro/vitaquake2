@@ -515,6 +515,20 @@ static entity_t *V_SortEntities (entity_t *in, int count)
 	return in;
 }
 
+/* Heretic II's fog comes and changes little by little, and goes at once */
+static void V_Fog (void)
+{
+	float	want = cl.frame.playerstate.stats[STAT_H2_FOG]*0.00001f;
+	int		msec = cl.time - cl.fogtime;
+
+	cl.fogtime = cl.time;
+	if (want <= 0)
+		cl.fog = 0;
+	else if (msec > 0)
+		cl.fog += (want - cl.fog)*(1 - (float)exp (-0.0008*msec));
+	cl.refdef.fog = cl.fog;
+}
+
 static void V_MakeView (float stereo_separation)
 {
 	// an invalid frame will just use the exact previous refdef
@@ -566,6 +580,7 @@ static void V_MakeView (float stereo_separation)
 		cl.refdef.height = scr_vrect.height;
 		cl.refdef.fov_y = CalcFov (cl.refdef.fov_x, cl.refdef.width, cl.refdef.height);
 		cl.refdef.time = cl.time*0.001;
+		V_Fog ();
 
 		cl.refdef.areabits = cl.frame.areabits;
 

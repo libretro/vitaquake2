@@ -534,9 +534,9 @@ void R_ClearSkyBox (void)
 	}
 }
 
-static void MakeSkyVec(float s, float t, int axis)
+static void SkyPlace(float s, float t, int axis, vec3_t v)
 {
-   vec3_t		v, b;
+   vec3_t		b;
    int			j, k;
 
    b[0] = s*2300;
@@ -551,6 +551,13 @@ static void MakeSkyVec(float s, float t, int axis)
       else
          v[j] = b[k - 1];
    }
+}
+
+static void MakeSkyVec(float s, float t, int axis)
+{
+   vec3_t		v;
+
+   SkyPlace (s, t, axis, v);
 
    /* avoid bilerp seam */
    s = (s+1)*0.5;
@@ -573,6 +580,37 @@ static void MakeSkyVec(float s, float t, int axis)
    *gVertexBuffer++ = v[0];
    *gVertexBuffer++ = v[1];
    *gVertexBuffer++ = v[2];
+}
+
+/* a fog that is over all of the level, over what there is of the sky */
+static void R_DrawSkyFog (void)
+{
+   rfogs_t	*f = GL_Fogs ();
+   float	thick = f ? R_FogSky (f) : 0;
+   int		i, j;
+
+   if (thick <= 0)
+      return;
+   GL_FogBegin ();
+   for (i=0 ; i<6 ; i++)
+   {
+      vec3_t	at[4];
+
+      if (skymins[0][i] >= skymaxs[0][i] || skymins[1][i] >= skymaxs[1][i])
+         continue;
+      SkyPlace (skymins[0][i], skymins[1][i], i, at[0]);
+      SkyPlace (skymins[0][i], skymaxs[1][i], i, at[1]);
+      SkyPlace (skymaxs[0][i], skymaxs[1][i], i, at[2]);
+      SkyPlace (skymaxs[0][i], skymins[1][i], i, at[3]);
+      for (j=1 ; j<3 ; j++)
+      {
+         GL_FogTriangle ();
+         GL_FogPoint (at[0], R_FogColor (f, 0), thick);
+         GL_FogPoint (at[j], R_FogColor (f, 0), thick);
+         GL_FogPoint (at[j+1], R_FogColor (f, 0), thick);
+      }
+   }
+   GL_FogEnd ();
 }
 
 /*
@@ -630,6 +668,7 @@ void R_DrawSkyBox (void)
 
    }
 
+   R_DrawSkyFog ();
    qglPopMatrix ();
 
 }

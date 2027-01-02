@@ -516,8 +516,10 @@ def box_map(mode=''):
     rope = mode == 'h2rope'
     # (h2errand: a rat is sent to a place, and says so when it is there)
     errand = mode == 'h2errand'
+    # (h2fog: the player stands in what gives the level its fog)
+    foggy = mode == 'h2fog'
     props = mode in SOF_MODES
-    if shot or rat or played or fire or rope or errand:
+    if shot or rat or played or fire or rope or errand or mode in ('h2fog', 'h2holes'):
         mode = 'h2base'
     busy = mode in ('busy', 'still', 'busyarrays', 'stillarrays')
     lo, hi = (-128.0, -128.0, -64.0), (128.0, 128.0, 64.0)
@@ -1056,6 +1058,8 @@ def box_map(mode=''):
             if leader:
                 entities = entities.replace(b'"monster_rat"\n"origin" "60 40 -40"\n', b'"monster_mssithra"\n"origin" "60 40 -56"\n"health" "30"\n')
                 assert b'monster_mssithra' in entities
+        if foggy:
+            entities = entities.rstrip(b'\0') + b'{\n"classname" "trigger_fogdensity"\n"model" "*1"\n"origin" "-164 0 0"\n"target" ".008"\n}\n\0'
         if rope:
             entities = entities.rstrip(b'\0') + b'{\n"classname" "obj_rope"\n"model" "*1"\n"origin" "-164 0 0"\n}\n\0'
         if errand:
@@ -1376,7 +1380,7 @@ def ghb(texture, size, bolts=(), sequences=(('BOX', ()),), place=(0.0, 0.0, 0.0)
 
 def main():
     # (Heretic II's own layout: base/Htic2-0.pak)
-    out = os.path.join(sys.argv[1], 'base' if (len(sys.argv) > 2 and sys.argv[2] in ('h2base', 'h2shot', 'h2rat', 'h2spell', 'h2lead', 'h2scene', 'h2fire', 'h2lit', 'h2out', 'h2rope', 'h2errand') + SOF_MODES) else 'baseq2')
+    out = os.path.join(sys.argv[1], 'base' if (len(sys.argv) > 2 and sys.argv[2] in ('h2base', 'h2shot', 'h2rat', 'h2spell', 'h2lead', 'h2scene', 'h2fire', 'h2lit', 'h2out', 'h2rope', 'h2errand', 'h2fog', 'h2holes') + SOF_MODES) else 'baseq2')
     os.makedirs(out, exist_ok=True)
     palette = []
     for i in range(256):
@@ -1430,7 +1434,10 @@ def main():
     # (a spell is cast, and saved and loaded with what it called up about)
     cast = mode == 'h2spell'
     burns = mode in ('h2fire', 'h2lit', 'h2out')
-    if mode in ('h2shot', 'h2rat', 'h2spell', 'h2lead', 'h2scene', 'h2fire', 'h2lit', 'h2out', 'h2rope', 'h2errand'):
+    # (the barrel's skin: one half of it is red, and of the other, which is
+    # yellow, nothing is to be seen)
+    holes = mode == 'h2holes'
+    if mode in ('h2shot', 'h2rat', 'h2spell', 'h2lead', 'h2scene', 'h2fire', 'h2lit', 'h2out', 'h2rope', 'h2errand', 'h2fog', 'h2holes'):
         mode = 'h2base'
     # (a "wait" puts the rest of the line off by a frame)
     later = b'w100;w100'
@@ -1967,6 +1974,10 @@ def main():
         # them: seen from behind, it is in the picture)
         files['players/male/tris.md2'] = files['models/objects/barrels/tris.md2']
         files['models/objects/barrel/normal/tris.fm'] = files['models/objects/barrels/tris.md2']
+        if holes:
+            files['models/objects/barrel/normal/tris.fm'] = files['models/objects/barrels/tris.md2'].replace(b'skin.m8\0', b'hole.m32')
+            files['models/objects/barrels/hole.m32'] = m32('hole', 32, 32, b''.join(
+                bytes((230, 20, 20, 255) if y < 16 else (230, 230, 20, 0)) for y in range(32) for x in range(32)))
         # (the rat's file speaks of a skin larger than its picture, as the
         # game's own do)
         rat_fm = files['models/objects/barrels/tris.md2']
@@ -2006,7 +2017,9 @@ def main():
         letters = bytearray()
         for y in range(128):
             for x in range(128):
-                letters += bytes((184, 184, 184, 255)) if chars[y * 128 + x] != 255 else bytes(4)
+                # (the other half are letters with accents: green, for
+                # whoever takes them for bright ones)
+                letters += bytes(4) if chars[y * 128 + x] == 255 else bytes((184, 184, 184, 255) if y < 64 else (20, 230, 20, 255))
         files['pics/misc/conchars.m32'] = (struct.pack('<I', 4) + b'conchars'.ljust(128, b'\0') + bytes(384)
                                            + struct.pack('<16I16I16I', *([128] + [0] * 15 + [128] + [0] * 15 + [968] + [0] * 15))
                                            + bytes(968 - 4 - 512 - 192) + bytes(letters))

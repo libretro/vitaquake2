@@ -645,6 +645,7 @@ void R_DrawAlphaSurfaces (void)
 	qglColor4f (1,1,1,1);
 	qglDisable (GL_BLEND);
 
+	GL_DrawGlassFogs (r_alpha_surfaces);
 	r_alpha_surfaces = NULL;
 }
 

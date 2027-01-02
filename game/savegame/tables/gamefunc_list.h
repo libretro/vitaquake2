@@ -1049,6 +1049,7 @@
 {"ai_move", (byte *)ai_move},
 {"AI_SetSightClient", (byte *)AI_SetSightClient},
 {"H2_ToggleUse", (byte *)H2_ToggleUse},
+{"H2_FogTouch", (byte *)H2_FogTouch},
 {"H2_PushTouch", (byte *)H2_PushTouch},
 {"H2_QuakeThink", (byte *)H2_QuakeThink},
 {"H2_QuakeUse", (byte *)H2_QuakeUse},

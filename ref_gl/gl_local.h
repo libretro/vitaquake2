@@ -261,6 +261,9 @@ void		GL_FogEnd (void);
 void		GL_DrawFogs (void);
 void		GL_DrawModelFog (const entity_t *e, const float *eye);
 float		GL_FogAt (const float *at, int *fog);
+/* how much nearer it is than what it lies on, whose corners are not its own */
+#define FOG_NEARER		(1.0f/512)
+void		GL_DrawGlassFogs (const msurface_t *s);
 void R_PushDlights (void);
 /* (before the level they were found in goes) */
 void R_ForgetLightPoints (void);

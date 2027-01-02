@@ -374,7 +374,7 @@ static void Mod_LoadLighting (lump_t *l)
 Mod_LoadMore
 
 What shines on Soldier of Fortune's figures, and its fog (no other game's
-level has them)
+level has them); and the fog that one of Heretic II's has
 =================
 */
 static void Mod_LoadMore (const dheader_t *header)
@@ -385,6 +385,8 @@ static void Mod_LoadMore (const dheader_t *header)
 	refgl_loadmodel->lamps = NULL;
 	refgl_loadmodel->numlamps = 0;
 	R_GhoulForgetLamps ();
+	if (r_look == LOOK_HERETIC2)
+		refgl_loadmodel->fogs = R_FogLoadAll (mod_base, header, Hunk_Alloc);
 	if (r_look != LOOK_SOF || !BSP46_More (mod_base + header->lumps[LUMP_POP].fileofs,
 		header->lumps[LUMP_POP].filelen, &more))
 		return;

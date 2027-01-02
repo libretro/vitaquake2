@@ -172,17 +172,17 @@ several() { # several FUNCTION THING...: FUNCTION of each THING, as many at once
 
 one_damaged() { # one_damaged DIR: the name of it when the core did not survive it
    case "$run" in
-      *host_gl) RHITEST_RENDERER=opengl timeout 60 "$run" "$1.rgba" 30 "$CORE" "$1/$game/pak0.pak" > "$1.txt" 2>&1 ;;
-      *) timeout 60 "$run" "$CORE" "$1/$game/pak0.pak" 60 320x240 320 240 > "$1.txt" 2>&1 ;;
+      *host_gl) RHITEST_RENDERER=opengl timeout 60 "$run" "$1.rgba" 30 "$CORE" "$1/$game/$pack" > "$1.txt" 2>&1 ;;
+      *) timeout 60 "$run" "$CORE" "$1/$game/$pack" 60 320x240 320 240 > "$1.txt" 2>&1 ;;
    esac
    # (a sanitizer ends it with the 1 of a picture that is empty)
    { [ $? -le 1 ] && ! grep -a -q "Sanitizer\|runtime error" "$1.txt"; } || printf ' %s' "${1##*/}"
 }
 
-damaged() { # damaged RUN NAME COUNT [DIR GAME]: the core survives COUNT damaged copies of the pack's NAME, run by host_soft or (RUN ending in host_gl) on OpenGL
+damaged() { # damaged RUN NAME COUNT [DIR GAME [PACK]]: the core survives COUNT damaged copies of the pack's NAME, run by host_soft or (RUN ending in host_gl) on OpenGL
    rm -rf "$WORK/damaged"
-   dir=${4:-data}; game=${5:-baseq2}; run=$1
-   python3 $T/damaged_files.py "$WORK/$dir/$game/pak0.pak" "$2" "$3" "$WORK/damaged" 11 $game > /dev/null || return 1
+   dir=${4:-data}; game=${5:-baseq2}; pack=${6:-pak0.pak}; run=$1
+   python3 $T/damaged_files.py "$WORK/$dir/$game/$pack" "$2" "$3" "$WORK/damaged" 11 $game > /dev/null || return 1
    bad=$(several one_damaged "$WORK"/damaged/*)
    rm -rf "$WORK/damaged"
    [ -z "$bad" ] || { echo "the core did not survive:$bad"; return 1; }
@@ -765,6 +765,19 @@ linux() {
    menu_page "core on OpenGL" "$WORK/page_gl.rgba"
    check "core on Vulkan: Soldier of Fortune's menus" "$WORK/host_vulkan" "$WORK/page_vk.rgba" 140 plain "$CORE" "$WORK/sofpage/base/pak0.pak"
    menu_page "core on Vulkan" "$WORK/page_vk.rgba"
+   # (Heretic II: a fog that is over the level while the player has it, the
+   # sky too; and a barrel whose skin is half a hole)
+   python3 $T/make_pak.py "$WORK/h2fog" h2fog && python3 $T/make_pak.py "$WORK/h2holes" h2holes || fails=$((fails + 1))
+   check "core on OpenGL: Heretic II's fog" env RHITEST_RENDERER=opengl "$WORK/host_gl" "$WORK/h2fog_gl.rgba" 200 "$CORE" "$WORK/h2fog/base/Htic2-0.pak"
+   check "core on OpenGL: ...hides what is far, and the sky" colour "$WORK/h2fog_gl.rgba" 960 544 204 51 51 300000 350000
+   check "core on Vulkan: Heretic II's fog" "$WORK/host_vulkan" "$WORK/h2fog_vk.rgba" 200 plain "$CORE" "$WORK/h2fog/base/Htic2-0.pak"
+   check "core on Vulkan: ...as on OpenGL" same "$WORK/h2fog_gl.rgba" "$WORK/h2fog_vk.rgba" 960 544 1.0 0.01
+   check "core on OpenGL: damaged levels with it" damaged "$WORK/host_gl" maps/box.bsp 24 h2fog base Htic2-0.pak
+   check "core on OpenGL: a skin with a hole in it" env RHITEST_RENDERER=opengl "$WORK/host_gl" "$WORK/holes_gl.rgba" 200 "$CORE" "$WORK/h2holes/base/Htic2-0.pak"
+   check "core on OpenGL: ...is seen through there" colour "$WORK/holes_gl.rgba" 960 544 223 65 26 0 400 440 300 110 80
+   check "core on OpenGL: ...and not where there is none" colour "$WORK/holes_gl.rgba" 960 544 217 18 24 1200 2200 440 300 110 80
+   check "core on Vulkan: a skin with a hole in it" "$WORK/host_vulkan" "$WORK/holes_vk.rgba" 200 plain "$CORE" "$WORK/h2holes/base/Htic2-0.pak"
+   check "core on Vulkan: ...as on OpenGL" same "$WORK/holes_gl.rgba" "$WORK/holes_vk.rgba" 960 544 1.0 0.01
    python3 $T/make_pak.py "$WORK/h2base" h2base || fails=$((fails + 1))
    check "core on OpenGL: Heretic II's own layout (base/Htic2-0.pak, no palette)" env RHITEST_RENDERER=opengl "$WORK/host_gl" "$WORK/core_h2bgl.rgba" 120 "$CORE" "$WORK/h2base/base/Htic2-0.pak"
    # (Heretic II is seen from behind its player: the player's model is in
@@ -1636,6 +1649,14 @@ sys.exit(not (well > 190 and hurt < well - 10))" "$WORK/alarm.rgba" "$WORK/calm.
       return 0
    }
    check "core in software: Heretic II's own layout (base/Htic2-0.pak, no palette) has its level up" h2_base
+   # (its font has green letters where Quake II's has the bright ones)
+   h2_words() { # h2_words MENU
+      rm -rf "$WORK/h2words" && cp -r "$WORK/h2base" "$WORK/h2words" && echo "alias d1 \"$1\"" > "$WORK/h2words/base/autoexec.cfg"
+      RHITEST_PICTURE="$WORK/h2words.rgba" "$WORK/host_soft" "$CORE" "$WORK/h2words/base/Htic2-0.pak" 200 960x544 960 544 > /dev/null 2>&1 || return 1
+      colour "$WORK/h2words.rgba" 960 544 49 255 49 0 0
+   }
+   check "core in software: ...its menus have the letters that it has" h2_words menu_options
+   check "core in software: ...and so do its credits" h2_words menu_credits
    # (the pad's A pushes what the player stands before: a lever, which
    # breaks the panel, which says so - and nothing does until it is pushed)
    h2_lever() {

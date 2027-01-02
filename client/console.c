@@ -46,19 +46,20 @@ void DrawString (int x, int y, char *s)
 	}
 }
 
-/* What makes a character one of the bright ones: Soldier of Fortune has
- * letters with accents there. */
+/* What makes a character one of the bright ones: Heretic II and Soldier of
+ * Fortune have letters with accents there. */
 int Con_Bright (void)
 {
-	return cl.sof ? 0 : 0x80;
+	return cl.sof || Cvar_VariableValue ("heretic2") ? 0 : 0x80;
 }
 
 void DrawAltString (int x, int y, char *s)
 {
 	float scale = SCR_GetMenuScale();
+	int		bright = Con_Bright ();
 	while (*s)
 	{
-		re.DrawChar (x, y, *s ^ Con_Bright (), scale);
+		re.DrawChar (x, y, *s ^ bright, scale);
 		x+=8*scale;
 		s++;
 	}

@@ -3,7 +3,7 @@
  * the GNU General Public License, version 2 or later (see LICENSE).
  */
 
-/* Soldier of Fortune's fog, on a hardware renderer: pieces of what is in it
+/* Soldier of Fortune's fog and Heretic II's, on a hardware renderer: pieces of what is in it
  * drawn once more over it, in the fog's color and as thick as it is there. */
 
 typedef struct
@@ -17,8 +17,6 @@ extern vec3_t	gl_vup, gl_vright;
 
 /* (as many as GL_DrawPolygon has indexes for) */
 #define FOG_AT_ONCE		4095
-/* how much nearer they are than what they lie on, whose corners are not theirs */
-#define FOG_NEARER		(1.0f/512)
 
 static cvar_t	*gl_fogmode;	/* (the game's own: 2 is without) */
 static float	*fog_xyz, *fog_rgba;
@@ -34,7 +32,7 @@ rfogs_t *GL_Fogs (void)
 {
 	if ((r_newrefdef.rdflags & RDF_NOWORLDMODEL) || !r_worldmodel || (gl_fogmode && gl_fogmode->value == 2))
 		return NULL;
-	return r_worldmodel->fogs;
+	return r_worldmodel->fogs && !R_FogNone (r_worldmodel->fogs) ? r_worldmodel->fogs : NULL;
 }
 
 void GL_FogBegin (void)
@@ -96,9 +94,9 @@ void GL_FogPoint (const float *at, const float *color, float alpha)
 }
 
 /* a piece, of @count corners @step floats apart, of the level or of what
- * moves in it (@e), seen from @eye there */
+ * moves in it (@e), seen from @eye there; @part of the fog */
 static void GL_FogPiece (rfogs_t *f, int fog, const float *xyz, int count, int step, const float *eye,
-	const entity_t *e, vec3_t *axis)
+	const entity_t *e, vec3_t *axis, float part)
 {
 	const float	*color = R_FogColor (f, fog);
 	float		first[4], last[4], at[4];
@@ -113,10 +111,10 @@ static void GL_FogPiece (rfogs_t *f, int fog, const float *xyz, int count, int s
 
 			for (j=0 ; j<3 ; j++)
 				in[j] = e->origin[j] + xyz[0]*axis[0][j] - xyz[1]*axis[1][j] + xyz[2]*axis[2][j];
-			at[3] = R_FogCorner (f, fog, in);
+			at[3] = R_FogCorner (f, fog, in)*part;
 		}
 		else
-			at[3] = R_FogCorner (f, fog, xyz);
+			at[3] = R_FogCorner (f, fog, xyz)*part;
 		for (j=0 ; j<3 ; j++)
 			at[j] = xyz[j] + (eye[j] - xyz[j])*FOG_NEARER;
 		any |= at[3] > 0;
@@ -157,7 +155,7 @@ void GL_DrawFogs (void)
 		int			fog = R_FogOf (f, faces[i]), n = R_FogPieces (f, faces[i], &xyz, &corners);
 
 		for (k=0 ; k<n ; xyz+=corners[k]*3, k++)
-			GL_FogPiece (f, fog, xyz, corners[k], 3, r_origin, NULL, NULL);
+			GL_FogPiece (f, fog, xyz, corners[k], 3, r_origin, NULL, NULL, 1);
 	}
 
 	/* what is farther than all fog that hides everything */
@@ -179,6 +177,33 @@ void GL_DrawFogs (void)
 		}
 	}
 	GL_FogEnd ();
+}
+
+/* over the water and the windows of the level that have been drawn, @s and the
+ * others of its chain: as much of it as there is of them */
+void GL_DrawGlassFogs (const msurface_t *s)
+{
+	rfogs_t		*f = GL_Fogs ();
+	qboolean	any = false;
+
+	for ( ; f && s ; s=s->texturechain)
+	{
+		const float	*xyz;
+		const byte	*corners;
+		int			face = (int)(s - r_worldmodel->surfaces), k, n;
+		float		part = (s->texinfo->flags & SURF_TRANS33) ? 0.33f : (s->texinfo->flags & SURF_TRANS66) ? 0.66f : 1;
+
+		if (s->alphaentity || !R_FogOverGlass (f, face))
+			continue;
+		if (!any)
+			GL_FogBegin ();
+		any = true;
+		n = R_FogPieces (f, face, &xyz, &corners);
+		for (k=0 ; k<n ; xyz+=corners[k]*3, k++)
+			GL_FogPiece (f, R_FogOf (f, face), xyz, corners[k], 3, r_origin, NULL, NULL, part);
+	}
+	if (any)
+		GL_FogEnd ();
 }
 
 /* over a door or the like, that is drawn, seen from @eye: the fog where its
@@ -213,9 +238,9 @@ void GL_DrawModelFog (const entity_t *e, const float *eye)
 			continue;
 		n = R_FogPieces (f, (int)(s - currentmodel->surfaces), &xyz, &corners);
 		for (k=0 ; k<n ; xyz+=corners[k]*3, k++)
-			GL_FogPiece (f, fog, xyz, corners[k], 3, eye, e, axis);
+			GL_FogPiece (f, fog, xyz, corners[k], 3, eye, e, axis, 1);
 		if (!n && s->polys)
-			GL_FogPiece (f, fog, s->polys->verts[0], s->polys->numverts, VERTEXSIZE, eye, e, axis);
+			GL_FogPiece (f, fog, s->polys->verts[0], s->polys->numverts, VERTEXSIZE, eye, e, axis, 1);
 	}
 	GL_FogEnd ();
 }

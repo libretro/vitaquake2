@@ -762,6 +762,15 @@ a saved game of Quake II counts the items it knows.
 A function called with no declaration in sight returns an `int`: the
 colour map's pointer came back cut in half that way. CI builds with
 `-Werror=implicit-function-declaration`.
+Its font has letters with accents where Quake II's has the bright ones:
+what makes a letter bright is `Con_Bright`, never 128. A model's skin that
+has holes (an `.m32`'s alpha) is mixed with what is there and then drawn
+with a depth where it is solid (`alias_holes`, `ref_gl/gl_mesh.c`); a tree is a trunk and, apart, the
+moss on it. `dmireswamp` has a fog: who touches a `trigger_fogdensity` has
+it in a stat (`STAT_H2_FOG`), the client has it come little by little, and
+the hardware renderers draw it over all there is, sky and models too, with
+the pieces that Soldier of Fortune's is drawn with (`R_FogLoadAll`), as
+`GL_EXP2` in grey. The software renderer has none, nor had the original's.
 `tools/rhitest/run.sh` draws the room from a pack of these (`make_pak.py
 h2`, and `h2base` in the game's own layout) and holds it to the room's own picture on OpenGL, Vulkan and in
 software.

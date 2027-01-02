@@ -152,6 +152,8 @@ typedef struct
 
 	int			num_quads;
 	scenequad_t		*quads;
+
+	float		fog;				// how dense it is over all of the level, or 0
 } refdef_t;
 
 

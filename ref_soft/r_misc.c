@@ -349,7 +349,7 @@ void SWR_SetupFrame (void)
 			leaf = SWR_Mod_PointInLeaf (at, r_refsoft_worldmodel);
 			if ((leaf->contents & CONTENTS_SOLID) || leaf->cluster == r_viewleaf->cluster)
 				leaf = r_viewleaf;
-			R_FogView (r_refsoft_worldmodel->fogs, r_refsoft_origin, (int)(leaf - r_refsoft_worldmodel->leafs), r_refsoft_newrefdef.time);
+			R_FogView (r_refsoft_worldmodel->fogs, r_refsoft_origin, (int)(leaf - r_refsoft_worldmodel->leafs), r_refsoft_newrefdef.time, 0);
 		}
 	}
 

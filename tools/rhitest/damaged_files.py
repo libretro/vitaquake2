@@ -3,6 +3,8 @@
 
   damaged_files.py <pak0.pak> <name in the pack> <count> <out dir> [seed] [game dir]
 
+(Of Heretic II's Htic2-0.pak the other is Htic2-1.pak.)
+
 Writes <out dir>/NNN/<game dir>/pak1.pak (baseq2 here) for each variant, holding the one
 damaged file (a later pack overrides an earlier one), and links pak0.pak
 beside it.  The damage: the file cut short three ways, then in turn a
@@ -69,13 +71,13 @@ def main():
     for i, v in enumerate(variants(files[name], rnd, count)):
         d = os.path.join(outdir, "%03d" % i, sys.argv[6] if len(sys.argv) > 6 else "baseq2")
         os.makedirs(d, exist_ok=True)
-        base = os.path.join(d, "pak0.pak")
+        base = os.path.join(d, os.path.basename(pak))
         if not os.path.exists(base):
             try:
                 os.link(pak, base)
             except OSError:
                 os.symlink(os.path.abspath(pak), base)
-        write_pack(os.path.join(d, "pak1.pak"), name, v)
+        write_pack(os.path.join(d, os.path.basename(pak).replace("0", "1")), name, v)
     return 0
 
 

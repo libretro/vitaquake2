@@ -164,6 +164,8 @@ typedef struct
 	//
 	struct model_s	*model_draw[MAX_MODELS];
 	qboolean		sof;		/* Soldier of Fortune (game/soldier/sf_models.h) */
+	float			fog;		/* Heretic II: how dense it is by now, and when that was */
+	int				fogtime;
 	struct model_s	*ghoul_draw[256];
 	byte			ghoul_person[256];		/* is that one somebody */
 	struct cmodel_s	*model_clip[MAX_MODELS];

@@ -42,6 +42,7 @@ extern float	r_avertexnormals[162][3];
 typedef float vec4_t[4];
 
 static	vec4_t	s_lerped[MAX_VERTS];
+static qboolean	alias_holes;		/* the skin of the one that is drawn has some */
 #if 0
 static	vec3_t	lerped[MAX_VERTS];
 #endif
@@ -85,6 +86,44 @@ void GL_LerpVerts( int nverts, dtrivertx_t *v, dtrivertx_t *ov, dtrivertx_t *ver
 
 }
 
+/* the fog it stands in, over what has been drawn of it */
+static void GL_DrawAliasFog (const int *order, int fog, float thick)
+{
+	const float	*color = R_FogColor (GL_Fogs (), fog);
+	vec3_t		delta, vectors[3], eye;
+	int			count, k;
+
+	VectorSubtract (r_origin, currententity->origin, delta);
+	AngleVectors (currententity->angles, vectors[0], vectors[1], vectors[2]);
+	eye[0] = DotProduct (delta, vectors[0]);
+	eye[1] = -DotProduct (delta, vectors[1]);
+	eye[2] = DotProduct (delta, vectors[2]);
+	GL_FogBegin ();
+	while ((count = *order++) != 0)
+	{
+		qboolean	fan = count < 0;
+		int			i;
+
+		count = fan ? -count : count;
+		for (i=2 ; i<count ; i++)
+		{
+			GL_FogTriangle ();
+			for (k=0 ; k<3 ; k++)
+			{
+				const float	*p = s_lerped[order[(k == 2 ? i : k ? i-1 : fan ? 0 : i-2)*3+2]];
+				vec3_t		at;
+
+				at[0] = p[0] + (eye[0] - p[0])*FOG_NEARER;
+				at[1] = p[1] + (eye[1] - p[1])*FOG_NEARER;
+				at[2] = p[2] + (eye[2] - p[2])*FOG_NEARER;
+				GL_FogPoint (at, color, thick);
+			}
+		}
+		order += count*3;
+	}
+	GL_FogEnd ();
+}
+
 /*
 =============
 GL_DrawAliasFrameLerp
@@ -107,6 +146,13 @@ void GL_DrawAliasFrameLerp (dmdl_t *paliashdr, float backlerp)
 	int		i;
 	int		index_xyz;
 	float	*lerp;
+	int		fog = -1;
+	float	thick = 0;
+
+	if (!(currententity->flags & RF_WEAPONMODEL) && !(r_newrefdef.rdflags & (RDF_OVER|RDF_NOWORLDMODEL)))
+		thick = GL_FogAt (currententity->origin, &fog);
+	if (thick < 1.0f/256)
+		fog = -1;
 
 	frame = (daliasframe_t *)((byte *)paliashdr + paliashdr->ofs_frames 
 		+ currententity->frame * paliashdr->framesize);
@@ -127,6 +173,9 @@ void GL_DrawAliasFrameLerp (dmdl_t *paliashdr, float backlerp)
 		alpha = currententity->alpha;
 	else
 		alpha = 1.0;
+	/* (what is behind is in more of it) */
+	if (alias_holes && fog >= 0)
+		alpha *= 1 - thick;
 
 	/* PMM - added double shell */
 	if ( currententity->flags & ( RF_SHELL_RED | RF_SHELL_GREEN | RF_SHELL_BLUE | RF_SHELL_DOUBLE | RF_SHELL_HALF_DAM) ){
@@ -156,8 +205,9 @@ void GL_DrawAliasFrameLerp (dmdl_t *paliashdr, float backlerp)
 		backv[i] = backlerp*oldframe->scale[i];
 	}
 
-	/* (a shell stands off along the normals: from the arrays) */
-	if ( GL_GpuModel ((currententity->flags & ( RF_SHELL_RED | RF_SHELL_GREEN | RF_SHELL_BLUE | RF_SHELL_DOUBLE | RF_SHELL_HALF_DAM))
+	/* (a shell stands off along the normals: from the arrays; and a fog goes
+	 * over just what they come to) */
+	if ( (fog < 0 || alias_holes) && GL_GpuModel ((currententity->flags & ( RF_SHELL_RED | RF_SHELL_GREEN | RF_SHELL_BLUE | RF_SHELL_DOUBLE | RF_SHELL_HALF_DAM))
 				? NULL : currentmodel, currententity->frame, currententity->oldframe, move, frontv, backv,
 				shadedots, shadelight, alpha) )
 		return;
@@ -253,6 +303,8 @@ void GL_DrawAliasFrameLerp (dmdl_t *paliashdr, float backlerp)
 	if ( currententity->flags & ( RF_SHELL_RED | RF_SHELL_GREEN | RF_SHELL_BLUE | RF_SHELL_DOUBLE | RF_SHELL_HALF_DAM) ){
 		qglEnableClientState(GL_TEXTURE_COORD_ARRAY);
 	}
+	if (fog >= 0 && !alias_holes)
+		GL_DrawAliasFog ((int *)((byte *)paliashdr + paliashdr->ofs_glcmds), fog, thick*alpha);
 }
 
 /*
@@ -1149,7 +1201,28 @@ void R_DrawAliasModel (entity_t *e)
 		currententity->oldframe = 0;
 	}
 
+	/* (Heretic II's leaves and webs: mixed with what is there, and then what
+	 * of them is no hole, for what is behind that) */
+	alias_holes = r_look == LOOK_HERETIC2 && skin->has_alpha && !(currententity->flags
+		& ( RF_SHELL_RED | RF_SHELL_GREEN | RF_SHELL_BLUE | RF_SHELL_DOUBLE | RF_SHELL_HALF_DAM));
+	if (alias_holes)
+	{
+		qglEnable (GL_BLEND);
+		qglDepthMask (GL_FALSE);
+		GL_DrawAliasFrameLerp (paliashdr, currententity->backlerp);
+		GL_GpuFlush ();
+		qglDepthMask (GL_TRUE);
+		qglEnable (GL_ALPHA_TEST);
+	}
 	GL_DrawAliasFrameLerp (paliashdr, currententity->backlerp);
+	if (alias_holes)
+	{
+		GL_GpuFlush ();
+		qglDisable (GL_ALPHA_TEST);
+		if ( !( currententity->flags & RF_TRANSLUCENT ) )
+			qglDisable (GL_BLEND);
+		alias_holes = false;
+	}
 
 drawn:
 	GL_TexEnv( GL_REPLACE );

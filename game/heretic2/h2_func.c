@@ -465,6 +465,30 @@ H2_PushTouch(edict_t *self, edict_t *other, cplane_t *plane /* unused */,
 	G_UseTargets(self, other);
 }
 
+/* Who is in it has the fog of it, until he is in another: its target is no
+ * name, but how dense that is. */
+void
+H2_FogTouch(edict_t *self, edict_t *other, cplane_t *plane /* unused */, csurface_t *surf /* unused */)
+{
+	float density;
+
+	if (!self || !other || !other->client)
+	{
+		return;
+	}
+
+	density = self->target ? (float)atof(self->target) * 100000 : 0;
+	other->client->ps.stats[STAT_H2_FOG] = density > 0 ? (density < 30000 ? (short)(density + 0.5f) : 30000) : 0;
+}
+
+static void
+H2_trigger_fogdensity(edict_t *ent)
+{
+	InitTrigger(ent);
+	ent->touch = H2_FogTouch;
+	gi.linkentity(ent);
+}
+
 static void
 H2_trigger_push_thing(edict_t *ent)
 {
@@ -1461,7 +1485,7 @@ static const h2_spawn_t h2_spawns[] = {
 	{ "trigger_Deactivate", H2_trigger_multiple },
 	{ "trigger_MonsterJump", SP_trigger_monsterjump },
 	{ "trigger_farclip", G_FreeEdict },		/* (all of a level is drawn) */
-	{ "trigger_fogdensity", G_FreeEdict },
+	{ "trigger_fogdensity", H2_trigger_fogdensity },
 	{ "trigger_goto_buoy", H2_trigger_goto_buoy },
 	{ "trigger_mappercentage", H2_trigger_once },
 	{ "trigger_quit_to_menu", H2_trigger_quit_to_menu },

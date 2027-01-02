@@ -287,9 +287,11 @@ void M_DrawCharacter (int cx, int cy, int num)
 void M_Print (int cx, int cy, char *str)
 {
 	float scale = SCR_GetMenuScale();
+	int		bright = Con_Bright ();
+
 	while (*str)
 	{
-		M_DrawCharacter (cx * scale, cy * scale, (*str)+128);
+		M_DrawCharacter (cx * scale, cy * scale, (*str) + bright);
 		str++;
 		cx += 8;
 	}
@@ -1990,9 +1992,130 @@ static const char *roguecredits[] =
 };
 
 
+/* (who made Heretic II) */
+static const char *h2credits[] =
+{
+	"+HERETIC II",
+	"+BY RAVEN SOFTWARE",
+	"+A STUDIO OF ACTIVISION",
+	"",
+	"+CREATIVE DIRECTORS",
+	"Brian Raffel",
+	"Steve Raffel",
+	"",
+	"+PROJECT LEADER AND ART DIRECTOR",
+	"Brian Pelletier",
+	"",
+	"+PRODUCER",
+	"Steve Stringer",
+	"",
+	"+LEAD PROGRAMMER",
+	"Patrick Lipo",
+	"",
+	"+ASSISTANT LEAD PROGRAMMER",
+	"Jake Simpson",
+	"",
+	"+LEAD DESIGNER",
+	"Jon Zuk",
+	"",
+	"+LEAD 2D ARTIST",
+	"Jeff Butler",
+	"",
+	"+LEAD SOUND DESIGN",
+	"Kevin Schilder",
+	"",
+	"+PROJECT ADMINISTRATOR",
+	"Dan Freed",
+	"",
+	"+DESIGNERS",
+	"Michael Raymond-Judy",
+	"Matt Pinkston",
+	"Mike Renner",
+	"Tom Odell",
+	"Jeremy Statz",
+	"Tim Jervis",
+	"",
+	"+ADDITIONAL DESIGN",
+	"Chris Foster",
+	"Eric Biessman",
+	"Bobby Duncanson",
+	"",
+	"+PROGRAMMERS",
+	"Bob Love",
+	"Marcus Whitlock",
+	"John Scott",
+	"Josh Weier",
+	"Mike Gummelt",
+	"Gil Gribb",
+	"",
+	"+ADDITIONAL PROGRAMMING",
+	"Rick Johnson",
+	"Josh Heitzman",
+	"James Monroe",
+	"Nathan McKenzie",
+	"Steve Sengele",
+	"Dan Kramer",
+	"",
+	"+QUAKE II TECHNOLOGY",
+	"John Carmack",
+	"Id Software",
+	"",
+	"+ARTISTS",
+	"Rob Gee",
+	"Jeffery P. Lampo",
+	"Gina Garren",
+	"Kim Lathrop",
+	"Mark A. Nelson",
+	"Les Dorscheid",
+	"",
+	"+ADDITIONAL ARTWORK",
+	"Joe Koberstein",
+	"Kevin Long",
+	"Scott Rice",
+	"",
+	"+ANIMATORS",
+	"Brian Shubat",
+	"Jeff Dewitt",
+	"John Payne",
+	"Eric Turman",
+	"",
+	"+ADDITIONAL ANIMATIONS",
+	"Jarrod Showers",
+	"Mike Werckle",
+	"",
+	"+CONCEPTS AND BOX COVER PAINTING",
+	"Brom",
+	"",
+	"+ADDITIONAL SOUND",
+	"Chia Chin Lee",
+	"",
+	"+RENDERED CINEMATICS",
+	"Creat Studio",
+	"",
+	"+SCRIPT BY",
+	"Scott Krager",
+	"",
+	"+VOICE DIRECTION",
+	"Kris Zimmerman",
+	"",
+	"+VOICES",
+	"Rebecca Downs",
+	"Kay Kuter",
+	"Daniel Riordan",
+	"Wally Wingert",
+	"",
+	"+PRODUCED WITH ACTIVISION BY",
+	"Steven Rosenthal",
+	"",
+	"+QUALITY ASSURANCE",
+	"Curtis Shenton",
+	"Dave Baker",
+	0
+};
+
 void M_Credits_MenuDraw( void )
 {
-	int i, y;
+	int i, y, bright = Con_Bright ();
 	float scale = SCR_GetMenuScale();
 	
 	/*
@@ -2025,7 +2148,7 @@ void M_Credits_MenuDraw( void )
 
 
 			if ( bold )
-				re.DrawChar( x * scale, y * scale, credits[i][j+stringoffset] + 128, scale );
+				re.DrawChar( x * scale, y * scale, credits[i][j+stringoffset] + bright, scale );
 			else
 				re.DrawChar( x * scale, y * scale, credits[i][j+stringoffset], scale );
 		}
@@ -2090,7 +2213,9 @@ void M_Menu_Credits_f( void )
 	{
 		isdeveloper = Developer_searchpath (1);
 
-		if (isdeveloper == 1)			// xatrix
+		if (Cvar_VariableValue ("heretic2"))
+			credits = h2credits;
+		else if (isdeveloper == 1)			// xatrix
 			credits = xatcredits;
 		else if (isdeveloper == 2)		// ROGUE
 			credits = roguecredits;

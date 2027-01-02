@@ -1051,6 +1051,7 @@ extern void ai_stand ( edict_t * self , float dist ) ;
 extern void ai_move ( edict_t * self , float dist ) ;
 extern void AI_SetSightClient ( void ) ;
 extern void H2_ToggleUse ( edict_t * self , edict_t * other , edict_t * activator ) ;
+extern void H2_FogTouch ( edict_t * self , edict_t * other , cplane_t * plane , csurface_t * surf ) ;
 extern void H2_PushTouch ( edict_t * self , edict_t * other , cplane_t * plane , csurface_t * surf ) ;
 extern void H2_QuakeThink ( edict_t * self ) ;
 extern void H2_QuakeUse ( edict_t * self , edict_t * other , edict_t * activator ) ;

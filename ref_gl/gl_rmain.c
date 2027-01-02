@@ -733,7 +733,7 @@ void R_SetupFrame (void)
 		/* (the eye is in the fog that is just under it) */
 		if (r_worldmodel->fogs)
 			R_FogView (r_worldmodel->fogs, r_origin, (int)((r_viewcluster2 != r_viewcluster ? leaf : at) - r_worldmodel->leafs),
-				r_newrefdef.time);
+				r_newrefdef.time, r_newrefdef.fog);
 	}
 
 	for (i=0 ; i<4 ; i++)

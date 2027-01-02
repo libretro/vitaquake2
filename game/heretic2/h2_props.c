@@ -151,11 +151,11 @@ static const h2_prop_t h2_props[] = {
 	{ "obj_torture_rack", "models/objects/torture/rack/tris.fm", 1, 32, -20, 20 },
 	{ "obj_torture_table", "models/objects/torture/table/tris.fm", 1, 32, -23, 23 },
 	{ "obj_torture_wallring", "models/objects/torture/wallring/tris.fm", 0, 4, -6, 6 },
-	{ "obj_tree2", "models/objects/plants/tree2/tris.fm", 0, 32, -287, 287 },
-	{ "obj_tree3", "models/objects/plants/tree3/tris.fm", 0, 32, -288, 296 },
+	{ "obj_tree2", "models/objects/plants/tree2/trunk2/tris.fm", 0, 32, -287, 287 },
+	{ "obj_tree3", "models/objects/plants/tree3/trunk3/tris.fm", 0, 32, -288, 296 },
 	{ "obj_treefallen", "models/objects/plants/cactus/tris.fm", 1, 32, -36, 33 },
 	{ "obj_treestump", "models/objects/plants/treestump/tris.fm", 1, 19, -17, 17 },
-	{ "obj_treetall", "models/objects/plants/talltree/tris.fm", 0, 32, -344, 344 },
+	{ "obj_treetall", "models/objects/plants/talltree/trunk1/tris.fm", 0, 32, -344, 344 },
 	{ "obj_urn", "models/objects/pots/urn/tris.fm", 1, 13, -30, 30 },
 	{ "obj_wallringplaque", "models/objects/torture/plaque/tris.fm", 0, 21, -16, 16 },
 	{ "obj_web", "models/objects/web/web/tris.fm", 0, 30, -20, 20 },
@@ -329,6 +329,37 @@ H2_SpawnCorpse(edict_t *ent)
 	return true;
 }
 
+/* What hangs on a tree is a model of its own, whose skin has holes. */
+static void
+H2_Moss(const edict_t *tree)
+{
+	static const char *const moss[][2] = {
+		{ "obj_tree2", "models/objects/plants/tree2/moss2/tris.fm" },
+		{ "obj_tree3", "models/objects/plants/tree3/moss3/tris.fm" },
+		{ "obj_treetall", "models/objects/plants/talltree/moss1/tris.fm" }
+	};
+	edict_t *ent;
+	int i;
+
+	for (i = 0; i < 3; i++)
+	{
+		if (!strcmp(tree->classname, moss[i][0]))
+		{
+			ent = G_Spawn();
+			ent->classname = "moss";
+			ent->movetype = MOVETYPE_NONE;
+			ent->solid = SOLID_NOT;
+			VectorCopy(tree->s.origin, ent->s.origin);
+			VectorCopy(tree->s.angles, ent->s.angles);
+			VectorCopy(tree->mins, ent->mins);
+			VectorCopy(tree->maxs, ent->maxs);
+			ent->s.modelindex = gi.modelindex((char *)moss[i][1]);
+			gi.linkentity(ent);
+			return;
+		}
+	}
+}
+
 /*
  * Spawns ent if its class is one of the table's: false if it is not.
  */
@@ -381,5 +412,6 @@ H2_SpawnProp(edict_t *ent)
 
 	H2_Light(ent);
 	gi.linkentity(ent);
+	H2_Moss(ent);
 	return true;
 }
