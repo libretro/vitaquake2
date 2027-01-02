@@ -247,8 +247,9 @@ def cabinets(files, version=5, piece=32768, lengths=True, split=0, scramble=Fals
     return out
 
 
-def rar(files, parts=None):
-    """RAR 5, its files stored; or its volumes, of so many bytes of data each"""
+def rar(files, parts=None, solid=False):
+    """RAR 5, its files stored; or its volumes, of so many bytes of data each.
+    solid: all but its first file are packed as what goes on from that"""
     def vint(n):
         out = b''
         while n > 127:
@@ -261,10 +262,11 @@ def rar(files, parts=None):
         return struct.pack('<I', zlib.crc32(body)) + body
 
     def start(n):
-        return b'Rar!\x1a\7\1\0' + (block(vint(1) + vint(0) + (vint(0) if parts is None else vint(1) if not n
-                                                              else vint(3) + vint(n))))
+        way = (0 if parts is None else 3 if n else 1) | (4 if solid else 0)
+        return b'Rar!\x1a\7\1\0' + block(vint(1) + vint(0) + vint(way) + (vint(n) if n else b''))
 
     out, now, room = [], start(0), parts
+    first_name = next(iter(files)).encode()
     for name, data in files.items():
         name, at, first = name.encode(), 0, True
         while first or at < len(data):
@@ -278,9 +280,43 @@ def rar(files, parts=None):
             flags = 2 | (0 if first else 8) | (16 if at < len(data) else 0)
             now += block(vint(2) + vint(flags) + vint(len(piece)) + vint(4) + vint(len(data)) + vint(0)
                          + struct.pack('<I', zlib.crc32(data if at == len(data) else piece))
-                         + vint(0) + vint(0) + vint(len(name)) + name) + piece
+                         + vint(0x1c0 if solid and name != first_name else 0) + vint(0) + vint(len(name)) + name) + piece
             first = False
     out.append(now + block(vint(5) + vint(0) + vint(0)))
+    return out[0] if parts is None else out
+
+
+def rar4(files, parts=None, solid=False, ends=True):
+    """The same of RAR 4. ends: False: it says nothing at the end of a volume,
+    as those before RAR 3 do not"""
+    def block(kind, flags, rest, data=b''):
+        body = struct.pack('<BHH', kind, flags, 7 + len(rest)) + rest
+        return struct.pack('<H', zlib.crc32(body) & 0xffff) + body + data
+
+    def start(n):
+        way = (0 if parts is None else 0x11 if n else 0x111) | (8 if solid else 0)
+        return b'Rar!\x1a\7\0' + block(0x73, way, bytes(6))
+
+    out, now, room = [], start(0), parts
+    for k, (name, data) in enumerate(files.items()):
+        name, at, first = name.replace('/', '\\').encode(), 0, True
+        while first or at < len(data):
+            if parts is not None and not room:
+                out.append(now + (block(0x7b, 0x4001, b'') if ends else b''))
+                now, room = start(len(out)), parts
+            piece = data[at:] if parts is None else data[at:at + room]
+            at += len(piece)
+            if parts is not None:
+                room -= len(piece)
+            goes_on = solid and k > 0
+            flags = 0x8000 | (0 if first else 1) | (2 if at < len(data) else 0) | (0x10 if goes_on else 0)
+            now += block(0x74, flags, struct.pack('<IIBIIBBHI', len(piece), len(data), 2,
+                                                  zlib.crc32(data if at == len(data) else piece), 0, 29,
+                                                  0x33 if goes_on else 0x30, len(name), 0x20) + name, piece)
+            first = False
+        # (and something that is of no file)
+        now += block(0x7a, 0x8000, struct.pack('<I', 5) + b'CMT', b'Rar!x')
+    out.append(now + (block(0x7b, 0x4000, b'') if ends else b''))
     return out[0] if parts is None else out
 
 
@@ -620,6 +656,27 @@ def made_up(out):
             out.put(name % (n + 1), data)
         out.image(name % 1, 'sof', 'base/pak0.pak')
 
+    for name, size in (('four.part%d.rar', 400000), ('fours.part%02d.rar', 90000)):
+        for n, data in enumerate(rar4(image, size, ends=size < 100000)):
+            out.put(name % (n + 1), data)
+        out.image(name % 1, 'sof', 'base/pak0.pak')
+    for name, ends in (('old', True), ('older', False)):
+        for n, data in enumerate(rar4(image, 300000, ends=ends)):
+            out.put('%s.%s' % (name, 'r%02d' % (n - 1) if n else 'rar'), data)
+        out.image(name + '.rar', 'sof', 'base/pak0.pak')
+    out.put('dir4.rar', rar4(there))
+    out.image('dir4.rar', 'heretic', 'base/htic2-0.pak')
+    # (a solid one: its first file is the disc's, and that is all it takes)
+    solid = {'d.bin': raw(cab, 1), 'd.cue': cue('d.bin', [('MODE1/2352', 0)])}
+    out.put('solid4.rar', rar4(solid, solid=True))
+    out.put('solid5.rar', rar(solid, solid=True))
+    for name in ('solid4.rar', 'solid5.rar'):
+        out.image(name, 'sof', 'base/pak0.pak')
+    for kind, make in (('solids4', rar4), ('solids5', rar)):
+        for n, data in enumerate(make(solid, 400000, True)):
+            out.put('%s.part%d.rar' % (kind, n + 1), data)
+        out.image(kind + '.part1.rar', 'sof', 'base/pak0.pak')
+
     # A CHD: of a CD with its music, packed in each way there is; of a DVD; not
     # packed; in an archive; and one that is nothing without another
     silence = bytes(2352 * 150)
@@ -653,6 +710,12 @@ def made_up(out):
     out.image('none.cue', '-', '-')
     out.put('gone.part1.rar', rar(image, 400000)[0])
     out.image('gone.part1.rar', '-', '-')
+    out.put('gone4.rar', rar4(image, 400000)[0])
+    out.image('gone4.rar', '-', '-')
+    # (the second volume is one of RAR 5)
+    out.put('mixed.part1.rar', rar4(image, 400000)[0])
+    out.put('mixed.part2.rar', rar(image, 400000)[1])
+    out.image('mixed.part1.rar', '-', '-')
     out.put('text.zip', b'this is none')
     out.image('text.zip', '-', '-')
 

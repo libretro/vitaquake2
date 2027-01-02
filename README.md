@@ -47,9 +47,11 @@ unpacked to the disk:
   for Linux.
   With a `.cue` or a `.chd` the disc's audio tracks are the music.
 - **Archives**: a `.zip`, `.7z` or `.rar` of the game's directory or of such
-  an image. A RAR 5 may be in volumes (`part1.rar` is loaded). What is in a
-  7z or a RAR has to fit into memory, and takes a while to unpack; a disc
-  image or a `.zip` is read where it lies.
+  an image. A RAR may be in volumes: `part1.rar` is loaded, or of those named
+  as of old the `.rar`, with its `.r00` and so on beside it. Of a solid one
+  only the first file can be read, which will do for a disc image but not for
+  a game's directory. What is in a 7z or a RAR has to fit into memory, and
+  takes a while to unpack; a disc image or a `.zip` is read where it lies.
 
 A directory of the game's name beside the image (`base`, `baseq2`) goes before
 what is on it: patches go there, and Quake II's `baseq2` for a disc that has

@@ -1366,7 +1366,23 @@ static int64_t Archive_Read(void *of, uint64_t at, void *out, size_t size)
 #endif
 
 #ifdef HAVE_RAR
+static const uint8_t rar4[7] = { 'R', 'a', 'r', '!', 0x1a, 7, 0 };
 static const uint8_t rar5[8] = { 'R', 'a', 'r', '!', 0x1a, 7, 1, 0 };
+
+#define RAR_MADE	(1024 * 1024)
+#define RAR_HEAD	4096	/* (no longer one is read) */
+
+/* An archive that is made up of volumes, and what its last file has had of
+ * itself so far */
+typedef struct
+{
+	int whole, source;
+	uint8_t *made;
+	size_t used;
+	struct { int source; int64_t begin, size; } pieces[MAX_VOLUMES];
+	int count;
+	int64_t gone;
+} rarjoin_t;
 
 /* RAR 5 has its numbers seven bits a byte */
 static uint64_t Rar_Number(const uint8_t **p, const uint8_t *end)
@@ -1398,32 +1414,202 @@ static size_t Rar_Put(uint8_t *p, uint64_t v)
 	return n;
 }
 
-/* What is behind a header's length: its sum and length are put before it */
-static size_t Rar_Header(uint8_t *out, const uint8_t *body, size_t size)
+/* The next bytes of it are these */
+static bool Rar_Add(rarjoin_t *j, const uint8_t *p, size_t n)
 {
+	if (j->used + n > RAR_MADE)
+		return false;
+	memcpy(j->made + j->used, p, n);
+	j->used += n;
+	return Parts_Add(&sources[j->whole], (int64_t)n, -1, 0, j->made + j->used - n);
+}
+
+/* A header of RAR 5: its sum and length are put before what is behind them */
+static bool Rar_Header(rarjoin_t *j, const uint8_t *body, size_t size)
+{
+	uint8_t out[RAR_HEAD + 16];
 	const size_t n = Rar_Put(out + 4, size);
 
 	memcpy(out + 4 + n, body, size);
 	Put32(out, encoding_crc32(0, out + 4, n + size));
-	return 4 + n + size;
+	return Rar_Add(j, out, 4 + n + size);
 }
 
-/* The volumes of a split RAR 5 ("x.part1.rar" and so on) as the one archive
- * that they were cut from: its headers are made anew, what they are of is
- * read where it lies. -1: it is none, or one is missing. */
-static int Rar_Volumes(const char *path)
+/* A file goes on, or begins, with this */
+static bool Rar_Piece(rarjoin_t *j, int64_t begin, int64_t size, bool first)
 {
-	char name[2048], format[16];
-	const char *part = NULL, *p;
-	uint8_t head[4096], body[4096], *made = NULL;
-	size_t used = 0, n, k;
-	int digits = 0, volume, whole = -1, source;
-	int64_t at, gone = 0;
-	bool more = true, ok = true;
-	/* what a file has had of itself so far */
-	struct { int source; int64_t begin, size; } pieces[MAX_VOLUMES];
-	int count = 0;
+	if (first)
+	{
+		j->count = 0;
+		j->gone = 0;
+	}
+	if (j->count == MAX_VOLUMES)
+		return false;
+	j->pieces[j->count].source = j->source;
+	j->pieces[j->count].begin = begin;
+	j->pieces[j->count++].size = size;
+	j->gone += size;
+	return true;
+}
 
+/* Behind its header */
+static bool Rar_Pieces(const rarjoin_t *j)
+{
+	bool ok = true;
+	int k;
+
+	for (k = 0 ; ok && k < j->count ; k++)
+		ok = Parts_Add(&sources[j->whole], j->pieces[k].size, j->pieces[k].source, j->pieces[k].begin, NULL);
+	return ok;
+}
+
+/* One volume of RAR 5. more: there is another */
+static bool Rar5_Volume(rarjoin_t *j, bool *more)
+{
+	uint8_t head[RAR_HEAD], body[RAR_HEAD];
+	int64_t at = 8;
+	size_t n;
+
+	for (;;)
+	{
+		const int64_t got = Source_Read(j->source, head, at, sizeof(head));
+		const uint8_t *h = head + 4, *end = head + (got > 0 ? got : 0);
+		uint64_t length, type, flags, extra = 0, data = 0, size, attributes, packing, system, letters, fileflags;
+		uint32_t crc = 0;
+
+		if (got < 8)
+			return true;
+		length = Rar_Number(&h, end);
+		if (h > end || length > (uint64_t)(end - h) || length < 2)
+			return false;
+		end = h + length;
+		at += end - head;
+		type = Rar_Number(&h, end);
+		flags = Rar_Number(&h, end);
+		if (flags & 1)
+			extra = Rar_Number(&h, end);
+		if (flags & 2)
+			data = Rar_Number(&h, end);
+		/* (4: it is in a cipher) */
+		if (h > end || extra > (uint64_t)(end - h) || type == 4 || data > (uint64_t)sources[j->source].size)
+			return false;
+		if (type == 5)
+		{
+			*more = (Rar_Number(&h, end) & 1) != 0;
+			return true;
+		}
+		if (type == 2)
+		{
+			fileflags = Rar_Number(&h, end);
+			size = Rar_Number(&h, end);
+			attributes = Rar_Number(&h, end);
+			if ((fileflags & 2) && end - h >= 4)
+				h += 4;
+			if ((fileflags & 4) && end - h >= 4)
+			{
+				crc = Le32(h);
+				h += 4;
+			}
+			packing = Rar_Number(&h, end);
+			system = Rar_Number(&h, end);
+			letters = Rar_Number(&h, end);
+			if (h > end || letters > (uint64_t)(end - h) || letters > 1024
+				|| !Rar_Piece(j, at, (int64_t)data, !(flags & 8)))
+				return false;
+			if (!(flags & 16))
+			{
+				n = 0;
+				body[n++] = 2;
+				body[n++] = 2;
+				n += Rar_Put(body + n, (uint64_t)j->gone);
+				n += Rar_Put(body + n, fileflags & (1 | 4 | 8));
+				n += Rar_Put(body + n, size);
+				n += Rar_Put(body + n, attributes);
+				if (fileflags & 4)
+				{
+					Put32(body + n, crc);
+					n += 4;
+				}
+				n += Rar_Put(body + n, packing);
+				n += Rar_Put(body + n, system);
+				n += Rar_Put(body + n, letters);
+				memcpy(body + n, h, (size_t)letters);
+				if (!Rar_Header(j, body, n + (size_t)letters) || !Rar_Pieces(j))
+					return false;
+			}
+		}
+		at += (int64_t)data;
+	}
+}
+
+/* And of RAR 4. Those before RAR 3 have nothing at their end: there is
+ * another then if the last file is not all there. */
+static bool Rar4_Volume(rarjoin_t *j, bool *more)
+{
+	uint8_t head[RAR_HEAD];
+	int64_t at = 7, got, data;
+	unsigned type, flags, size;
+
+	while ((got = Source_Read(j->source, head, at, sizeof(head))) >= 7)
+	{
+		type = head[2];
+		flags = Le16(head + 3);
+		size = Le16(head + 5);
+		data = 0;
+		if (type == 0x7b)
+		{
+			*more = (flags & 1) != 0;
+			return true;
+		}
+		if (size < 7 || size > got || (type == 0x73 && (flags & 0x80)))
+			return false;		/* (0x80: it is in a cipher) */
+		at += size;
+		if (type == 0x74 || (flags & 0x8000))
+		{
+			if (size < 11)
+				return false;
+			data = Le32(head + 7);
+		}
+		if (type == 0x74)
+		{
+			if (size < ((flags & 0x100) ? 40u : 32u))
+				return false;
+			if (flags & 0x100)
+				data |= (int64_t)(Le32(head + 32) & 0x7fffffff) << 32;
+			if (data > sources[j->source].size || !Rar_Piece(j, at, data, !(flags & 1)))
+				return false;
+			*more = (flags & 2) != 0;
+			if (!*more)
+			{
+				if (!(flags & 0x100) && j->gone > INT64_C(0xffffffff))
+					return false;
+				head[3] &= (uint8_t)~3;
+				Put32(head + 7, (uint32_t)j->gone);
+				if (flags & 0x100)
+					Put32(head + 32, (uint32_t)(j->gone >> 32));
+				type = encoding_crc32(0, head + 2, size - 2) & 0xffff;
+				head[0] = (uint8_t)type;
+				head[1] = (uint8_t)(type >> 8);
+				if (!Rar_Add(j, head, size) || !Rar_Pieces(j))
+					return false;
+			}
+		}
+		at += data;
+	}
+	return true;
+}
+
+/* The name of a volume (0: the first): "x.part01.rar", "x.part02.rar"; or
+ * as it was of old "x.rar", "x.r00" to "x.r99", "x.s00" */
+static bool Rar_Name(char *name, size_t room, const char *path, int volume)
+{
+	const char *part = NULL, *p;
+	char format[16];
+	size_t n;
+	int digits = 0;
+
+	if (strlen(path) + 8 > room)
+		return false;
 	for (p = path ; *p ; p++)
 	{
 		if (!string_starts_with_case_insensitive(p, "part"))
@@ -1435,148 +1621,98 @@ static int Rar_Volumes(const char *path)
 			digits = (int)n;
 		}
 	}
-	if (!part || strlen(path) >= sizeof(name) - 8)
-		return -1;
-	made = (uint8_t *)malloc(1024 * 1024);
-	whole = Source_New(FROM_PARTS, -1, 0, 0);
-	if (!made || whole < 0)
+	if (part)
 	{
-		free(made);
-		return -1;
+		snprintf(format, sizeof(format), "%%.*s%%0%dd%%s", digits);
+		snprintf(name, room, format, (int)(part - path), path, volume + 1, part + digits);
+		return true;
 	}
-	sources[whole].memory = made;
-	memcpy(made, rar5, 8);
-	n = 0;
-	body[n++] = 1;				/* the archive's own */
-	body[n++] = 0;
-	body[n++] = 0;
-	used = 8 + Rar_Header(made + 8, body, n);
-	ok = Parts_Add(&sources[whole], (int64_t)used, -1, 0, made);
-	snprintf(format, sizeof(format), "%%.*s%%0%dd%%s", digits);
-
-	for (volume = 1 ; ok && more && volume <= MAX_VOLUMES ; volume++)
+	strcpy(name, path);
+	if (volume)
 	{
-		snprintf(name, sizeof(name), format, (int)(part - path), path, volume, part + digits);
-		source = Source_Open(name);
-		if (source < 0 || !Source_All(source, head, 0, 8) || memcmp(head, rar5, 8))
-		{
-			Disc_Say("this volume is missing, or no RAR 5", name);
-			ok = false;
-			break;
-		}
+		n = strlen(name) - 3;
+		name[n] = (char)(name[n] + (volume - 1) / 100);
+		snprintf(name + n + 1, 3, "%02d", (volume - 1) % 100);
+	}
+	return true;
+}
+
+/* The volumes of a split RAR as the one archive that they were cut from: its
+ * headers are made anew, what they are of is read where it lies. So is a
+ * solid RAR 4, for the reader to take its first file. -1: it is neither, or
+ * a volume is missing. */
+static int Rar_Volumes(const char *path)
+{
+	static const uint8_t five[3] = { 1, 0, 0 }, five_end[3] = { 5, 0, 0 };
+	/* (the sum is that of the eleven bytes behind it) */
+	static const uint8_t four[13] = { 0xcf, 0x90, 0x73, 0, 0, 13, 0 };
+	static const uint8_t four_end[7] = { 0xc4, 0x3d, 0x7b, 0, 0x40, 7, 0 };
+	char name[2048];
+	uint8_t head[32];
+	const uint8_t *h = head + 12;
+	rarjoin_t j;
+	bool more = true, ok, new_one = false;
+	int volume;
+
+	memset(&j, 0, sizeof(j));
+	j.whole = -1;
+	for (volume = 0 ; more ; volume++)
+	{
 		more = false;
-		for (at = 8 ; ok ; )
+		if (!Rar_Name(name, sizeof(name), path, volume))
+			return -1;
+		j.source = volume < MAX_VOLUMES ? Source_Open(name) : -1;
+		ok = j.source >= 0 && Source_All(j.source, head, 0, 20);
+		if (!volume)
 		{
-			const int64_t got = Source_Read(source, head, at, sizeof(head));
-			const uint8_t *h = head + 4, *end = head + (got > 0 ? got : 0), *fields;
-			uint64_t length, type, flags, extra = 0, data = 0, size, attributes, packing, system, letters, fileflags;
-			uint32_t crc = 0;
+			if (!ok)
+				return -1;
+			new_one = !memcmp(head, rar5, 8);
+			if (!new_one && (memcmp(head, rar4, 7) || head[9] != 0x73 || !(head[10] & (1 | 8))))
+				return -1;
+			if (new_one)
+			{
+				uint64_t flags;
 
-			if (got < 8)
-				break;
-			length = Rar_Number(&h, end);
-			if (h > end || length > (uint64_t)(end - h) || length < 2)
-			{
-				ok = false;
-				break;
+				/* its length, kind and flags, and the kind's own */
+				(void)Rar_Number(&h, head + 20);
+				(void)Rar_Number(&h, head + 20);
+				flags = Rar_Number(&h, head + 20);
+				if (flags & 1)
+					(void)Rar_Number(&h, head + 20);
+				if (flags & 2)
+					(void)Rar_Number(&h, head + 20);
+				if (h > head + 20 || !(Rar_Number(&h, head + 20) & 1))
+					return -1;
 			}
-			end = h + length;
-			at += end - head;
-			type = Rar_Number(&h, end);
-			flags = Rar_Number(&h, end);
-			if (flags & 1)
-				extra = Rar_Number(&h, end);
-			if (flags & 2)
-				data = Rar_Number(&h, end);
-			if (h > end || extra > (uint64_t)(end - h) || type == 4 || data > (uint64_t)sources[source].size)
+			j.whole = Source_New(FROM_PARTS, -1, 0, 0);
+			j.made = (uint8_t *)malloc(RAR_MADE);
+			if (!j.made || j.whole < 0)
 			{
-				ok = false;		/* (4: it is in a cipher) */
-				break;
+				free(j.made);
+				return -1;
 			}
-			if (type == 5)
-			{
-				more = (Rar_Number(&h, end) & 1) != 0;
-				break;
-			}
-			if (type == 1 && (Rar_Number(&h, end) & 4))
-			{
-				Disc_Say("a solid RAR is not read", name);
-				ok = false;
-			}
-			if (type == 2)
-			{
-				fields = h;
-				fileflags = Rar_Number(&h, end);
-				size = Rar_Number(&h, end);
-				attributes = Rar_Number(&h, end);
-				if ((fileflags & 2) && end - h >= 4)
-					h += 4;
-				if ((fileflags & 4) && end - h >= 4)
-				{
-					crc = Le32(h);
-					h += 4;
-				}
-				packing = Rar_Number(&h, end);
-				system = Rar_Number(&h, end);
-				letters = Rar_Number(&h, end);
-				if (h > end || letters > (uint64_t)(end - h) || letters > 1024 || fields == h)
-				{
-					ok = false;
-					break;
-				}
-				if (!(flags & 8))
-					count = 0;
-				if (count == MAX_VOLUMES)
-				{
-					ok = false;
-					break;
-				}
-				if (!count)
-					gone = 0;
-				pieces[count].source = source;
-				pieces[count].begin = at;
-				pieces[count++].size = (int64_t)data;
-				gone += (int64_t)data;
-				if (!(flags & 16) && used + 2048 < 1024 * 1024)
-				{
-					n = 0;
-					body[n++] = 2;
-					body[n++] = 2;
-					n += Rar_Put(body + n, (uint64_t)gone);
-					n += Rar_Put(body + n, fileflags & (1 | 4 | 8));
-					n += Rar_Put(body + n, size);
-					n += Rar_Put(body + n, attributes);
-					if (fileflags & 4)
-					{
-						Put32(body + n, crc);
-						n += 4;
-					}
-					n += Rar_Put(body + n, packing);
-					n += Rar_Put(body + n, system);
-					n += Rar_Put(body + n, letters);
-					memcpy(body + n, h, (size_t)letters);
-					n = Rar_Header(made + used, body, n + (size_t)letters);
-					ok = Parts_Add(&sources[whole], (int64_t)n, -1, 0, made + used);
-					used += n;
-					for (k = 0 ; ok && k < (size_t)count ; k++)
-						ok = Parts_Add(&sources[whole], pieces[k].size, pieces[k].source, pieces[k].begin, NULL);
-				}
-			}
-			at += (int64_t)data;
+			sources[j.whole].memory = j.made;
+			ok = new_one ? Rar_Add(&j, rar5, 8) && Rar_Header(&j, five, 3)
+				: Rar_Add(&j, rar4, 7) && Rar_Add(&j, four, 13);
 		}
+		else if (!ok || (new_one ? memcmp(head, rar5, 8) : memcmp(head, rar4, 7)))
+		{
+			Disc_Say("this volume is missing, or of another RAR", name);
+			return -1;
+		}
+		if (!ok || !(new_one ? Rar5_Volume(&j, &more) : Rar4_Volume(&j, &more)))
+			return -1;
 	}
-	if (!ok || more)
-		return -1;
-	body[0] = 5;
-	body[1] = body[2] = 0;
-	n = Rar_Header(made + used, body, 3);
-	return Parts_Add(&sources[whole], (int64_t)n, -1, 0, made + used) ? whole : -1;
+	ok = new_one ? Rar_Header(&j, five_end, 3) : Rar_Add(&j, four_end, 7);
+	return ok ? j.whole : -1;
 }
 
 static bool Rar_List(void)
 {
 	rrar_archive_t *a = NULL;
 	const rrar_entry_t *e;
+	const char *not_read = NULL;
 	char name[NAME_ROOM];
 	uint32_t i;
 	dfile_t *f;
@@ -1587,6 +1723,8 @@ static bool Rar_List(void)
 	for (i = 0 ; i < rrar_archive_num_entries(a) ; i++)
 	{
 		e = rrar_archive_entry(a, i);
+		if (!e->is_dir && !e->supported && !not_read)
+			not_read = e->name;
 		if (e->is_dir || !e->supported || e->size > 0x7fffffff || e->name_len >= sizeof(name) - 4)
 			continue;
 		snprintf(name, sizeof(name), "in/%s", e->name);
@@ -1595,6 +1733,8 @@ static bool Rar_List(void)
 			break;
 		f->index = i;
 	}
+	if (not_read)
+		Disc_Say("not read, nor is what is packed like it: in a solid RAR, in a cipher, or by RAR 2", not_read);
 	return true;
 }
 #endif

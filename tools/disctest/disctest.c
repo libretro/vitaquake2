@@ -278,10 +278,26 @@ static void Damaged(const char *dir, const char *image, int count)
          filestream_write_file(path, other, size);
          free(other);
       }
-      snprintf(path, sizeof(path), "%s/%s", dir, image);
    }
+   else if (!strncmp(image, "old", 3))
+      for (i = 0; i < 100; i++)
+      {
+         void *other;
+
+         snprintf(path, sizeof(path), "%s/%.*s.r%02d", dir, (int)strcspn(image, "."), image, i);
+         if (!(other = Whole(path, &size)))
+            break;
+         snprintf(path, sizeof(path), "%s/hurt.r%02d", dir, i);
+         filestream_write_file(path, other, size);
+         free(other);
+      }
+   snprintf(path, sizeof(path), "%s/%s", dir, image);
    good = (uint8_t *)Whole(path, &size);
    bad  = (uint8_t *)malloc((size_t)size);
+   /* (as it is it has one, or what is hurt of it tells nothing) */
+   filestream_write_file(hurt, good, size);
+   Check("its game is found while nothing is damaged", Disc_Mount(hurt, NULL, Log));
+   Disc_Unmount();
    for (i = 0; i < count; i++)
    {
       int64_t n = size, at;

@@ -622,7 +622,8 @@ is done in `retro_load_game`. A cabinet's files are blocks deflated each by
 itself, so a read unpacks the blocks it is of; a ZIP's are gone on with from
 the nearest of the places noted as it was loaded. What is written to `disc:`
 goes to the save directory. The RAR, 7z and CHD readers are libretro-common's
-and stay as they are: volumes are joined in `disc.c`, and a CHD is one more
+and stay as they are: volumes are joined in `disc.c`, with
+their headers made anew and their data read where it lies, and a CHD is one more
 source there, whose frames are 2448 bytes apart and whose music has its high
 bytes first. The test's images are made up: whoever changes the reading of
 cabinets also loads a real disc, as no image made here is all a real one is. `sh tools/disctest/run.sh`
